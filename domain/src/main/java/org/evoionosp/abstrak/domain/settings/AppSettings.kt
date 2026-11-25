@@ -16,7 +16,7 @@ data class AppSettings(
     val appIcon: AppIcon = AppIcon.DEFAULT,
     /** The color palette the app's colors are generated from, by name. The presentation layer defines the palettes. */
     val colorPalette: String = DEFAULT_COLOR_PALETTE,
-    /** How strongly the generated colors contrast, by name: REDUCED, STANDARD, MEDIUM or HIGH. */
+    /** How strongly the generated colors contrast, by name: STANDARD, MEDIUM or HIGH. */
     val contrastLevel: String = DEFAULT_CONTRAST_LEVEL,
 ) {
     companion object {

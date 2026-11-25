@@ -34,8 +34,12 @@ class ColorPaletteTest {
     }
 
     @Test
-    fun `contrast levels are MaterialKolor's reduced, default, medium and high`() {
-        assertEquals(Contrast.Reduced.value, ContrastLevel.REDUCED.value, 0.0)
+    fun `a stored reduced level, dropped because the 2025 rules have none, reads as standard`() {
+        assertEquals(ContrastLevel.STANDARD, ContrastLevel.fromName("REDUCED"))
+    }
+
+    @Test
+    fun `contrast levels are MaterialKolor's default, medium and high`() {
         assertEquals(Contrast.Default.value, ContrastLevel.STANDARD.value, 0.0)
         assertEquals(Contrast.Medium.value, ContrastLevel.MEDIUM.value, 0.0)
         assertEquals(Contrast.High.value, ContrastLevel.HIGH.value, 0.0)

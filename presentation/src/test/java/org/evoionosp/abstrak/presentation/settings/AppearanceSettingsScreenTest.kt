@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -97,9 +98,9 @@ class AppearanceSettingsScreenTest {
         palette(R.string.color_palette_hydrangea).assertIsNotSelected()
         assertTrue(topOf(R.string.color_palette_fern) > topOf(R.string.preferences_color))
         assertTrue(topOf(R.string.contrast_level) < topOf(R.string.use_dynamic_color))
-        variant(R.string.contrast_medium).assertIsSelected()
-        listOf(R.string.contrast_reduced, R.string.contrast_standard, R.string.contrast_high).forEach {
-            variant(it).assertIsNotSelected().assertIsEnabled()
+        contrast(R.string.contrast_medium).assertIsOn()
+        listOf(R.string.contrast_standard, R.string.contrast_high).forEach {
+            contrast(it).assertIsOff().assertIsEnabled()
         }
     }
 
@@ -109,7 +110,7 @@ class AppearanceSettingsScreenTest {
         val actions = mutableListOf<AppearanceAction>()
         show(SettingsUiState(colorPalette = ColorPalette.FERN), onAction = { actions += it })
         palette(R.string.color_palette_hydrangea).performClick()
-        variant(R.string.contrast_high).performClick()
+        contrast(R.string.contrast_high).performClick()
         assertEquals(
             listOf(
                 AppearanceAction.ColorPaletteChange(ColorPalette.HYDRANGEA),
@@ -125,7 +126,7 @@ class AppearanceSettingsScreenTest {
         show(SettingsUiState(useDynamicColor = true))
         palette(R.string.color_palette_hydrangea).assertIsNotEnabled()
         palette(R.string.color_palette_fern).assertIsNotEnabled()
-        variant(R.string.contrast_standard).assertIsNotEnabled()
+        contrast(R.string.contrast_standard).assertIsNotEnabled()
     }
 
     private fun show(
@@ -148,6 +149,8 @@ class AppearanceSettingsScreenTest {
     private fun variant(label: Int): SemanticsNodeInteraction = composeRule.onNode(hasOnlyText(string(label)) and isSelectable())
 
     private fun palette(label: Int): SemanticsNodeInteraction = composeRule.onNode(hasText(string(label)) and isSelectable())
+
+    private fun contrast(label: Int): SemanticsNodeInteraction = composeRule.onNode(hasText(string(label)) and isToggleable())
 
     private fun topOf(label: Int): Float =
         composeRule

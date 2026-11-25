@@ -84,10 +84,10 @@ class SettingsViewModelTest {
             val store = FakeAppSettingsStore()
             val viewModel = SettingsViewModel(store)
             viewModel.onAppearanceAction(AppearanceAction.ColorPaletteChange(ColorPalette.FERN))
-            viewModel.onAppearanceAction(AppearanceAction.ContrastLevelChange(ContrastLevel.REDUCED))
+            viewModel.onAppearanceAction(AppearanceAction.ContrastLevelChange(ContrastLevel.MEDIUM))
             advanceUntilIdle()
             assertEquals("FERN", store.state.value.colorPalette)
-            assertEquals("REDUCED", store.state.value.contrastLevel)
+            assertEquals("MEDIUM", store.state.value.contrastLevel)
         }
 
     @Test

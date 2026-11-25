@@ -79,8 +79,8 @@ class AppSettingsDataStoreTest {
                 assertEquals("STANDARD", awaitItem().contrastLevel)
                 store.setContrastLevel("HIGH")
                 assertEquals("HIGH", awaitItem().contrastLevel)
-                store.setContrastLevel("REDUCED")
-                assertEquals("REDUCED", awaitItem().contrastLevel)
+                store.setContrastLevel("MEDIUM")
+                assertEquals("MEDIUM", awaitItem().contrastLevel)
             }
         }
 
