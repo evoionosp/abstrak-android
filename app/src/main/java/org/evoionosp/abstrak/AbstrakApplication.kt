@@ -105,7 +105,10 @@ class AbstrakApplication :
     private suspend fun prepareColorSchemes() {
         try {
             val settings = appSettingsStore.settings.first()
-            ColorPalette.fromName(settings.colorPalette).prepare(ContrastLevel.fromName(settings.contrastLevel))
+            ColorPalette.fromName(settings.colorPalette).prepare(
+                contrastLevel = ContrastLevel.fromName(settings.contrastLevel),
+                isAmoled = settings.useMoonlessNight,
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

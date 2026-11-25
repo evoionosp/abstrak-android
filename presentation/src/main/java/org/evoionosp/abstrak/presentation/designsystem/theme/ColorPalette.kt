@@ -33,21 +33,29 @@ enum class ColorPalette(
     ;
 
     /**
-     * This palette's color scheme. Generating one takes a few milliseconds, so each combination is
-     * generated once and kept for the life of the process.
+     * This palette's color scheme. [isAmoled] is MaterialKolor's AMOLED mode, which the app calls
+     * Moonless Night: in a dark scheme the background and surface are pure black and the text and
+     * icons on them pure white. A light scheme ignores it. Generating a scheme takes a few
+     * milliseconds, so each combination is generated once and kept for the life of the process.
      */
     fun colorScheme(
         isDark: Boolean,
         contrastLevel: ContrastLevel,
-    ): ColorScheme =
-        generatedSchemes.getOrPut(SchemeKey(this, isDark, contrastLevel)) {
-            dynamicScheme(isDark, contrastLevel).toColorScheme()
+        isAmoled: Boolean = false,
+    ): ColorScheme {
+        val amoled = isAmoled && isDark
+        return generatedSchemes.getOrPut(SchemeKey(this, isDark, contrastLevel, amoled)) {
+            dynamicScheme(isDark, contrastLevel).toColorScheme(isAmoled = amoled)
         }
+    }
 
     /** Generates this palette's light and dark schemes ahead of their first use, off the main thread. */
-    fun prepare(contrastLevel: ContrastLevel) {
+    fun prepare(
+        contrastLevel: ContrastLevel,
+        isAmoled: Boolean = false,
+    ) {
         colorScheme(isDark = false, contrastLevel = contrastLevel)
-        colorScheme(isDark = true, contrastLevel = contrastLevel)
+        colorScheme(isDark = true, contrastLevel = contrastLevel, isAmoled = isAmoled)
     }
 
     /** The colors a palette picker shows for this palette. It computes only those, not the whole scheme. */
@@ -94,6 +102,7 @@ private data class SchemeKey(
     val palette: ColorPalette,
     val isDark: Boolean,
     val contrastLevel: ContrastLevel,
+    val isAmoled: Boolean,
 )
 
 private val generatedSchemes = ConcurrentHashMap<SchemeKey, ColorScheme>()

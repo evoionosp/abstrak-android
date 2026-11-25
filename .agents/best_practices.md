@@ -99,6 +99,7 @@
 - The app's colors are generated, never hard-coded: `AbstrakTheme` takes a `ColorPalette` and a `ContrastLevel` and builds the scheme with MaterialKolor. A new palette is one `ColorPalette` entry (seed, style, spec version) plus its name in `ColorPalettePicker`.
 - Call MaterialKolor with `seedColor =` by name (a positional color binds to a deprecated overload that takes it as the primary color) and set `specVersion` explicitly.
 - Code that generates colors of its own (the player's cover scheme, the picker's swatches) reads the light or dark mode, contrast and the scheme the app is settling on from `MaterialTheme.colorMode`, so its colors match the app's and animate with them.
+- Moonless Night is MaterialKolor's `isAmoled`: pass it to whatever generates a scheme. Only a scheme MaterialKolor didn't generate (the wallpaper's) takes `ColorScheme.amoled()`, which a test keeps identical to MaterialKolor's.
 - Generating a scheme takes a few milliseconds: `ColorPalette.colorScheme` keeps each one it generates, and anything generated per cover runs off the main thread.
 
 ### App icons

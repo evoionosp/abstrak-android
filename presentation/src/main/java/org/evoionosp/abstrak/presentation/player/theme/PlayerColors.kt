@@ -13,16 +13,18 @@ private const val TRACK_MIX = 0.28f
 /**
  * The player's colors for a cover: a whole scheme MaterialKolor generates from the cover's seed in
  * the Vibrant style, or in Monochrome when the cover has no color to seed from, matching the app's
- * light or dark mode and contrast.
+ * light or dark mode, contrast and AMOLED mode (Moonless Night).
  */
 internal fun coverColorScheme(
     art: ArtColors,
     isDark: Boolean,
     contrastLevel: ContrastLevel,
+    isAmoled: Boolean = false,
 ): ColorScheme =
     dynamicColorScheme(
         seedColor = art.seed ?: art.dominant,
         isDark = isDark,
+        isAmoled = isAmoled,
         style = if (art.seed != null) PaletteStyle.Vibrant else PaletteStyle.Monochrome,
         contrastLevel = contrastLevel.value,
         specVersion = ColorSpec.SpecVersion.SPEC_2025,

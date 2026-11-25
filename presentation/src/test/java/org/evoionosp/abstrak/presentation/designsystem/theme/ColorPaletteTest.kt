@@ -115,6 +115,24 @@ class ColorPaletteTest {
     }
 
     @Test
+    fun `amoled dark schemes are black and white where the content sits, and light schemes ignore it`() {
+        ColorPalette.entries.forEach { palette ->
+            val regular = palette.colorScheme(isDark = true, ContrastLevel.STANDARD)
+            val amoled = palette.colorScheme(isDark = true, ContrastLevel.STANDARD, isAmoled = true)
+            assertEquals(Color.Black, amoled.background)
+            assertEquals(Color.Black, amoled.surface)
+            assertEquals(Color.White, amoled.onBackground)
+            assertEquals(Color.White, amoled.onSurface)
+            assertEquals(regular.surfaceContainer, amoled.surfaceContainer)
+            assertEquals(regular.primary, amoled.primary)
+            assertSame(
+                palette.colorScheme(isDark = false, ContrastLevel.STANDARD),
+                palette.colorScheme(isDark = false, ContrastLevel.STANDARD, isAmoled = true),
+            )
+        }
+    }
+
+    @Test
     fun `each combination is generated once and kept`() {
         val first = ColorPalette.FERN.colorScheme(isDark = true, ContrastLevel.HIGH)
         assertSame(first, ColorPalette.FERN.colorScheme(isDark = true, ContrastLevel.HIGH))

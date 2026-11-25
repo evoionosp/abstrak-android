@@ -82,6 +82,17 @@ class PlayerColorsTest {
     }
 
     @Test
+    fun `under moonless night the cover scheme is MaterialKolor's AMOLED one`() {
+        val art = ArtColors(dominant = Color.DarkGray, seed = yellow)
+        val amoled = coverColorScheme(art, isDark = true, ContrastLevel.STANDARD, isAmoled = true)
+        val regular = coverColorScheme(art, isDark = true, ContrastLevel.STANDARD)
+        assertEquals(Color.Black, amoled.surface)
+        assertEquals(Color.White, amoled.onSurface)
+        assertEquals(regular.primary, amoled.primary)
+        assertEquals(regular.surfaceContainerLow, amoled.surfaceContainerLow)
+    }
+
+    @Test
     fun `the card tints the app surface toward the cover's dominant color`() {
         val surface = Color(0xFF1B1B1B)
         val card = playerCardColor(surface, yellow, 0.38f)

@@ -24,10 +24,26 @@ class AbstrakThemeTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun `moonless night makes a dark theme's backgrounds black`() {
+    fun `moonless night is MaterialKolor's AMOLED mode, black backgrounds with white text, cards unchanged`() {
         val (scheme, backgrounds) = themed(ThemePreference.DARK, moonlessNight = true)
+        val regular = ColorPalette.DEFAULT.colorScheme(isDark = true, ContrastLevel.STANDARD)
         assertEquals(Color.Black, scheme.surface)
+        assertEquals(Color.Black, scheme.background)
+        assertEquals(Color.White, scheme.onSurface)
+        assertEquals(regular.surfaceContainer, scheme.surfaceContainer)
+        assertEquals(regular.surfaceContainerHigh, scheme.surfaceContainerHigh)
         assertEquals(AbstrakBackgrounds(Color.Black, Color.Black), backgrounds)
+    }
+
+    @Test
+    fun `moonless night turns wallpaper colors black and white too`() {
+        val (scheme, mode) =
+            themedWith {
+                AbstrakTheme(themePreference = ThemePreference.DARK, dynamicColor = true, moonlessNight = true, content = it)
+            }
+        assertEquals(Color.Black, scheme.surface)
+        assertEquals(Color.White, scheme.onSurface)
+        assertEquals(true, mode.moonlessNight)
     }
 
     @Test

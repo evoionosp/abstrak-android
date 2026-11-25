@@ -13,7 +13,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
  * @property isDark Whether the app is in its dark theme.
  * @property contrastLevel The contrast generated colors should match: the chosen level, or
  *   standard while the colors come from the wallpaper, which follows the system's contrast.
- * @property moonlessNight Whether dark backgrounds are pure black.
+ * @property moonlessNight Whether the dark theme is in MaterialKolor's AMOLED mode: pure black
+ *   backgrounds with pure white text on them.
  * @property settledScheme The scheme the app's colors are animating toward, or showing once
  *   settled. Colors derived from it animate in step with the app's instead of trailing them.
  */

@@ -12,7 +12,6 @@ import kotlinx.coroutines.withContext
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.presentation.designsystem.theme.COLOR_SCHEME_ANIMATION_MILLIS
 import org.evoionosp.abstrak.presentation.designsystem.theme.colorMode
-import org.evoionosp.abstrak.presentation.designsystem.theme.moonlessNight
 import org.evoionosp.abstrak.presentation.ui.image.CoverArt
 import org.evoionosp.abstrak.presentation.ui.image.rememberAuthorizedImageRequest
 
@@ -47,8 +46,7 @@ internal fun rememberPlayerColorScheme(
         value =
             if (themeFromCover && art != null) {
                 withContext(Dispatchers.Default) {
-                    val scheme = coverColorScheme(art, colorMode.isDark, colorMode.contrastLevel)
-                    if (colorMode.moonlessNight) scheme.moonlessNight() else scheme
+                    coverColorScheme(art, colorMode.isDark, colorMode.contrastLevel, isAmoled = colorMode.moonlessNight)
                 }
             } else {
                 null

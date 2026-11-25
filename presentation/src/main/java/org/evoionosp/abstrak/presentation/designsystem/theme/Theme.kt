@@ -25,8 +25,8 @@ fun isDynamicColorSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_
 /**
  * The app's Material 3 Expressive theme. Its colors are generated with MaterialKolor from
  * [colorPalette] at [contrastLevel], or taken from the wallpaper when [dynamicColor] is on and the
- * device supports it. A new palette, contrast or light and dark mode animates in when
- * [animateColors] is on.
+ * device supports it. [moonlessNight] is MaterialKolor's AMOLED mode in the dark theme. A new
+ * palette, contrast or light and dark mode animates in when [animateColors] is on.
  */
 @Composable
 fun AbstrakTheme(
@@ -46,17 +46,18 @@ fun AbstrakTheme(
         }
     val context = LocalContext.current
     val wallpaperColors = dynamicColor && isDynamicColorSupported()
-    val baseScheme =
-        if (wallpaperColors) {
-            remember(context, darkTheme) {
-                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            }
-        } else {
-            remember(colorPalette, darkTheme, contrastLevel) { colorPalette.colorScheme(darkTheme, contrastLevel) }
-        }
     val isMoonlessNight = darkTheme && moonlessNight
     val settledScheme =
-        remember(baseScheme, isMoonlessNight) { if (isMoonlessNight) baseScheme.moonlessNight() else baseScheme }
+        if (wallpaperColors) {
+            remember(context, darkTheme, isMoonlessNight) {
+                val wallpaper = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                if (isMoonlessNight) wallpaper.amoled() else wallpaper
+            }
+        } else {
+            remember(colorPalette, darkTheme, contrastLevel, isMoonlessNight) {
+                colorPalette.colorScheme(darkTheme, contrastLevel, isAmoled = isMoonlessNight)
+            }
+        }
     val colorScheme =
         if (animateColors) {
             animateColorScheme(settledScheme, animationSpec = { tween(COLOR_SCHEME_ANIMATION_MILLIS) })
