@@ -126,7 +126,7 @@ internal fun BookDetailsScreen(
     }
 }
 
-/** The pull to refresh indicator's Expressive loading shape, in its colors, at twice its size. */
+/** The pull to refresh indicator's Expressive loading shape, in its colors, at four times its size. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun BookDetailsLoadingIndicator(modifier: Modifier = Modifier) {
@@ -139,6 +139,6 @@ private fun BookDetailsLoadingIndicator(modifier: Modifier = Modifier) {
 }
 
 internal object BookDetailsDefaults {
-    /** Twice the pull to refresh indicator, for a whole page that is loading. */
-    val LoadingIndicatorSize = LoadingIndicatorDefaults.ContainerWidth * 2
+    /** Four times the pull to refresh indicator, 192dp, for a whole page that is loading. */
+    val LoadingIndicatorSize = LoadingIndicatorDefaults.ContainerWidth * 4
 }

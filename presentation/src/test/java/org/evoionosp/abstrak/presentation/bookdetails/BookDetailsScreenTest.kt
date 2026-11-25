@@ -28,7 +28,7 @@ class BookDetailsScreenTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun `while the book loads, an Expressive loading indicator twice the pull to refresh one sits in the middle`() {
+    fun `while the book loads, an Expressive loading indicator four times the pull to refresh one sits in the middle`() {
         composeRule.setContent {
             AbstrakTheme(themePreference = ThemePreference.LIGHT) {
                 BookDetailsScreen(state = BookDetailsUiState(), onBackClick = {}, onAction = {})
@@ -36,8 +36,8 @@ class BookDetailsScreenTest {
         }
         val indicator = composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.loading))
         indicator
-            .assertWidthIsEqualTo(96.dp)
-            .assertHeightIsEqualTo(96.dp)
+            .assertWidthIsEqualTo(192.dp)
+            .assertHeightIsEqualTo(192.dp)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate))
         val bounds = indicator.getUnclippedBoundsInRoot()
         val root = composeRule.onRoot().getUnclippedBoundsInRoot()
