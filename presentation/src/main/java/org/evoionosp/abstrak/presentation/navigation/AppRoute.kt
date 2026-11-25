@@ -13,6 +13,7 @@ internal enum class AppRoute(
     Downloads("downloads"),
     CatalogError("catalog_error"),
     Preferences("preferences"),
+    Profile("profile"),
     Appearance("appearance"),
     ServerConnection("server_connection"),
     StorageDownloads("storage_downloads"),

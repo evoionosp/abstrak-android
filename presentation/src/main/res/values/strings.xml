@@ -43,6 +43,12 @@
     <string name="logout_confirm_message">Logging out stops any playing book and deletes this account’s cached books, covers, and any downloaded books from this device.\nYour server address will be kept so you can sign back in quickly.</string>
     <string name="cancel">Cancel</string>
     <string name="settings_icon_desc">Open settings</string>
+    <string name="profile_icon_desc">Profile</string>
+    <string name="profile_title">Profile</string>
+    <string name="profile_account">Account</string>
+    <string name="profile_username">Username</string>
+    <string name="profile_server">Server</string>
+    <string name="profile_server_url">Server URL</string>
     <string name="dark_mode_preference">Dark Mode Preference</string>
     <string name="theme_system_default">System Default</string>
     <string name="theme_dark">Dark</string>

@@ -41,7 +41,7 @@ class HomeScreenTest {
                 state = HomeUiState(username = name),
                 bottomBarPadding = 0.dp,
                 onRefresh = {},
-                onOpenSettings = {},
+                onOpenProfile = {},
                 onOpenAudiobook = {},
                 onPlayAudiobook = {},
             )
@@ -70,7 +70,7 @@ class HomeScreenTest {
                 LocalAccessToken provides "",
             ) {
                 HomeRoute(
-                    onOpenSettings = {},
+                    onOpenProfile = {},
                     onSessionExpired = {},
                     onOpenAudiobook = {},
                     onOpenPlayer = { playerOpened++ },

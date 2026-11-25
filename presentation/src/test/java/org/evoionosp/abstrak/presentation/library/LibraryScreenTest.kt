@@ -98,7 +98,7 @@ class LibraryScreenTest {
     fun `the sync chip sits centered between the header and the books`() {
         showLibrary(syncedHoursAgo(3))
         val chip = composeRule.onNodeWithText(plural(R.plurals.library_sync_hours_ago, 3)).getUnclippedBoundsInRoot()
-        assertTrue(chip.top >= settingsButtonBounds().bottom)
+        assertTrue(chip.top >= profileButtonBounds().bottom)
         val booksHeader = composeRule.activity.getString(R.string.library_audiobooks)
         assertTrue(chip.bottom <= composeRule.onNodeWithText(booksHeader).getUnclippedBoundsInRoot().top)
         val root = composeRule.onRoot().getUnclippedBoundsInRoot()
@@ -151,15 +151,32 @@ class LibraryScreenTest {
     }
 
     @Test
-    fun `the library pill is as tall as the settings button`() {
+    fun `the library pill is as tall as the profile button`() {
         showLibrary(HomeUiState(audiobooks = listOf(book("dune", "Dune", "Frank Herbert"))).withLibrary())
-        val settings = settingsButtonBounds()
-        composeRule.onNodeWithText("Shelf").assertHeightIsEqualTo(settings.bottom - settings.top)
+        val profile = profileButtonBounds()
+        composeRule.onNodeWithText("Shelf").assertHeightIsEqualTo(profile.bottom - profile.top)
     }
 
-    private fun settingsButtonBounds() =
+    @Test
+    fun `the profile button leads the header, where the settings button used to end it`() {
+        var profileClicks = 0
+        showLibrary(
+            HomeUiState(audiobooks = listOf(book("dune", "Dune", "Frank Herbert"))).withLibrary(),
+            onOpenProfile = { profileClicks++ },
+        )
+        assertTrue(profileButtonBounds().right <= boundsOf("Shelf").left)
         composeRule
             .onNodeWithContentDescription(composeRule.activity.getString(R.string.settings_icon_desc))
+            .assertDoesNotExist()
+        composeRule
+            .onNodeWithContentDescription(composeRule.activity.getString(R.string.profile_icon_desc))
+            .performClick()
+        assertEquals(1, profileClicks)
+    }
+
+    private fun profileButtonBounds() =
+        composeRule
+            .onNodeWithContentDescription(composeRule.activity.getString(R.string.profile_icon_desc))
             .getUnclippedBoundsInRoot()
 
     private fun boundsOf(text: String) = composeRule.onNodeWithText(text).getUnclippedBoundsInRoot()
@@ -179,6 +196,7 @@ class LibraryScreenTest {
         state: HomeUiState,
         onOpenAudiobook: (AudiobookUiModel) -> Unit = {},
         onOfflineModeChange: (Boolean) -> Unit = {},
+        onOpenProfile: () -> Unit = {},
     ) {
         composeRule.setContent {
             CompositionLocalProvider(LocalAccessToken provides "test-token") {
@@ -191,7 +209,7 @@ class LibraryScreenTest {
                     onLibrarySelected = {},
                     onToggleLayout = {},
                     onOfflineModeChange = onOfflineModeChange,
-                    onOpenSettings = {},
+                    onOpenProfile = onOpenProfile,
                     onOpenAudiobook = onOpenAudiobook,
                 )
             }

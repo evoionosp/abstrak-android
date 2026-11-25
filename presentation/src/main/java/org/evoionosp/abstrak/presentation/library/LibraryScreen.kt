@@ -58,7 +58,7 @@ private val SectionTopPadding = 12.dp
 
 @Composable
 fun LibraryRoute(
-    onOpenSettings: () -> Unit,
+    onOpenProfile: () -> Unit,
     onSessionExpired: () -> Unit,
     onOpenAudiobook: (AudiobookUiModel) -> Unit,
     bottomBarPadding: Dp,
@@ -77,7 +77,7 @@ fun LibraryRoute(
         onLibrarySelected = viewModel::onLibrarySelected,
         onToggleLayout = { isGridView = !isGridView },
         onOfflineModeChange = viewModel::setOfflineMode,
-        onOpenSettings = onOpenSettings,
+        onOpenProfile = onOpenProfile,
         onOpenAudiobook = rememberCatalogBookClick(onOpenAudiobook),
         modifier = modifier,
     )
@@ -94,7 +94,7 @@ fun LibraryScreen(
     onLibrarySelected: (String) -> Unit,
     onToggleLayout: () -> Unit,
     onOfflineModeChange: (Boolean) -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenProfile: () -> Unit,
     onOpenAudiobook: (AudiobookUiModel) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -137,7 +137,7 @@ fun LibraryScreen(
                 verticalArrangement = Arrangement.spacedBy(ItemGap),
             ) {
                 item(span = { GridItemSpan(GRID_COLUMNS) }) {
-                    RootHeader(onOpenSettings = onOpenSettings) {
+                    RootHeader(onOpenProfile = onOpenProfile) {
                         LibraryPicker(
                             modifier = Modifier.fillMaxWidth().weight(1f),
                             libraries = state.libraries,

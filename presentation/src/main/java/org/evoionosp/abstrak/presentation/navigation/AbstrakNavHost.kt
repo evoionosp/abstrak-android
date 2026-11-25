@@ -1,6 +1,10 @@
 package org.evoionosp.abstrak.presentation.navigation
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -20,6 +24,8 @@ import org.evoionosp.abstrak.presentation.search.SearchRoute
 import org.evoionosp.abstrak.presentation.settings.AppearanceAction
 import org.evoionosp.abstrak.presentation.settings.AppearanceSettingsScreen
 import org.evoionosp.abstrak.presentation.settings.PreferencesRoute
+import org.evoionosp.abstrak.presentation.settings.ProfileRoute
+import org.evoionosp.abstrak.presentation.settings.ProfileSheetRoute
 import org.evoionosp.abstrak.presentation.settings.ServerConnectionRoute
 import org.evoionosp.abstrak.presentation.settings.SettingsUiState
 import org.evoionosp.abstrak.presentation.settings.StorageDownloadsRoute
@@ -42,6 +48,7 @@ internal fun AbstrakNavHost(
     onOpenAudiobook: (AudiobookUiModel) -> Unit,
     onOpenPlayer: () -> Unit,
 ) {
+    var showProfileSheet by rememberSaveable { mutableStateOf(false) }
     val slideDistance =
         with(LocalDensity.current) { SharedAxisSlideDistance.roundToPx() } *
             if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
@@ -65,7 +72,7 @@ internal fun AbstrakNavHost(
                 splashState.startupDestination as? StartupDestination.Home
                     ?: return@composable
             HomeRoute(
-                onOpenSettings = { navController.navigate(AppRoute.Preferences.route) },
+                onOpenProfile = { showProfileSheet = true },
                 onSessionExpired = { navController.navigateToAuthRoot() },
                 bottomBarPadding = contentPadding.calculateBottomPadding(),
                 onOpenAudiobook = onOpenAudiobook,
@@ -78,7 +85,7 @@ internal fun AbstrakNavHost(
                 splashState.startupDestination as? StartupDestination.Home
                     ?: return@composable
             LibraryRoute(
-                onOpenSettings = { navController.navigate(AppRoute.Preferences.route) },
+                onOpenProfile = { showProfileSheet = true },
                 onSessionExpired = { navController.navigateToAuthRoot() },
                 bottomBarPadding = contentPadding.calculateBottomPadding(),
                 onOpenAudiobook = onOpenAudiobook,
@@ -120,8 +127,14 @@ internal fun AbstrakNavHost(
                 onOpenAppearance = { navController.navigate(AppRoute.Appearance.route) },
                 onOpenServerConnection = { navController.navigate(AppRoute.ServerConnection.route) },
                 onOpenStorageDownloads = { navController.navigate(AppRoute.StorageDownloads.route) },
+                miniTrailPadding = miniTrailPadding,
+                modifier = Modifier,
+            )
+        }
+        composable(route = AppRoute.Profile.route) {
+            ProfileRoute(
+                onBackClick = { navController.popBackStack() },
                 onLoggedOut = { navController.navigateToAuthRoot() },
-                showLogout = splashState.startupDestination != StartupDestination.Auth,
                 miniTrailPadding = miniTrailPadding,
                 modifier = Modifier,
             )
@@ -163,6 +176,19 @@ internal fun AbstrakNavHost(
                 miniTrailPadding = miniTrailPadding,
             )
         }
+    }
+    if (showProfileSheet) {
+        ProfileSheetRoute(
+            onDismiss = { showProfileSheet = false },
+            onOpenProfile = {
+                showProfileSheet = false
+                navController.navigate(AppRoute.Profile.route)
+            },
+            onOpenPreferences = {
+                showProfileSheet = false
+                navController.navigate(AppRoute.Preferences.route)
+            },
+        )
     }
 }
 

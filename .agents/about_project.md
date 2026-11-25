@@ -41,7 +41,7 @@ The long-term product direction is broader than a basic Android phone app. The a
 - Audiobook list fetch for the selected library.
 - Local Room-backed catalog state and sync status.
 - Server-backed Continue Listening synced from the items-in-progress API and cached locally, with per-book playback positions and time-left-at-1x card subtitles. Playback records every progress save in that cache first, online or offline, so the shelf follows playback live.
-- Ordered, fail-open logout flow (stop playback, clear session, wipe caches/downloads), confirmed via a Settings dialog; the remembered server URL and all app settings survive.
+- Ordered, fail-open logout flow (stop playback, clear session, wipe caches/downloads), confirmed via a dialog on the Profile page; the remembered server URL and all app settings survive.
 - Audiobook detail overlay reachable from the home catalog (glance vs playing states in `NowPlayingUiState`; there is no detail destination in the Navigation Compose graph).
 - Chapter fetch for a selected audiobook via item-detail API call, cached in Room along with ordered remote tracks.
 - Real audio playback from the `Play` action using Media3 (ExoPlayer + MediaSession).

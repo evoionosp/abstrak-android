@@ -38,7 +38,7 @@ import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 
 @Composable
 fun HomeRoute(
-    onOpenSettings: () -> Unit,
+    onOpenProfile: () -> Unit,
     onSessionExpired: () -> Unit,
     onOpenAudiobook: (AudiobookUiModel) -> Unit,
     onOpenPlayer: () -> Unit,
@@ -52,7 +52,7 @@ fun HomeRoute(
         state = state,
         bottomBarPadding = bottomBarPadding,
         onRefresh = viewModel::refresh,
-        onOpenSettings = onOpenSettings,
+        onOpenProfile = onOpenProfile,
         onOpenAudiobook = rememberCatalogBookClick(onOpenAudiobook),
         onPlayAudiobook = { audiobook ->
             viewModel.playAudiobook(audiobook)
@@ -68,7 +68,7 @@ fun HomeScreen(
     state: HomeUiState,
     bottomBarPadding: Dp,
     onRefresh: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenProfile: () -> Unit,
     onOpenAudiobook: (AudiobookUiModel) -> Unit,
     onPlayAudiobook: (AudiobookUiModel) -> Unit,
     modifier: Modifier = Modifier,
@@ -106,7 +106,7 @@ fun HomeScreen(
             ) {
                 item {
                     RootHeader(
-                        onOpenSettings = onOpenSettings,
+                        onOpenProfile = onOpenProfile,
                         modifier = Modifier.padding(horizontal = AbstrakSpacing.catalog, vertical = 8.dp),
                     ) {
                         Text(
