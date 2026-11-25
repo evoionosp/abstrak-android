@@ -23,4 +23,8 @@ interface AppSettingsStore {
     suspend fun setOfflineMode(enabled: Boolean)
 
     suspend fun setAppIcon(icon: AppIcon)
+
+    suspend fun setColorPalette(palette: String)
+
+    suspend fun setContrastLevel(level: String)
 }

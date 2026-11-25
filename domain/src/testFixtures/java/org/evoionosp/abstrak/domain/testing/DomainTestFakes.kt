@@ -387,6 +387,14 @@ class FakeAppSettingsStore(
     override suspend fun setAppIcon(icon: AppIcon) {
         state.value = state.value.copy(appIcon = icon)
     }
+
+    override suspend fun setColorPalette(palette: String) {
+        state.value = state.value.copy(colorPalette = palette)
+    }
+
+    override suspend fun setContrastLevel(level: String) {
+        state.value = state.value.copy(contrastLevel = level)
+    }
 }
 
 class FakeServerRepository(

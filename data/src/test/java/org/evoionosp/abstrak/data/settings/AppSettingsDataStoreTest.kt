@@ -22,7 +22,9 @@ class AppSettingsDataStoreTest {
     fun tearDown() =
         runTest {
             store.setThemePreference(AppSettings.DEFAULT_THEME_PREFERENCE)
-            store.setDynamicColor(true)
+            store.setDynamicColor(false)
+            store.setColorPalette(AppSettings.DEFAULT_COLOR_PALETTE)
+            store.setContrastLevel(AppSettings.DEFAULT_CONTRAST_LEVEL)
             store.setMoonlessNight(false)
             store.setSleepTimerMinutes(AppSettings.DEFAULT_SLEEP_TIMER_MINUTES)
             store.setSearchAllLibraries(true)
@@ -33,7 +35,7 @@ class AppSettingsDataStoreTest {
         }
 
     @Test
-    fun `defaults to system theme with dynamic color`() =
+    fun `defaults to the system theme and the default palette, without dynamic color`() =
         runTest {
             store.settings.test {
                 assertEquals(AppSettings(), awaitItem())
@@ -51,12 +53,34 @@ class AppSettingsDataStoreTest {
         }
 
     @Test
-    fun `dynamic color updates are emitted`() =
+    fun `dynamic color is off by default and the choice round-trips`() =
         runTest {
             store.settings.test {
-                awaitItem()
-                store.setDynamicColor(false)
                 assertEquals(false, awaitItem().useDynamicColor)
+                store.setDynamicColor(true)
+                assertEquals(true, awaitItem().useDynamicColor)
+            }
+        }
+
+    @Test
+    fun `the color palette defaults to hydrangea and the choice round-trips`() =
+        runTest {
+            store.settings.test {
+                assertEquals("HYDRANGEA", awaitItem().colorPalette)
+                store.setColorPalette("FERN")
+                assertEquals("FERN", awaitItem().colorPalette)
+            }
+        }
+
+    @Test
+    fun `the contrast level defaults to standard and the choice round-trips`() =
+        runTest {
+            store.settings.test {
+                assertEquals("STANDARD", awaitItem().contrastLevel)
+                store.setContrastLevel("HIGH")
+                assertEquals("HIGH", awaitItem().contrastLevel)
+                store.setContrastLevel("REDUCED")
+                assertEquals("REDUCED", awaitItem().contrastLevel)
             }
         }
 

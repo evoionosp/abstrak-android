@@ -12,6 +12,8 @@ import org.evoionosp.abstrak.domain.settings.AppIconPalette
 import org.evoionosp.abstrak.domain.settings.AppIconVariant
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
+import org.evoionosp.abstrak.presentation.designsystem.theme.ColorPalette
+import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -59,6 +61,33 @@ class SettingsViewModelTest {
                 assertEquals(AppIcon.DEFAULT, awaitItem().appIcon)
                 assertEquals(AppIcon.FOREST_DARK, awaitItem().appIcon)
             }
+        }
+
+    @Test
+    fun `the stored palette and contrast reach the ui state, marked as loaded`() =
+        runTest(dispatcher) {
+            val viewModel = SettingsViewModel(FakeAppSettingsStore(AppSettings(colorPalette = "FERN", contrastLevel = "HIGH")))
+            viewModel.uiState.test {
+                val defaults = awaitItem()
+                assertEquals(ColorPalette.HYDRANGEA, defaults.colorPalette)
+                assertEquals(false, defaults.isLoaded)
+                val stored = awaitItem()
+                assertEquals(ColorPalette.FERN, stored.colorPalette)
+                assertEquals(ContrastLevel.HIGH, stored.contrastLevel)
+                assertEquals(true, stored.isLoaded)
+            }
+        }
+
+    @Test
+    fun `picking a palette and a contrast level saves them`() =
+        runTest(dispatcher) {
+            val store = FakeAppSettingsStore()
+            val viewModel = SettingsViewModel(store)
+            viewModel.onAppearanceAction(AppearanceAction.ColorPaletteChange(ColorPalette.FERN))
+            viewModel.onAppearanceAction(AppearanceAction.ContrastLevelChange(ContrastLevel.REDUCED))
+            advanceUntilIdle()
+            assertEquals("FERN", store.state.value.colorPalette)
+            assertEquals("REDUCED", store.state.value.contrastLevel)
         }
 
     @Test

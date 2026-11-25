@@ -36,8 +36,12 @@ class MainActivity : ComponentActivity() {
             val splashState by splashViewModel.uiState.collectAsStateWithLifecycle()
             AbstrakTheme(
                 themePreference = settingsState.themePreference,
+                colorPalette = settingsState.colorPalette,
+                contrastLevel = settingsState.contrastLevel,
                 dynamicColor = settingsState.useDynamicColor,
                 moonlessNight = settingsState.useMoonlessNight,
+                // The stored settings replace the defaults at once, rather than animating in at startup.
+                animateColors = settingsState.isLoaded,
             ) {
                 AbstrakApp(
                     splashState = splashState,

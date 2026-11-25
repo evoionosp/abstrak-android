@@ -13,6 +13,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.evoionosp.abstrak.domain.settings.AppIcon
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
+import org.evoionosp.abstrak.presentation.designsystem.theme.ColorPalette
+import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
 import org.evoionosp.abstrak.presentation.designsystem.theme.ThemePreference
 
 @HiltViewModel
@@ -32,6 +34,9 @@ class SettingsViewModel
                         useCoverTheme = settings.useCoverTheme,
                         useMoonlessNight = settings.useMoonlessNight,
                         appIcon = settings.appIcon,
+                        colorPalette = ColorPalette.fromName(settings.colorPalette),
+                        contrastLevel = ContrastLevel.fromName(settings.contrastLevel),
+                        isLoaded = true,
                     )
                 }.stateIn(
                     scope = viewModelScope,
@@ -45,6 +50,8 @@ class SettingsViewModel
                 is AppearanceAction.MoonlessNightChange -> save { setMoonlessNight(action.enabled) }
                 is AppearanceAction.DynamicColorChange -> save { setDynamicColor(action.enabled) }
                 is AppearanceAction.CoverThemeChange -> save { setCoverTheme(action.enabled) }
+                is AppearanceAction.ColorPaletteChange -> save { setColorPalette(action.palette.name) }
+                is AppearanceAction.ContrastLevelChange -> save { setContrastLevel(action.level.name) }
                 is AppearanceAction.AppIconVariantChange -> changeAppIcon { it.withVariant(action.variant) }
                 is AppearanceAction.AppIconPaletteChange -> changeAppIcon { it.withPalette(action.palette) }
             }

@@ -54,7 +54,14 @@
     <string name="theme_moonless_night_desc">Pure black backgrounds when the app is in dark mode. On OLED screens, black areas switch their pixels off, saving energy for longer screen-on time.</string>
     <string name="dynamic_color_section">Dynamic Color</string>
     <string name="use_dynamic_color">Use Dynamic Color</string>
-    <string name="use_dynamic_color_desc">Adapt accents to the wallpaper and system palette when available.</string>
+    <string name="use_dynamic_color_desc">Use your wallpaper\'s colors instead of a palette. Contrast then follows your system settings.</string>
+    <string name="color_palette_hydrangea">Hydrangea</string>
+    <string name="color_palette_fern">Fern</string>
+    <string name="contrast_level">Contrast</string>
+    <string name="contrast_reduced">Reduced</string>
+    <string name="contrast_standard">Standard</string>
+    <string name="contrast_medium">Medium</string>
+    <string name="contrast_high">High</string>
     <string name="now_playing_cover_theme">Now Playing cover theme</string>
     <string name="now_playing_cover_theme_desc">Match the mini player and Now Playing colors to the current book cover. When off, the player uses the default app theme.</string>
     <string name="close">Close</string>

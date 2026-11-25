@@ -31,6 +31,8 @@ class AppSettingsDataStore(
         val autoDeleteFinishedDownloads = booleanPreferencesKey("auto_delete_finished_downloads")
         val useOfflineMode = booleanPreferencesKey("use_offline_mode")
         val appIcon = stringPreferencesKey("app_icon")
+        val colorPalette = stringPreferencesKey("color_palette")
+        val contrastLevel = stringPreferencesKey("contrast_level")
     }
 
     override val settings: Flow<AppSettings> =
@@ -108,12 +110,24 @@ class AppSettingsDataStore(
         }
     }
 
+    override suspend fun setColorPalette(palette: String) {
+        context.appSettingsDataStore.edit { preferences ->
+            preferences[Keys.colorPalette] = palette
+        }
+    }
+
+    override suspend fun setContrastLevel(level: String) {
+        context.appSettingsDataStore.edit { preferences ->
+            preferences[Keys.contrastLevel] = level
+        }
+    }
+
     private fun toAppSettings(preferences: Preferences): AppSettings =
         AppSettings(
             themePreference =
                 preferences[Keys.themePreference]
                     ?: AppSettings.DEFAULT_THEME_PREFERENCE,
-            useDynamicColor = preferences[Keys.useDynamicColor] ?: true,
+            useDynamicColor = preferences[Keys.useDynamicColor] ?: false,
             useCoverTheme = preferences[Keys.useCoverTheme] ?: true,
             useMoonlessNight = preferences[Keys.useMoonlessNight] ?: false,
             sleepTimerMinutes =
@@ -127,5 +141,7 @@ class AppSettingsDataStore(
             autoDeleteFinishedDownloads = preferences[Keys.autoDeleteFinishedDownloads] ?: false,
             useOfflineMode = preferences[Keys.useOfflineMode] ?: false,
             appIcon = AppIcon.fromName(preferences[Keys.appIcon]),
+            colorPalette = preferences[Keys.colorPalette] ?: AppSettings.DEFAULT_COLOR_PALETTE,
+            contrastLevel = preferences[Keys.contrastLevel] ?: AppSettings.DEFAULT_CONTRAST_LEVEL,
         )
 }

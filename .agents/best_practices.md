@@ -94,6 +94,13 @@
 - Every actionable icon has a content description, and custom clickables declare a `Role`.
 - An image next to a visible title gets a `null` content description, so TalkBack doesn't read the title twice.
 
+### Colors
+
+- The app's colors are generated, never hard-coded: `AbstrakTheme` takes a `ColorPalette` and a `ContrastLevel` and builds the scheme with MaterialKolor. A new palette is one `ColorPalette` entry (seed, style, spec version) plus its name in `ColorPalettePicker`.
+- Call MaterialKolor with `seedColor =` by name (a positional color binds to a deprecated overload that takes it as the primary color) and set `specVersion` explicitly.
+- Code that generates colors of its own (the player's cover scheme, the picker's swatches) reads the light or dark mode, contrast and the scheme the app is settling on from `MaterialTheme.colorMode`, so its colors match the app's and animate with them.
+- Generating a scheme takes a few milliseconds: `ColorPalette.colorScheme` keeps each one it generates, and anything generated per cover runs off the main thread.
+
 ### App icons
 
 - Every launcher icon is generated from one vector. Change the A in `src/main/app-icon/foreground_template.xml` and the colors in `res/values/app_icon_palettes.xml`, never the generated `app_icon_*` drawables. A new icon also needs an `AppIcon` entry and its `activity-alias` in the presentation manifest.

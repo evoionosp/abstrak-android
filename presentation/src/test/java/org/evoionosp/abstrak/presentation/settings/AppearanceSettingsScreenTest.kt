@@ -19,6 +19,8 @@ import org.evoionosp.abstrak.domain.settings.AppIcon
 import org.evoionosp.abstrak.domain.settings.AppIconPalette
 import org.evoionosp.abstrak.domain.settings.AppIconVariant
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.designsystem.theme.ColorPalette
+import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
 import org.evoionosp.abstrak.presentation.designsystem.theme.ThemePreference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -85,6 +87,45 @@ class AppearanceSettingsScreenTest {
         variant(R.string.app_icon_dark).assertIsSelected()
         palette(R.string.app_icon_forest).performClick()
         assertEquals(listOf(AppearanceAction.AppIconPaletteChange(AppIconPalette.FOREST)), actions)
+    }
+
+    @Test
+    @Config(qualifiers = "h2400dp")
+    fun `the color group offers every palette with the stored one selected, and four contrast levels`() {
+        show(SettingsUiState(colorPalette = ColorPalette.FERN, contrastLevel = ContrastLevel.MEDIUM))
+        palette(R.string.color_palette_fern).assertIsSelected().assertIsEnabled()
+        palette(R.string.color_palette_hydrangea).assertIsNotSelected()
+        assertTrue(topOf(R.string.color_palette_fern) > topOf(R.string.preferences_color))
+        assertTrue(topOf(R.string.contrast_level) < topOf(R.string.use_dynamic_color))
+        variant(R.string.contrast_medium).assertIsSelected()
+        listOf(R.string.contrast_reduced, R.string.contrast_standard, R.string.contrast_high).forEach {
+            variant(it).assertIsNotSelected().assertIsEnabled()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "h2400dp")
+    fun `tapping a palette or a contrast level picks it`() {
+        val actions = mutableListOf<AppearanceAction>()
+        show(SettingsUiState(colorPalette = ColorPalette.FERN), onAction = { actions += it })
+        palette(R.string.color_palette_hydrangea).performClick()
+        variant(R.string.contrast_high).performClick()
+        assertEquals(
+            listOf(
+                AppearanceAction.ColorPaletteChange(ColorPalette.HYDRANGEA),
+                AppearanceAction.ContrastLevelChange(ContrastLevel.HIGH),
+            ),
+            actions,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "h2400dp")
+    fun `while the colors come from the wallpaper, the palettes and contrast are off`() {
+        show(SettingsUiState(useDynamicColor = true))
+        palette(R.string.color_palette_hydrangea).assertIsNotEnabled()
+        palette(R.string.color_palette_fern).assertIsNotEnabled()
+        variant(R.string.contrast_standard).assertIsNotEnabled()
     }
 
     private fun show(

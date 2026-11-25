@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.presentation.settings
 import androidx.annotation.StringRes
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -11,7 +12,10 @@ import org.evoionosp.abstrak.presentation.designsystem.component.list.ListGroup
 import org.evoionosp.abstrak.presentation.designsystem.component.list.RadioListItem
 import org.evoionosp.abstrak.presentation.designsystem.component.list.SwitchListItem
 import org.evoionosp.abstrak.presentation.designsystem.theme.ThemePreference
+import org.evoionosp.abstrak.presentation.designsystem.theme.colorMode
+import org.evoionosp.abstrak.presentation.designsystem.theme.isDynamicColorSupported
 import org.evoionosp.abstrak.presentation.settings.components.AppIconPicker
+import org.evoionosp.abstrak.presentation.settings.components.ColorPalettePicker
 
 private data class ThemeOption(
     val preference: ThemePreference,
@@ -66,6 +70,15 @@ fun AppearanceSettingsScreen(
         }
         item {
             ListGroup(title = stringResource(R.string.preferences_color)) {
+                ColorPalettePicker(
+                    selected = settingsState.colorPalette,
+                    contrastLevel = settingsState.contrastLevel,
+                    isDark = MaterialTheme.colorMode.isDark,
+                    enabled = !(settingsState.useDynamicColor && isDynamicColorSupported()),
+                    onPaletteSelect = { onAction(AppearanceAction.ColorPaletteChange(it)) },
+                    onContrastSelect = { onAction(AppearanceAction.ContrastLevelChange(it)) },
+                )
+                GroupDivider()
                 SwitchListItem(
                     headline = stringResource(R.string.use_dynamic_color),
                     supporting = stringResource(R.string.use_dynamic_color_desc),

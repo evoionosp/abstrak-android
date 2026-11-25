@@ -10,9 +10,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.designsystem.theme.ColorPalette
+import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
 import org.evoionosp.abstrak.presentation.designsystem.theme.abstrakExtendedColors
-import org.evoionosp.abstrak.presentation.designsystem.theme.primaryDark
-import org.evoionosp.abstrak.presentation.designsystem.theme.primaryLight
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -29,8 +29,10 @@ class AbstrakSnackbarTest {
     @Test
     fun `each type takes Material's roles for it`() {
         listOf(
-            lightColorScheme() to abstrakExtendedColors(primaryLight, isLight = true),
-            darkColorScheme() to abstrakExtendedColors(primaryDark, isLight = false),
+            lightColorScheme() to
+                abstrakExtendedColors(ColorPalette.FERN.colorScheme(isDark = false, ContrastLevel.STANDARD).primary, isLight = true),
+            darkColorScheme() to
+                abstrakExtendedColors(ColorPalette.FERN.colorScheme(isDark = true, ContrastLevel.STANDARD).primary, isLight = false),
         ).forEach { (scheme, extended) ->
             assertEquals(
                 SnackbarColors(scheme.inverseSurface, scheme.inverseOnSurface),
