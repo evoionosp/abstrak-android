@@ -36,6 +36,7 @@ import org.evoionosp.abstrak.presentation.designsystem.component.state.EmptyStat
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakSpacing
 import org.evoionosp.abstrak.presentation.search.components.SearchField
 import org.evoionosp.abstrak.presentation.ui.catalog.AudiobookListRow
+import org.evoionosp.abstrak.presentation.ui.catalog.LocalCatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.catalog.RootHeader
 import org.evoionosp.abstrak.presentation.ui.catalog.RootHeaderDefaults
 import org.evoionosp.abstrak.presentation.ui.catalog.RootScreenSurface
@@ -59,6 +60,7 @@ fun SearchScreen(
             focusRequester.requestFocus()
         }
     }
+    val availability = LocalCatalogAvailability.current
     RootScreenSurface(modifier = modifier) {
         Column(modifier = Modifier.fillMaxSize()) {
             RootHeader(
@@ -142,7 +144,7 @@ fun SearchScreen(
                                 audiobook = result.audiobook,
                                 detail = result.libraryName,
                                 onClick = { onOpenAudiobook(result.audiobook) },
-                                enabled = result.audiobook.hasAudio,
+                                enabled = availability.isPlayable(result.audiobook),
                             )
                         }
                     }

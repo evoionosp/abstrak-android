@@ -123,6 +123,8 @@
     <string name="snackbar_warning">Warning</string>
     <string name="snackbar_error">Error</string>
     <string name="catalog_ebook_not_supported">Reading books isn\'t supported yet. Only audiobooks are supported for now.</string>
+    <string name="catalog_offline_not_downloaded">You\'re offline, and this book isn\'t downloaded. Connect to the internet to listen to it.</string>
+    <string name="catalog_offline_mode_not_downloaded">Offline mode is on, and this book isn\'t downloaded. Turn offline mode off to listen to it.</string>
     <string name="unknown_duration">Unknown duration</string>
     <string name="home_greeting">Hi there</string>
     <string name="home_greeting_named">Hi, %1$s</string>
@@ -142,9 +144,8 @@
         <item quantity="other">Synced %d days ago</item>
     </plurals>
     <string name="library_sync_offline_label">Offline · %1$s</string>
-    <string name="library_sync_sheet_title">Library sync</string>
     <string name="library_sync_last_synced">Last synced %1$s</string>
-    <string name="library_sync_schedule">Your library syncs on its own once a day. Pull down on the library to sync it now.</string>
+    <string name="library_sync_status_desc">Library sync: %1$s</string>
     <string name="library_sync_offline_mode">Use app offline</string>
     <string name="library_sync_offline_mode_desc">Use only what\'s on this device, even when you\'re connected. Syncing, streaming and downloads wait until you turn this off.</string>
     <string name="library_sync_offline_mode_on">Offline mode is on. Turn it off to sync your library.</string>

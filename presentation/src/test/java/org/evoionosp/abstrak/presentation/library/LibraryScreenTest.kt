@@ -6,7 +6,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -17,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.home.HomeUiState
+import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailability
+import org.evoionosp.abstrak.presentation.ui.catalog.LocalCatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 import org.evoionosp.abstrak.presentation.ui.model.LibraryUiModel
@@ -107,11 +114,24 @@ class LibraryScreenTest {
 
     @Test
     fun `in offline mode the chip says so`() {
-        showLibrary(syncedHoursAgo(3).copy(isOfflineMode = true))
+        showLibrary(
+            syncedHoursAgo(3).copy(isOfflineMode = true),
+            availability = CatalogAvailability(isOnline = false, isOfflineMode = true),
+        )
         val status = plural(R.plurals.library_sync_hours_ago, 3)
         composeRule
             .onNodeWithText(composeRule.activity.getString(R.string.library_sync_offline_label, status))
             .assertExists()
+    }
+
+    @Test
+    fun `without a network a recent sync reads offline rather than synced`() {
+        showLibrary(syncedHoursAgo(3), availability = CatalogAvailability(isOnline = false))
+        val status = plural(R.plurals.library_sync_hours_ago, 3)
+        composeRule
+            .onNodeWithText(composeRule.activity.getString(R.string.library_sync_offline_label, status))
+            .assertExists()
+        composeRule.onNodeWithText(status).assertDoesNotExist()
     }
 
     @Test
@@ -122,9 +142,43 @@ class LibraryScreenTest {
         composeRule.onNodeWithText(offlineMode).assertDoesNotExist()
         composeRule.onNodeWithText(plural(R.plurals.library_sync_hours_ago, 3)).performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(composeRule.activity.getString(R.string.library_sync_sheet_title)).assertExists()
-        composeRule.onNodeWithText(offlineMode).performClick()
+        composeRule.onAllNodesWithText(plural(R.plurals.library_sync_hours_ago, 3)).assertCountEquals(2)
+        composeRule.onNodeWithText(offlineMode).assertIsOff().performClick()
         assertEquals(listOf(true), offlineModeChanges)
+    }
+
+    @Test
+    fun `tapping the library opens a sheet of libraries, and picking another switches to it`() {
+        val selected = mutableListOf<String>()
+        val libraries =
+            listOf(
+                LibraryUiModel(id = "lib-1", name = "Shelf", isSelected = true),
+                LibraryUiModel(id = "lib-2", name = "Podcasts", isSelected = false),
+            )
+        showLibrary(
+            syncedHoursAgo(3).copy(libraries = libraries),
+            onLibrarySelected = { selected += it },
+        )
+        composeRule.onNodeWithText("Podcasts").assertDoesNotExist()
+        composeRule.onNodeWithText("Shelf").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasText("Shelf") and isSelectable()).assertIsSelected()
+        composeRule.onNode(hasText("Podcasts") and isSelectable()).assertIsNotSelected().performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("lib-2"), selected)
+        composeRule.onNodeWithText("Podcasts").assertDoesNotExist()
+    }
+
+    @Test
+    fun `picking the library already selected just closes the sheet`() {
+        val selected = mutableListOf<String>()
+        showLibrary(syncedHoursAgo(3), onLibrarySelected = { selected += it })
+        composeRule.onNodeWithText("Shelf").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasText("Shelf") and isSelectable()).performClick()
+        composeRule.waitForIdle()
+        assertEquals(emptyList<String>(), selected)
+        composeRule.onAllNodesWithText("Shelf").assertCountEquals(1)
     }
 
     @Test
@@ -197,16 +251,21 @@ class LibraryScreenTest {
         onOpenAudiobook: (AudiobookUiModel) -> Unit = {},
         onOfflineModeChange: (Boolean) -> Unit = {},
         onOpenProfile: () -> Unit = {},
+        onLibrarySelected: (String) -> Unit = {},
+        availability: CatalogAvailability = CatalogAvailability(),
     ) {
         composeRule.setContent {
-            CompositionLocalProvider(LocalAccessToken provides "test-token") {
+            CompositionLocalProvider(
+                LocalAccessToken provides "test-token",
+                LocalCatalogAvailability provides availability,
+            ) {
                 LibraryScreen(
                     state = state,
                     isGridView = isGridView,
                     bottomBarPadding = 0.dp,
                     nowMillis = NOW,
                     onRefresh = {},
-                    onLibrarySelected = {},
+                    onLibrarySelected = onLibrarySelected,
                     onToggleLayout = {},
                     onOfflineModeChange = onOfflineModeChange,
                     onOpenProfile = onOpenProfile,

@@ -1,15 +1,15 @@
-package org.evoionosp.abstrak.presentation.library.components
+package org.evoionosp.abstrak.presentation.ui.sync
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class LibrarySyncChipModelTest {
+class LibrarySyncStatusModelTest {
     @Test
     fun `a running sync shows as syncing`() {
         assertEquals(
-            LibrarySyncChipModel(LibrarySyncTone.SYNCING, LibrarySyncLabel.Syncing),
-            librarySyncChipModel(SyncStatus.Syncing(lastSyncedAtMillis = NOW - 3 * DAY), NOW),
+            LibrarySyncStatusModel(LibrarySyncTone.SYNCING, LibrarySyncLabel.Syncing),
+            librarySyncStatusModel(SyncStatus.Syncing(lastSyncedAtMillis = NOW - 3 * DAY), isOnline = true, NOW),
         )
     }
 
@@ -33,11 +33,11 @@ class LibrarySyncChipModelTest {
         assertEquals(model(LibrarySyncTone.OUTDATED, LibrarySyncLabel.DaysAgo(2)), at(NOW - 2 * DAY - 1))
         assertEquals(
             model(LibrarySyncTone.OUTDATED, LibrarySyncLabel.Never),
-            librarySyncChipModel(SyncStatus.Idle, NOW),
+            librarySyncStatusModel(SyncStatus.Idle, isOnline = true, NOW),
         )
         assertEquals(
             model(LibrarySyncTone.OUTDATED, LibrarySyncLabel.Never),
-            librarySyncChipModel(SyncStatus.Failed(CatalogError.NETWORK), NOW),
+            librarySyncStatusModel(SyncStatus.Failed(CatalogError.NETWORK), isOnline = true, NOW),
         )
     }
 
@@ -45,16 +45,37 @@ class LibrarySyncChipModelTest {
     fun `a failed sync still reads by the last successful one`() {
         assertEquals(
             model(LibrarySyncTone.RECENT, LibrarySyncLabel.HoursAgo(2)),
-            librarySyncChipModel(SyncStatus.Stale(NOW - 2 * HOUR, CatalogError.CONNECTIVITY_UNAVAILABLE), NOW),
+            librarySyncStatusModel(SyncStatus.Stale(NOW - 2 * HOUR, CatalogError.CONNECTIVITY_UNAVAILABLE), isOnline = true, NOW),
         )
     }
 
-    private fun at(lastSyncedAtMillis: Long) = librarySyncChipModel(SyncStatus.Success(lastSyncedAtMillis), NOW)
+    @Test
+    fun `offline it is neutral however fresh the last sync, and still says when that was`() {
+        assertEquals(model(LibrarySyncTone.OFFLINE, LibrarySyncLabel.HoursAgo(2)), at(NOW - 2 * HOUR, isOnline = false))
+        assertEquals(model(LibrarySyncTone.OFFLINE, LibrarySyncLabel.DaysAgo(3)), at(NOW - 3 * DAY, isOnline = false))
+        assertEquals(
+            model(LibrarySyncTone.OFFLINE, LibrarySyncLabel.Never),
+            librarySyncStatusModel(SyncStatus.Idle, isOnline = false, NOW),
+        )
+    }
+
+    @Test
+    fun `offline a sync that was running reads by the last finished one`() {
+        assertEquals(
+            model(LibrarySyncTone.OFFLINE, LibrarySyncLabel.HoursAgo(5)),
+            librarySyncStatusModel(SyncStatus.Syncing(lastSyncedAtMillis = NOW - 5 * HOUR), isOnline = false, NOW),
+        )
+    }
+
+    private fun at(
+        lastSyncedAtMillis: Long,
+        isOnline: Boolean = true,
+    ) = librarySyncStatusModel(SyncStatus.Success(lastSyncedAtMillis), isOnline, NOW)
 
     private fun model(
         tone: LibrarySyncTone,
         label: LibrarySyncLabel,
-    ) = LibrarySyncChipModel(tone, label)
+    ) = LibrarySyncStatusModel(tone, label)
 
     private companion object {
         const val NOW = 1_700_000_000_000L

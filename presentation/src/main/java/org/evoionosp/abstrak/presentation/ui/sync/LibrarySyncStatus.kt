@@ -1,39 +1,32 @@
-package org.evoionosp.abstrak.presentation.library.components
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+package org.evoionosp.abstrak.presentation.ui.sync
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.domain.library.sync.LibrarySyncPolicy
 import org.evoionosp.abstrak.domain.library.sync.SyncFreshness
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.theme.extendedColors
 
-/** How the library sync chip looks: syncing now, or how fresh the last sync is. */
-internal enum class LibrarySyncTone {
+/** How the library's sync status looks: offline, syncing now, or how fresh the last sync is. */
+enum class LibrarySyncTone {
+    OFFLINE,
     SYNCING,
     RECENT,
     AGING,
     OUTDATED,
 }
 
-/** What the library sync chip says. */
-internal sealed interface LibrarySyncLabel {
+/** What the library's sync status says about the last sync. */
+sealed interface LibrarySyncLabel {
     data object Syncing : LibrarySyncLabel
 
     data object Never : LibrarySyncLabel
@@ -53,27 +46,36 @@ internal sealed interface LibrarySyncLabel {
     ) : LibrarySyncLabel
 }
 
-internal data class LibrarySyncChipModel(
+data class LibrarySyncStatusModel(
     val tone: LibrarySyncTone,
     val label: LibrarySyncLabel,
 )
 
-/** Syncing shows as such; otherwise the time since the last successful sync picks look and words. */
-internal fun librarySyncChipModel(
+/**
+ * The library's sync status. Offline (no network, or offline mode on) it is neutral whatever the
+ * last sync, since nothing can sync; otherwise a running sync shows as such, and the time since the
+ * last successful sync picks the look and the words.
+ */
+fun librarySyncStatusModel(
     syncStatus: SyncStatus,
+    isOnline: Boolean,
     nowMillis: Long,
-): LibrarySyncChipModel {
-    if (syncStatus is SyncStatus.Syncing) {
-        return LibrarySyncChipModel(LibrarySyncTone.SYNCING, LibrarySyncLabel.Syncing)
-    }
+): LibrarySyncStatusModel {
     val lastSyncedAtMillis = syncStatus.lastSyncedAtMillis
+    if (!isOnline) return LibrarySyncStatusModel(LibrarySyncTone.OFFLINE, syncedAgoLabel(lastSyncedAtMillis, nowMillis))
+    if (syncStatus is SyncStatus.Syncing) {
+        return LibrarySyncStatusModel(
+            LibrarySyncTone.SYNCING,
+            LibrarySyncLabel.Syncing,
+        )
+    }
     val tone =
         when (LibrarySyncPolicy.freshness(lastSyncedAtMillis, nowMillis)) {
             SyncFreshness.RECENT -> LibrarySyncTone.RECENT
             SyncFreshness.AGING -> LibrarySyncTone.AGING
             SyncFreshness.OUTDATED -> LibrarySyncTone.OUTDATED
         }
-    return LibrarySyncChipModel(tone, syncedAgoLabel(lastSyncedAtMillis, nowMillis))
+    return LibrarySyncStatusModel(tone, syncedAgoLabel(lastSyncedAtMillis, nowMillis))
 }
 
 private const val MINUTE_MILLIS = 60_000L
@@ -94,63 +96,31 @@ private fun syncedAgoLabel(
     }
 }
 
-/**
- * The library's sync status as a chip: green with a done cloud when it synced within the day,
- * amber with a cloud when the daily sync is overdue, red with a crossed-out cloud after two days
- * (or before any sync), and a syncing cloud on the card color while a sync runs.
- */
+/** What the status says: "Offline · " before the last sync while offline. */
 @Composable
-internal fun LibrarySyncChip(
-    syncStatus: SyncStatus,
-    isOfflineMode: Boolean,
-    nowMillis: Long,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val model = librarySyncChipModel(syncStatus, nowMillis)
-    val (containerColor, contentColor) = model.tone.colors()
-    val status = model.label.text()
-    AssistChip(
-        onClick = onClick,
-        label = {
-            Text(
-                text = if (isOfflineMode) stringResource(R.string.library_sync_offline_label, status) else status,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        modifier = modifier,
-        leadingIcon = {
-            Icon(
-                imageVector = model.tone.icon,
-                contentDescription = null,
-                modifier = Modifier.size(AssistChipDefaults.IconSize),
-            )
-        },
-        shape = CircleShape,
-        colors =
-            AssistChipDefaults.assistChipColors(
-                containerColor = containerColor,
-                labelColor = contentColor,
-                leadingIconContentColor = contentColor,
-            ),
-        border = null,
-    )
+fun LibrarySyncStatusModel.text(): String {
+    val status = label.text()
+    return if (tone == LibrarySyncTone.OFFLINE) stringResource(R.string.library_sync_offline_label, status) else status
 }
 
-internal val LibrarySyncTone.icon: ImageVector
+val LibrarySyncTone.icon: ImageVector
     get() =
         when (this) {
+            LibrarySyncTone.OFFLINE -> Icons.Rounded.CloudOff
             LibrarySyncTone.SYNCING -> Icons.Rounded.CloudSync
             LibrarySyncTone.RECENT -> Icons.Rounded.CloudDone
             LibrarySyncTone.AGING -> Icons.Rounded.Cloud
             LibrarySyncTone.OUTDATED -> Icons.Rounded.CloudOff
         }
 
-/** Container and content colors for the tone. */
+/** Container and content colors, for the status on a pill or in a circle. */
 @Composable
-internal fun LibrarySyncTone.colors(): Pair<Color, Color> =
+fun LibrarySyncTone.containerColors(): Pair<Color, Color> =
     when (this) {
+        LibrarySyncTone.OFFLINE -> {
+            MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurfaceVariant
+        }
+
         LibrarySyncTone.SYNCING -> {
             MaterialTheme.colorScheme.surfaceContainer to MaterialTheme.colorScheme.onSurfaceVariant
         }
@@ -168,8 +138,18 @@ internal fun LibrarySyncTone.colors(): Pair<Color, Color> =
         }
     }
 
+/** The status color for an icon on its own, with nothing behind it. */
 @Composable
-internal fun LibrarySyncLabel.text(): String =
+fun LibrarySyncTone.iconColor(): Color =
+    when (this) {
+        LibrarySyncTone.OFFLINE, LibrarySyncTone.SYNCING -> MaterialTheme.colorScheme.onSurfaceVariant
+        LibrarySyncTone.RECENT -> MaterialTheme.extendedColors.success
+        LibrarySyncTone.AGING -> MaterialTheme.extendedColors.warning
+        LibrarySyncTone.OUTDATED -> MaterialTheme.colorScheme.error
+    }
+
+@Composable
+fun LibrarySyncLabel.text(): String =
     when (this) {
         LibrarySyncLabel.Syncing -> stringResource(R.string.library_sync_syncing)
         LibrarySyncLabel.Never -> stringResource(R.string.library_sync_never)
