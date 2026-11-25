@@ -85,6 +85,7 @@
 - Get colors and sizes from an `XxxDefaults` object, never inject a ViewModel, and never read a feature's CompositionLocal.
 - Read theme roles from `MaterialTheme`. A surface with its own palette scopes a `MaterialTheme` around itself (the player's `PlayerTheme`) instead of adding color locals.
 - A whole page that is loading shows the Expressive `ContainedLoadingIndicator` in pull to refresh's colors (`PullToRefreshDefaults.loadingIndicator*`), not a `CircularProgressIndicator`.
+- A setting that picks one of a few values is a `DropdownListItem` (Material 3 Expressive menu: `DropdownMenuPopup`, `DropdownMenuGroup`, `SelectableDropdownMenuItem`), with an `optionDescription` when its label is an abbreviation ("15s" reads "15 seconds").
 - Progress bars are Material's `LinearProgressIndicator` with its default gap and stop indicator (as `BookProgressBar` draws it), never a plain filled track.
 - Scrolling text uses `MarqueeText`: no edge fade, ellipsized at rest so no letter shows sliced, clipped at its edges only while it moves.
 - Read values that change every frame (drag offsets, animations) in layout or draw lambdas such as `Modifier.layout {}`, `offset {}` and `graphicsLayer {}`, and turn thresholds into booleans with `derivedStateOf`, so a gesture doesn't recompose the subtree.

@@ -52,6 +52,8 @@ internal fun MiniPlayerRoute(
         chapterTitle = uiState.chapterTitle,
         isPlaying = uiState.playback.isPlaying,
         isLoading = uiState.isLoading,
+        skipBackwardSeconds = uiState.preferences.skipBackwardSeconds,
+        skipForwardSeconds = uiState.preferences.skipForwardSeconds,
         onAction = viewModel::onPlayerAction,
         modifier = modifier,
     )

@@ -32,6 +32,8 @@ internal fun MiniPlayer(
     chapterTitle: String?,
     isPlaying: Boolean,
     isLoading: Boolean,
+    skipBackwardSeconds: Int,
+    skipForwardSeconds: Int,
     onAction: (PlayerAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -73,6 +75,7 @@ internal fun MiniPlayer(
         Spacer(modifier = Modifier.width(8.dp))
         SeekButton(
             direction = SeekDirection.BACKWARD,
+            seconds = skipBackwardSeconds,
             onClick = { tick { onAction(PlayerAction.SeekBackward) } },
             size = SeekButtonSize.MINI,
         )
@@ -85,6 +88,7 @@ internal fun MiniPlayer(
         Spacer(modifier = Modifier.width(8.dp))
         SeekButton(
             direction = SeekDirection.FORWARD,
+            seconds = skipForwardSeconds,
             onClick = { tick { onAction(PlayerAction.SeekForward) } },
             size = SeekButtonSize.MINI,
         )

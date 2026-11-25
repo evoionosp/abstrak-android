@@ -33,6 +33,10 @@ class AppSettingsDataStore(
         val appIcon = stringPreferencesKey("app_icon")
         val colorPalette = stringPreferencesKey("color_palette")
         val contrastLevel = stringPreferencesKey("contrast_level")
+        val showNowPlayingBookProgress = booleanPreferencesKey("now_playing_book_progress")
+        val useWavySeekBar = booleanPreferencesKey("wavy_seek_bar")
+        val skipBackwardSeconds = intPreferencesKey("skip_backward_seconds")
+        val skipForwardSeconds = intPreferencesKey("skip_forward_seconds")
     }
 
     override val settings: Flow<AppSettings> =
@@ -122,6 +126,30 @@ class AppSettingsDataStore(
         }
     }
 
+    override suspend fun setShowNowPlayingBookProgress(enabled: Boolean) {
+        context.appSettingsDataStore.edit { preferences ->
+            preferences[Keys.showNowPlayingBookProgress] = enabled
+        }
+    }
+
+    override suspend fun setUseWavySeekBar(enabled: Boolean) {
+        context.appSettingsDataStore.edit { preferences ->
+            preferences[Keys.useWavySeekBar] = enabled
+        }
+    }
+
+    override suspend fun setSkipBackwardSeconds(seconds: Int) {
+        context.appSettingsDataStore.edit { preferences ->
+            preferences[Keys.skipBackwardSeconds] = seconds
+        }
+    }
+
+    override suspend fun setSkipForwardSeconds(seconds: Int) {
+        context.appSettingsDataStore.edit { preferences ->
+            preferences[Keys.skipForwardSeconds] = seconds
+        }
+    }
+
     private fun toAppSettings(preferences: Preferences): AppSettings =
         AppSettings(
             themePreference =
@@ -143,5 +171,17 @@ class AppSettingsDataStore(
             appIcon = AppIcon.fromName(preferences[Keys.appIcon]),
             colorPalette = preferences[Keys.colorPalette] ?: AppSettings.DEFAULT_COLOR_PALETTE,
             contrastLevel = preferences[Keys.contrastLevel] ?: AppSettings.DEFAULT_CONTRAST_LEVEL,
+            showNowPlayingBookProgress = preferences[Keys.showNowPlayingBookProgress] ?: false,
+            useWavySeekBar = preferences[Keys.useWavySeekBar] ?: true,
+            skipBackwardSeconds =
+                AppSettings.skipSecondsOrDefault(
+                    preferences[Keys.skipBackwardSeconds],
+                    AppSettings.DEFAULT_SKIP_BACKWARD_SECONDS,
+                ),
+            skipForwardSeconds =
+                AppSettings.skipSecondsOrDefault(
+                    preferences[Keys.skipForwardSeconds],
+                    AppSettings.DEFAULT_SKIP_FORWARD_SECONDS,
+                ),
         )
 }

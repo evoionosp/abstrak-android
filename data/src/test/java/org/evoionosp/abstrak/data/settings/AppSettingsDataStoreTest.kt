@@ -32,6 +32,10 @@ class AppSettingsDataStoreTest {
             store.setAutoDeleteFinishedDownloads(false)
             store.setOfflineMode(false)
             store.setAppIcon(AppIcon.DEFAULT)
+            store.setShowNowPlayingBookProgress(false)
+            store.setUseWavySeekBar(true)
+            store.setSkipBackwardSeconds(AppSettings.DEFAULT_SKIP_BACKWARD_SECONDS)
+            store.setSkipForwardSeconds(AppSettings.DEFAULT_SKIP_FORWARD_SECONDS)
         }
 
     @Test
@@ -81,6 +85,46 @@ class AppSettingsDataStoreTest {
                 assertEquals("HIGH", awaitItem().contrastLevel)
                 store.setContrastLevel("MEDIUM")
                 assertEquals("MEDIUM", awaitItem().contrastLevel)
+            }
+        }
+
+    @Test
+    fun `now playing hides the book progress bar and waves its seek bar by default, and both choices round-trip`() =
+        runTest {
+            store.settings.test {
+                val defaults = awaitItem()
+                assertEquals(false, defaults.showNowPlayingBookProgress)
+                assertEquals(true, defaults.useWavySeekBar)
+                store.setShowNowPlayingBookProgress(true)
+                assertEquals(true, awaitItem().showNowPlayingBookProgress)
+                store.setUseWavySeekBar(false)
+                assertEquals(false, awaitItem().useWavySeekBar)
+            }
+        }
+
+    @Test
+    fun `skips default to 15 seconds back and 30 forward, and the choices round-trip`() =
+        runTest {
+            store.settings.test {
+                val defaults = awaitItem()
+                assertEquals(15, defaults.skipBackwardSeconds)
+                assertEquals(30, defaults.skipForwardSeconds)
+                store.setSkipBackwardSeconds(5)
+                assertEquals(5, awaitItem().skipBackwardSeconds)
+                store.setSkipForwardSeconds(45)
+                assertEquals(45, awaitItem().skipForwardSeconds)
+            }
+        }
+
+    @Test
+    fun `a stored skip length that is no longer offered reads as the default`() =
+        runTest {
+            store.setSkipBackwardSeconds(7)
+            store.setSkipForwardSeconds(600)
+            store.settings.test {
+                val settings = awaitItem()
+                assertEquals(AppSettings.DEFAULT_SKIP_BACKWARD_SECONDS, settings.skipBackwardSeconds)
+                assertEquals(AppSettings.DEFAULT_SKIP_FORWARD_SECONDS, settings.skipForwardSeconds)
             }
         }
 

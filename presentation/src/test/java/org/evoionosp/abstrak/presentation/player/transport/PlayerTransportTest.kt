@@ -7,10 +7,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.player.PlayerAction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -61,7 +63,39 @@ class PlayerTransportTest {
         assertGapsAroundPlayPause()
     }
 
-    private fun assertGapsAroundPlayPause() {
+    @Test
+    @Config(qualifiers = "w411dp-h891dp")
+    fun `the skip buttons show and announce the listener's chosen lengths`() {
+        showTransport(skipBackwardSeconds = 10, skipForwardSeconds = 45)
+        val resources = composeRule.activity.resources
+        composeRule
+            .onNodeWithContentDescription(resources.getQuantityString(R.plurals.now_playing_seek_backward, 10, 10))
+            .assertExists()
+        composeRule
+            .onNodeWithContentDescription(resources.getQuantityString(R.plurals.now_playing_seek_forward, 45, 45))
+            .assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp")
+    fun `the skip buttons skip by their own action`() {
+        val actions = mutableListOf<PlayerAction>()
+        showTransport(skipBackwardSeconds = 5, skipForwardSeconds = 10, onAction = { actions += it })
+        val resources = composeRule.activity.resources
+        composeRule
+            .onNodeWithContentDescription(resources.getQuantityString(R.plurals.now_playing_seek_backward, 5, 5))
+            .performClick()
+        composeRule
+            .onNodeWithContentDescription(resources.getQuantityString(R.plurals.now_playing_seek_forward, 10, 10))
+            .performClick()
+        assertEquals(listOf(PlayerAction.SeekBackward, PlayerAction.SeekForward), actions)
+    }
+
+    private fun showTransport(
+        skipBackwardSeconds: Int = 15,
+        skipForwardSeconds: Int = 30,
+        onAction: (PlayerAction) -> Unit = {},
+    ) {
         composeRule.setContent {
             Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
                 PlayerTransport(
@@ -71,10 +105,17 @@ class PlayerTransportTest {
                     durationMs = 300_000L,
                     isPlaying = true,
                     isLoading = false,
-                    onAction = {},
+                    wavySeekBar = true,
+                    skipBackwardSeconds = skipBackwardSeconds,
+                    skipForwardSeconds = skipForwardSeconds,
+                    onAction = onAction,
                 )
             }
         }
+    }
+
+    private fun assertGapsAroundPlayPause() {
+        showTransport()
         val resources = composeRule.activity.resources
         val rewind = bounds(resources.getQuantityString(R.plurals.now_playing_seek_backward, 15, 15))
         val playPause = bounds(resources.getString(R.string.now_playing_pause))

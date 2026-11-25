@@ -1,6 +1,7 @@
 package org.evoionosp.abstrak.presentation.player
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
+import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.playback.PlaybackState
 import org.evoionosp.abstrak.playback.SleepTimerState
 
@@ -15,7 +16,26 @@ data class NowPlayingUiState(
     val endOfChapterAvailable: Boolean = false,
     val chapterTimeLeftMs: Long? = null,
     val isLoading: Boolean = false,
+    val preferences: PlayerPreferences = PlayerPreferences(),
 )
+
+/** The listener's Now Playing preferences (Settings > Preferences > Now Playing). */
+data class PlayerPreferences(
+    /** Whether the whole-book progress bar shows under the cover. */
+    val showBookProgress: Boolean = false,
+    /** Whether the seek bar is the wavy one; otherwise a standard slider. */
+    val wavySeekBar: Boolean = true,
+    val skipBackwardSeconds: Int = AppSettings.DEFAULT_SKIP_BACKWARD_SECONDS,
+    val skipForwardSeconds: Int = AppSettings.DEFAULT_SKIP_FORWARD_SECONDS,
+)
+
+internal fun AppSettings.toPlayerPreferences(): PlayerPreferences =
+    PlayerPreferences(
+        showBookProgress = showNowPlayingBookProgress,
+        wavySeekBar = useWavySeekBar,
+        skipBackwardSeconds = skipBackwardSeconds,
+        skipForwardSeconds = skipForwardSeconds,
+    )
 
 sealed interface SleepFooter {
     data object Off : SleepFooter
@@ -32,6 +52,7 @@ internal fun nowPlayingUiState(
     totalSeconds: Double,
     chapters: List<AudiobookChapter>,
     positionCalculator: PlaybackPositionCalculator,
+    preferences: PlayerPreferences = PlayerPreferences(),
 ): NowPlayingUiState {
     val positionSeconds = playback.currentBookPositionSeconds
     val chapterIndex = positionCalculator.chapterIndexAt(positionSeconds, chapters)
@@ -49,6 +70,7 @@ internal fun nowPlayingUiState(
         endOfChapterAvailable = chapterEndSeconds != null,
         chapterTimeLeftMs = chapterEndSeconds?.let { ((it - positionSeconds) * 1000 / speed).toLong() },
         isLoading = playback.isPreparing || playback.isBuffering,
+        preferences = preferences,
     )
 }
 

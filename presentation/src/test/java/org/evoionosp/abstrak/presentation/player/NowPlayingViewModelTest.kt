@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -103,6 +104,63 @@ class NowPlayingViewModelTest {
             playback.value = PlaybackState()
             viewModel.togglePlayPause()
             verify(exactly = 1) { connection.play() }
+        }
+
+    @Test
+    fun `the listener's now playing preferences reach the ui state`() =
+        runTest {
+            val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
+            every { connection.playbackState } returns MutableStateFlow(PlaybackState())
+            val settings =
+                FakeAppSettingsStore(
+                    AppSettings(
+                        showNowPlayingBookProgress = true,
+                        useWavySeekBar = false,
+                        skipBackwardSeconds = 10,
+                        skipForwardSeconds = 45,
+                    ),
+                )
+            val viewModel = viewModel(connection, appSettingsStore = settings)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            assertEquals(
+                PlayerPreferences(showBookProgress = true, wavySeekBar = false, skipBackwardSeconds = 10, skipForwardSeconds = 45),
+                viewModel.uiState.value.preferences,
+            )
+            settings.setUseWavySeekBar(true)
+            advanceUntilIdle()
+            assertEquals(true, viewModel.uiState.value.preferences.wavySeekBar)
+        }
+
+    @Test
+    fun `the skip buttons skip by the listener's chosen lengths`() =
+        runTest {
+            val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
+            every { connection.playbackState } returns MutableStateFlow(PlaybackState())
+            val settings = FakeAppSettingsStore(AppSettings(skipBackwardSeconds = 5, skipForwardSeconds = 45))
+            val viewModel = viewModel(connection, appSettingsStore = settings)
+            advanceUntilIdle()
+            viewModel.seekBackward()
+            viewModel.seekForward()
+            verify(exactly = 1) { connection.seekBackward(5_000L) }
+            verify(exactly = 1) { connection.seekForward(45_000L) }
+            settings.setSkipForwardSeconds(10)
+            advanceUntilIdle()
+            viewModel.seekForward()
+            verify(exactly = 1) { connection.seekForward(10_000L) }
+        }
+
+    @Test
+    fun `by default it skips 15 seconds back and 30 forward`() =
+        runTest {
+            val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
+            every { connection.playbackState } returns MutableStateFlow(PlaybackState())
+            val viewModel = viewModel(connection)
+            advanceUntilIdle()
+            viewModel.seekBackward()
+            viewModel.seekForward()
+            verify(exactly = 1) { connection.seekBackward(15_000L) }
+            verify(exactly = 1) { connection.seekForward(30_000L) }
         }
 
     @Test

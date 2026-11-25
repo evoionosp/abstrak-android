@@ -27,4 +27,12 @@ interface AppSettingsStore {
     suspend fun setColorPalette(palette: String)
 
     suspend fun setContrastLevel(level: String)
+
+    suspend fun setShowNowPlayingBookProgress(enabled: Boolean)
+
+    suspend fun setUseWavySeekBar(enabled: Boolean)
+
+    suspend fun setSkipBackwardSeconds(seconds: Int)
+
+    suspend fun setSkipForwardSeconds(seconds: Int)
 }

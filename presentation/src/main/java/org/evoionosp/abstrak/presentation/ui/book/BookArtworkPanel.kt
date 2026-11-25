@@ -26,6 +26,7 @@ fun BookArtworkPanel(
     author: String,
     progress: Float,
     modifier: Modifier = Modifier,
+    showProgress: Boolean = true,
     titleSpacing: Dp = 16.dp,
     onTitleClick: (() -> Unit)? = null,
 ) {
@@ -45,11 +46,13 @@ fun BookArtworkPanel(
                     .onSizeChanged { coverWidthPx = it.width }
                     .clip(AbstrakShapes.cover),
         )
-        Spacer(modifier = Modifier.height(12.dp))
-        BookProgressBar(
-            progress = progress,
-            modifier = Modifier.width(with(LocalDensity.current) { coverWidthPx.toDp() }),
-        )
+        if (showProgress) {
+            Spacer(modifier = Modifier.height(12.dp))
+            BookProgressBar(
+                progress = progress,
+                modifier = Modifier.width(with(LocalDensity.current) { coverWidthPx.toDp() }),
+            )
+        }
         Spacer(modifier = Modifier.height(titleSpacing))
         BookTitleBlock(
             title = title,

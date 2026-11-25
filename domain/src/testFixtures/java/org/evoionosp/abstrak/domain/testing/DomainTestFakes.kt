@@ -395,6 +395,22 @@ class FakeAppSettingsStore(
     override suspend fun setContrastLevel(level: String) {
         state.value = state.value.copy(contrastLevel = level)
     }
+
+    override suspend fun setShowNowPlayingBookProgress(enabled: Boolean) {
+        state.value = state.value.copy(showNowPlayingBookProgress = enabled)
+    }
+
+    override suspend fun setUseWavySeekBar(enabled: Boolean) {
+        state.value = state.value.copy(useWavySeekBar = enabled)
+    }
+
+    override suspend fun setSkipBackwardSeconds(seconds: Int) {
+        state.value = state.value.copy(skipBackwardSeconds = seconds)
+    }
+
+    override suspend fun setSkipForwardSeconds(seconds: Int) {
+        state.value = state.value.copy(skipForwardSeconds = seconds)
+    }
 }
 
 class FakeServerRepository(

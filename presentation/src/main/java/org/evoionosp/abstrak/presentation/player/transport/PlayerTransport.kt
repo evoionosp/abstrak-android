@@ -45,6 +45,9 @@ internal fun PlayerTransport(
     durationMs: Long,
     isPlaying: Boolean,
     isLoading: Boolean,
+    wavySeekBar: Boolean,
+    skipBackwardSeconds: Int,
+    skipForwardSeconds: Int,
     onAction: (PlayerAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -85,6 +88,7 @@ internal fun PlayerTransport(
             durationMs = durationMs,
             isPlaying = isPlaying,
             onSeekTo = { onAction(PlayerAction.SeekTo(it)) },
+            wavy = wavySeekBar,
         )
         Spacer(modifier = Modifier.height(16.dp))
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -101,6 +105,7 @@ internal fun PlayerTransport(
                 )
                 SeekButton(
                     direction = SeekDirection.BACKWARD,
+                    seconds = skipBackwardSeconds,
                     onClick = { onAction(PlayerAction.SeekBackward) },
                     diameter = sizes.seek,
                 )
@@ -113,6 +118,7 @@ internal fun PlayerTransport(
                 )
                 SeekButton(
                     direction = SeekDirection.FORWARD,
+                    seconds = skipForwardSeconds,
                     onClick = { onAction(PlayerAction.SeekForward) },
                     diameter = sizes.seek,
                 )

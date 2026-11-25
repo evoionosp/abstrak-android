@@ -32,6 +32,20 @@
     <string name="app_icon_forest">Forest</string>
     <string name="app_icon_island">Island</string>
     <string name="app_icon_applies_in_background">Your home screen shows the new icon once you leave Abstrak.</string>
+    <string name="preferences_now_playing">Now Playing</string>
+    <string name="preferences_now_playing_book_progress">Show book progress bar</string>
+    <string name="preferences_now_playing_book_progress_desc">Show how much of the whole book you\'ve listened to, below the cover.</string>
+    <string name="preferences_now_playing_wavy_seek_bar">Show wavy progress bar</string>
+    <string name="preferences_now_playing_wavy_seek_bar_desc">The seek bar waves while a book plays. When off, it\'s a standard slider.</string>
+    <string name="preferences_now_playing_skip_backward">Skip backward</string>
+    <string name="preferences_now_playing_skip_backward_desc">How far back the rewind button jumps.</string>
+    <string name="preferences_now_playing_skip_forward">Skip forward</string>
+    <string name="preferences_now_playing_skip_forward_desc">How far ahead the forward button jumps.</string>
+    <string name="preferences_skip_seconds">%1$ds</string>
+    <plurals name="preferences_skip_seconds_desc">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
     <string name="preferences_search">Search</string>
     <string name="preferences_search_all_libraries">Search across all libraries</string>
     <string name="preferences_search_all_libraries_desc">Find books in every library on your server. When off, search covers only the selected library.</string>

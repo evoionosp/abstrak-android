@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -54,6 +55,11 @@ class NowPlayingViewModel
                     SharingStarted.WhileSubscribed(5_000),
                     AppSettings.DEFAULT_SLEEP_TIMER_MINUTES,
                 )
+        private val preferences: StateFlow<PlayerPreferences> =
+            appSettingsStore.settings
+                .map { it.toPlayerPreferences() }
+                .distinctUntilChanged()
+                .stateIn(viewModelScope, SharingStarted.Eagerly, PlayerPreferences())
         private val totalSeconds = MutableStateFlow(0.0)
         private val chapters = MutableStateFlow<List<AudiobookChapter>>(emptyList())
         private var detailJob: Job? = null
@@ -62,8 +68,9 @@ class NowPlayingViewModel
                 playbackConnection.playbackState,
                 totalSeconds,
                 chapters,
-            ) { playback, total, chapterList ->
-                nowPlayingUiState(playback, total, chapterList, positionCalculator)
+                preferences,
+            ) { playback, total, chapterList, playerPreferences ->
+                nowPlayingUiState(playback, total, chapterList, positionCalculator, playerPreferences)
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NowPlayingUiState())
 
         init {
@@ -103,12 +110,14 @@ class NowPlayingViewModel
             playbackConnection.seekTo(positionMs)
         }
 
+        /** Skips ahead by the listener's chosen skip forward length. */
         fun seekForward() {
-            playbackConnection.seekForward()
+            playbackConnection.seekForward(preferences.value.skipForwardSeconds * MILLIS_PER_SECOND)
         }
 
+        /** Skips back by the listener's chosen skip backward length. */
         fun seekBackward() {
-            playbackConnection.seekBackward()
+            playbackConnection.seekBackward(preferences.value.skipBackwardSeconds * MILLIS_PER_SECOND)
         }
 
         fun setPlaybackSpeed(speed: Float) {
@@ -188,3 +197,5 @@ class NowPlayingViewModel
                 }
         }
     }
+
+private const val MILLIS_PER_SECOND = 1_000L

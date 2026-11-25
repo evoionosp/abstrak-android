@@ -19,14 +19,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.presentation.R
 
-internal enum class SeekDirection(
-    val seconds: Int,
-) {
-    BACKWARD((PlaybackConnection.SEEK_BACKWARD_MS / 1000).toInt()),
-    FORWARD((PlaybackConnection.SEEK_FORWARD_MS / 1000).toInt()),
+internal enum class SeekDirection {
+    BACKWARD,
+    FORWARD,
 }
 
 internal enum class SeekButtonSize(
@@ -39,6 +36,7 @@ internal enum class SeekButtonSize(
 @Composable
 internal fun SeekButton(
     direction: SeekDirection,
+    seconds: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     size: SeekButtonSize = SeekButtonSize.FULL,
@@ -51,8 +49,8 @@ internal fun SeekButton(
             } else {
                 R.plurals.now_playing_seek_forward
             },
-            direction.seconds,
-            direction.seconds,
+            seconds,
+            seconds,
         )
     val labelStyle: TextStyle =
         when (size) {
@@ -70,7 +68,7 @@ internal fun SeekButton(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = direction.seconds.toString(),
+            text = seconds.toString(),
             style = labelStyle,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.clearAndSetSemantics {},

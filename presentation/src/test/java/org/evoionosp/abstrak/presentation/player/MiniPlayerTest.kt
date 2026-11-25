@@ -103,6 +103,8 @@ class MiniPlayerTest {
                             chapterTitle = chapterTitle,
                             isPlaying = false,
                             isLoading = false,
+                            skipBackwardSeconds = 15,
+                            skipForwardSeconds = 30,
                             onAction = {},
                         )
                     }
