@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
@@ -59,7 +60,13 @@ internal fun ColorPalettePicker(
         modifier = modifier.fillMaxWidth().padding(vertical = AbstrakSpacing.item),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        // Opens scrolled so the selected palette shows, with its neighbor before it when there is one.
+        val paletteRowState =
+            rememberLazyListState(
+                initialFirstVisibleItemIndex = (ColorPalette.entries.indexOf(selected) - 1).coerceAtLeast(0),
+            )
         LazyRow(
+            state = paletteRowState,
             modifier =
                 Modifier
                     .fillMaxWidth()
@@ -188,7 +195,12 @@ internal val ColorPalette.labelRes: Int
     get() =
         when (this) {
             ColorPalette.HYDRANGEA -> R.string.color_palette_hydrangea
+            ColorPalette.ORCHID -> R.string.color_palette_orchid
+            ColorPalette.RASPBERRY -> R.string.color_palette_raspberry
+            ColorPalette.POPPY -> R.string.color_palette_poppy
             ColorPalette.FERN -> R.string.color_palette_fern
+            ColorPalette.JADE -> R.string.color_palette_jade
+            ColorPalette.SPRUCE -> R.string.color_palette_spruce
         }
 
 @get:StringRes

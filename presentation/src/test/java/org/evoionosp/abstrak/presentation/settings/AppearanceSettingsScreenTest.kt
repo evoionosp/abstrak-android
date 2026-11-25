@@ -16,6 +16,7 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import org.evoionosp.abstrak.domain.settings.AppIcon
 import org.evoionosp.abstrak.domain.settings.AppIconPalette
 import org.evoionosp.abstrak.domain.settings.AppIconVariant
@@ -92,10 +93,17 @@ class AppearanceSettingsScreenTest {
 
     @Test
     @Config(qualifiers = "h2400dp")
-    fun `the color group offers every palette with the stored one selected, and four contrast levels`() {
+    fun `the color group offers every palette with the stored one selected, and three contrast levels`() {
         show(SettingsUiState(colorPalette = ColorPalette.FERN, contrastLevel = ContrastLevel.MEDIUM))
-        palette(R.string.color_palette_fern).assertIsSelected().assertIsEnabled()
-        palette(R.string.color_palette_hydrangea).assertIsNotSelected()
+        colorPalette(R.string.color_palette_fern).assertIsSelected().assertIsEnabled()
+        listOf(
+            R.string.color_palette_hydrangea,
+            R.string.color_palette_orchid,
+            R.string.color_palette_raspberry,
+            R.string.color_palette_poppy,
+            R.string.color_palette_jade,
+            R.string.color_palette_spruce,
+        ).forEach { colorPalette(it).assertIsNotSelected().assertIsEnabled() }
         assertTrue(topOf(R.string.color_palette_fern) > topOf(R.string.preferences_color))
         assertTrue(topOf(R.string.contrast_level) < topOf(R.string.use_dynamic_color))
         contrast(R.string.contrast_medium).assertIsOn()
@@ -109,7 +117,7 @@ class AppearanceSettingsScreenTest {
     fun `tapping a palette or a contrast level picks it`() {
         val actions = mutableListOf<AppearanceAction>()
         show(SettingsUiState(colorPalette = ColorPalette.FERN), onAction = { actions += it })
-        palette(R.string.color_palette_hydrangea).performClick()
+        colorPalette(R.string.color_palette_hydrangea).performClick()
         contrast(R.string.contrast_high).performClick()
         assertEquals(
             listOf(
@@ -124,8 +132,8 @@ class AppearanceSettingsScreenTest {
     @Config(qualifiers = "h2400dp")
     fun `while the colors come from the wallpaper, the palettes and contrast are off`() {
         show(SettingsUiState(useDynamicColor = true))
-        palette(R.string.color_palette_hydrangea).assertIsNotEnabled()
-        palette(R.string.color_palette_fern).assertIsNotEnabled()
+        colorPalette(R.string.color_palette_hydrangea).assertIsNotEnabled()
+        colorPalette(R.string.color_palette_fern).assertIsNotEnabled()
         contrast(R.string.contrast_standard).assertIsNotEnabled()
     }
 
@@ -149,6 +157,14 @@ class AppearanceSettingsScreenTest {
     private fun variant(label: Int): SemanticsNodeInteraction = composeRule.onNode(hasOnlyText(string(label)) and isSelectable())
 
     private fun palette(label: Int): SemanticsNodeInteraction = composeRule.onNode(hasText(string(label)) and isSelectable())
+
+    /** A color palette option, scrolled into view in the palette row first. */
+    private fun colorPalette(label: Int): SemanticsNodeInteraction {
+        composeRule
+            .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
+            .performScrollToNode(hasText(string(label)))
+        return palette(label)
+    }
 
     private fun contrast(label: Int): SemanticsNodeInteraction = composeRule.onNode(hasText(string(label)) and isToggleable())
 

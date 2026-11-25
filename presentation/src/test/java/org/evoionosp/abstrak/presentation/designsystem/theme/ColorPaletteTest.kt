@@ -7,8 +7,11 @@ import com.materialkolor.Contrast
 import com.materialkolor.PaletteStyle
 import com.materialkolor.material3.dynamicColorScheme
 import kotlin.math.abs
+import kotlin.math.cbrt
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sqrt
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -46,17 +49,44 @@ class ColorPaletteTest {
     }
 
     @Test
-    fun `hydrangea generates what the MaterialKolor export generates, at every contrast`() {
-        listOf(false, true).forEach { isDark ->
-            ContrastLevel.entries.forEach { level ->
-                val exported =
-                    dynamicColorScheme(
-                        seedColor = Color(0xFF749FFF),
-                        isDark = isDark,
-                        style = PaletteStyle.Expressive,
-                        contrastLevel = level.value,
-                    )
-                assertEquals("dark=$isDark $level", exported.roles(), ColorPalette.HYDRANGEA.colorScheme(isDark, level).roles())
+    fun `every Expressive palette generates what a MaterialKolor export of its seed generates, at every contrast`() {
+        val expressive = ColorPalette.entries.filter { it.style == PaletteStyle.Expressive }
+        assertEquals(
+            listOf(0xFF749FFF, 0xFFDA89F2, 0xFFBE3971, 0xFFDC6B4F, 0xFF008975, 0xFF007887).map(::Color),
+            expressive.map { it.seed },
+        )
+        expressive.forEach { palette ->
+            listOf(false, true).forEach { isDark ->
+                ContrastLevel.entries.forEach { level ->
+                    val exported =
+                        dynamicColorScheme(
+                            seedColor = palette.seed,
+                            isDark = isDark,
+                            style = PaletteStyle.Expressive,
+                            contrastLevel = level.value,
+                        )
+                    assertEquals("$palette dark=$isDark $level", exported.roles(), palette.colorScheme(isDark, level).roles())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `no two palettes come out too close to tell apart`() {
+        val palettes = ColorPalette.entries
+        for (i in palettes.indices) {
+            for (j in i + 1 until palettes.size) {
+                listOf(false, true).forEach { isDark ->
+                    val a = palettes[i].swatch(isDark, ContrastLevel.STANDARD)
+                    val b = palettes[j].swatch(isDark, ContrastLevel.STANDARD)
+                    val distance =
+                        listOf(
+                            deltaE(a.primary, b.primary),
+                            deltaE(a.secondaryContainer, b.secondaryContainer),
+                            deltaE(a.tertiaryContainer, b.tertiaryContainer),
+                        ).average()
+                    assertTrue("${palettes[i]} and ${palettes[j]} (dark=$isDark) differ by only $distance", distance >= MIN_SWATCH_DISTANCE)
+                }
             }
         }
     }
@@ -213,7 +243,37 @@ class ColorPaletteTest {
 
     private fun Color.hex(): String = "#%06X".format(toArgb() and 0xFFFFFF)
 
+    /** The CIE76 color difference: about 2 is just noticeable, and 10 apart reads as another color. */
+    private fun deltaE(
+        a: Color,
+        b: Color,
+    ): Double {
+        val p = a.toLab()
+        val q = b.toLab()
+        return sqrt((p[0] - q[0]).pow(2) + (p[1] - q[1]).pow(2) + (p[2] - q[2]).pow(2))
+    }
+
+    private fun Color.toLab(): DoubleArray {
+        fun linear(channel: Float): Double = channel.toDouble().let { if (it <= 0.04045) it / 12.92 else ((it + 0.055) / 1.055).pow(2.4) }
+
+        fun f(t: Double): Double = if (t > 0.008856) cbrt(t) else 7.787 * t + 16.0 / 116
+        val r = linear(red)
+        val g = linear(green)
+        val b = linear(blue)
+        val x = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047)
+        val y = f(0.2126 * r + 0.7152 * g + 0.0722 * b)
+        val z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883)
+        return doubleArrayOf(116 * y - 16, 500 * (x - y), 200 * (y - z))
+    }
+
     private companion object {
+        /**
+         * How far apart two palettes' swatches must be, as the average color difference of their three
+         * colors. Seed #5B94E1 came out 6 from Hydrangea (4.8 in dark) and was left out; the closest
+         * pair kept, Hydrangea and Orchid, is 15.7 (13.6 in dark).
+         */
+        const val MIN_SWATCH_DISTANCE = 10.0
+
         /** The original green theme as Material Theme Builder exported it: role to (light, dark). */
         val ORIGINAL_GREEN: Map<String, Pair<Long, Long>> =
             mapOf(

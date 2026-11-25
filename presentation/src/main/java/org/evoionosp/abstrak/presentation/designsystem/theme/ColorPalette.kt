@@ -12,7 +12,9 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * A color palette for the app, Settings > Appearance > Color: a seed color and the MaterialKolor
  * style that turns it into a whole Material color scheme, light or dark, at any [ContrastLevel].
- * A new palette needs only an entry here and its name in the settings picker.
+ * A new palette needs only an entry here and its name in the settings picker. The picker lists
+ * them in this order, the default first and the rest round the color wheel. A test fails on two
+ * palettes whose colors come out too close to tell apart.
  */
 enum class ColorPalette(
     internal val seed: Color,
@@ -25,11 +27,26 @@ enum class ColorPalette(
      */
     HYDRANGEA(Color(0xFF749FFF), PaletteStyle.Expressive, ColorSpec.SpecVersion.SPEC_2025),
 
+    /** Seed #DA89F2: an orchid purple, over green containers. */
+    ORCHID(Color(0xFFDA89F2), PaletteStyle.Expressive, ColorSpec.SpecVersion.SPEC_2025),
+
+    /** Seed #BE3971: a raspberry pink, over aqua containers. */
+    RASPBERRY(Color(0xFFBE3971), PaletteStyle.Expressive, ColorSpec.SpecVersion.SPEC_2025),
+
+    /** Seed #DC6B4F: a coral red, over sky blue containers. */
+    POPPY(Color(0xFFDC6B4F), PaletteStyle.Expressive, ColorSpec.SpecVersion.SPEC_2025),
+
     /**
      * The app's original green theme, which Material Theme Builder exported as fixed colors: seed
      * #388648 in the Tonal Spot style on the 2021 spec generates them again, within 1/255.
      */
     FERN(Color(0xFF388648), PaletteStyle.TonalSpot, ColorSpec.SpecVersion.SPEC_2021),
+
+    /** Seed #008975: a jade green, over amber containers. */
+    JADE(Color(0xFF008975), PaletteStyle.Expressive, ColorSpec.SpecVersion.SPEC_2025),
+
+    /** Seed #007887: a spruce blue-green, over lavender containers. */
+    SPRUCE(Color(0xFF007887), PaletteStyle.Expressive, ColorSpec.SpecVersion.SPEC_2025),
     ;
 
     /**
