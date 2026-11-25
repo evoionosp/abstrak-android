@@ -48,11 +48,7 @@ fun BookArtworkPanel(
         Spacer(modifier = Modifier.height(12.dp))
         BookProgressBar(
             progress = progress,
-            modifier =
-                Modifier
-                    .width(with(LocalDensity.current) { coverWidthPx.toDp() })
-                    .height(3.dp)
-                    .clip(AbstrakShapes.pill),
+            modifier = Modifier.width(with(LocalDensity.current) { coverWidthPx.toDp() }),
         )
         Spacer(modifier = Modifier.height(titleSpacing))
         BookTitleBlock(

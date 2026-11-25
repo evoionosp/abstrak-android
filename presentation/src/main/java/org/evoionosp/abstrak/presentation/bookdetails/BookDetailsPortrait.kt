@@ -1,4 +1,5 @@
 package org.evoionosp.abstrak.presentation.bookdetails
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,12 +15,10 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
@@ -37,11 +36,12 @@ import org.evoionosp.abstrak.presentation.bookdetails.components.BookHeroHeader
 import org.evoionosp.abstrak.presentation.bookdetails.components.bookChapterItems
 import org.evoionosp.abstrak.presentation.designsystem.component.header.rememberCollapsingHeaderState
 import org.evoionosp.abstrak.presentation.ui.book.BookProgressBar
+import org.evoionosp.abstrak.presentation.ui.book.BookProgressBarDefaults
 
 private const val DETAILS_HEADER_HEIGHT_FRACTION = 0.4f
 private val DETAILS_HEADER_MIN_BAR_HEIGHT = 64.dp
 private val DETAILS_HORIZONTAL_PADDING = 16.dp
-private val PROGRESS_BAR_HEIGHT = 3.dp
+private val PROGRESS_BAR_HEIGHT = BookProgressBarDefaults.Height
 private val PROGRESS_BAR_GAP = 8.dp
 
 @Composable
@@ -126,12 +126,15 @@ private fun HeaderProgressBar(
     val sidePadding = lerp(DETAILS_HORIZONTAL_PADDING, 0.dp, collapseFraction)
     BookProgressBar(
         progress = progress,
+        // As the header collapses the track fades into it, and its stop dot with it, and the header's color fills
+        // in behind the bar, so the list scrolling under the header doesn't show through the gap.
         trackColor =
             lerp(
                 MaterialTheme.colorScheme.surfaceVariant,
                 MaterialTheme.colorScheme.surface,
                 collapseFraction,
             ),
+        stopIndicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 1f - collapseFraction),
         modifier =
             Modifier
                 .padding(
@@ -139,7 +142,6 @@ private fun HeaderProgressBar(
                     top = headerHeight + lerp(PROGRESS_BAR_GAP, 0.dp, collapseFraction),
                     end = sidePadding,
                 ).fillMaxWidth()
-                .height(PROGRESS_BAR_HEIGHT)
-                .clip(RoundedCornerShape(lerp(PROGRESS_BAR_HEIGHT / 2, 0.dp, collapseFraction))),
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = collapseFraction)),
     )
 }
