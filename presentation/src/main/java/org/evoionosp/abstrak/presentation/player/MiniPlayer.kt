@@ -1,5 +1,4 @@
 package org.evoionosp.abstrak.presentation.player
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,19 +9,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
@@ -98,33 +89,4 @@ internal fun MiniPlayer(
             size = SeekButtonSize.MINI,
         )
     }
-}
-
-@Composable
-private fun MarqueeText(
-    text: String,
-    style: TextStyle,
-) {
-    Text(
-        text = text,
-        style = style,
-        maxLines = 1,
-        modifier =
-            Modifier
-                .basicMarquee(iterations = Int.MAX_VALUE)
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        brush =
-                            Brush.horizontalGradient(
-                                0f to Color.Transparent,
-                                0.08f to Color.Black,
-                                0.92f to Color.Black,
-                                1f to Color.Transparent,
-                            ),
-                        blendMode = BlendMode.DstIn,
-                    )
-                },
-    )
 }

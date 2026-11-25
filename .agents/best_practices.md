@@ -84,6 +84,8 @@
 - Take `modifier: Modifier = Modifier` as the first optional parameter and apply it to the root.
 - Get colors and sizes from an `XxxDefaults` object, never inject a ViewModel, and never read a feature's CompositionLocal.
 - Read theme roles from `MaterialTheme`. A surface with its own palette scopes a `MaterialTheme` around itself (the player's `PlayerTheme`) instead of adding color locals.
+- A whole page that is loading shows the Expressive `ContainedLoadingIndicator` in pull to refresh's colors (`PullToRefreshDefaults.loadingIndicator*`), not a `CircularProgressIndicator`.
+- Scrolling text uses `MarqueeText`: no edge fade, ellipsized at rest so no letter shows sliced, clipped at its edges only while it moves.
 - Read values that change every frame (drag offsets, animations) in layout or draw lambdas such as `Modifier.layout {}`, `offset {}` and `graphicsLayer {}`, and turn thresholds into booleans with `derivedStateOf`, so a gesture doesn't recompose the subtree.
 - Give lazy list items a `contentType`, and a `key` only when the items have a stable identity.
 - Keep the math behind gestures and morphs in pure functions with unit tests (for example `sheetMorphGeometry`, `nowPlayingUiState`).
