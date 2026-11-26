@@ -1,0 +1,188 @@
+package org.evoionosp.abstrak.presentation.bookdetails
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
+import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
+import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
+import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakTheme
+import org.evoionosp.abstrak.presentation.designsystem.theme.ThemePreference
+import org.evoionosp.abstrak.presentation.ui.download.DownloadButtonStatus
+import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
+import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp")
+class BookDetailsContentTest {
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private val actions = mutableListOf<BookDetailsAction>()
+    private val book =
+        Audiobook(
+            id = "book-1",
+            libraryId = "lib-1",
+            title = "Aesop's Fables, Volume 07",
+            author = "Aesop",
+            coverUrl = "",
+            series = null,
+            durationInSeconds = 300L,
+        )
+    private val chapters =
+        listOf(
+            AudiobookChapter(title = "The Cock and The Jewel", startInSeconds = 0, endInSeconds = 100),
+            AudiobookChapter(title = "The Wolf and The Shepherd", startInSeconds = 100, endInSeconds = 200),
+            AudiobookChapter(title = "The Farmer and The Stork", startInSeconds = 200, endInSeconds = 300),
+        )
+
+    private fun state(
+        progressSeconds: Double = 0.0,
+        isFinished: Boolean = false,
+        bookDownload: DownloadUiState = DownloadUiState(),
+        bookmarks: List<Bookmark> = emptyList(),
+        info: BookInfo = BookInfo(),
+    ) = BookDetailsUiState(
+        audiobook = book,
+        info = info,
+        chapters = chapters,
+        bookmarks = bookmarks,
+        progressSeconds = progressSeconds,
+        isFinished = isFinished,
+        currentChapterIndex = if (progressSeconds > 0) (progressSeconds / 100).toInt() else -1,
+        totalSeconds = 300.0,
+        chapterDownloads = chapters.map { DownloadUiState() },
+        bookDownload = bookDownload,
+    )
+
+    private var shown by mutableStateOf<BookDetailsUiState?>(null)
+
+    /** Shows [state], the first time setting up the screen and after that changing what it shows. */
+    private fun show(state: BookDetailsUiState) {
+        val first = shown == null
+        shown = state
+        if (first) {
+            composeRule.setContent {
+                CompositionLocalProvider(LocalAccessToken provides "") {
+                    AbstrakTheme(themePreference = ThemePreference.LIGHT, animateColors = false) {
+                        shown?.let { BookDetailsScreen(state = it, onBackClick = {}, onAction = { action -> actions += action }) }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    private val page get() = composeRule.onNode(hasScrollToIndexAction())
+
+    private fun string(
+        id: Int,
+        vararg args: Any,
+    ) = composeRule.activity.getString(id, *args)
+
+    @Test
+    fun `the play button continues from the listener's place`() {
+        show(state(progressSeconds = 150.0))
+        composeRule.onNodeWithText(string(R.string.book_details_continue_from, "2:30")).performClick()
+        assertEquals(listOf(BookDetailsAction.Play), actions)
+        composeRule.onNodeWithText("50% · Chapter 2 of 3").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.book_details_time_left, "3 min")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a new book plays, with no progress shown and nothing to reset`() {
+        show(state())
+        composeRule.onNodeWithText(string(R.string.play)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.book_details_reset_progress)).assertIsNotEnabled()
+        composeRule.onNodeWithText(string(R.string.book_details_mark_finished)).assertIsEnabled().performClick()
+        assertEquals(listOf(BookDetailsAction.MarkFinished), actions)
+    }
+
+    @Test
+    fun `a finished book plays again and can be marked not finished`() {
+        show(state(isFinished = true))
+        composeRule.onNodeWithText(string(R.string.book_details_finished)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.book_details_listen_again)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.book_details_mark_not_finished)).performClick()
+        assertEquals(listOf(BookDetailsAction.ResetProgress), actions)
+    }
+
+    @Test
+    fun `the play button's other half downloads the book, cancels the download, or deletes it`() {
+        show(state())
+        composeRule.onNodeWithContentDescription(string(R.string.book_details_download_book)).performClick()
+        show(state(bookDownload = DownloadUiState(DownloadButtonStatus.DOWNLOADING, 0.4f)))
+        composeRule.onNodeWithContentDescription(string(R.string.cancel_download)).performClick()
+        show(state(bookDownload = DownloadUiState(DownloadButtonStatus.DOWNLOADED)))
+        composeRule.onNodeWithContentDescription(string(R.string.downloaded_delete_action)).performClick()
+        assertEquals(
+            listOf(BookDetailsAction.DownloadBook, BookDetailsAction.CancelBookDownload, BookDetailsAction.DeleteBookDownload),
+            actions,
+        )
+    }
+
+    @Test
+    fun `chips show the book's facts, and only the chapters chip does something`() {
+        show(
+            state(
+                info =
+                    BookInfo(
+                        narrators = listOf("Kim Braun", "Marian Brown", "Mike Phillips", "Gail"),
+                        seriesName = "Aesop's Fables",
+                        seriesSequence = "7",
+                        genres = listOf("Satire"),
+                        publishedYear = "1912",
+                    ),
+            ),
+        )
+        composeRule.onNodeWithText(string(R.string.book_details_read_by, "Kim Braun, Marian Brown +2")).assertIsDisplayed()
+        composeRule.onNode(hasText("1912") and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("Aesop's Fables #7")).assertExists()
+        composeRule.onNode(hasText("3 chapters") and hasClickAction()).assertExists()
+    }
+
+    @Test
+    fun `without bookmarks the list is a Chapters heading, with them a switch shows them`() {
+        show(state())
+        composeRule.onNodeWithText(string(R.string.book_details_bookmarks_count, 0)).assertDoesNotExist()
+        val bookmark = Bookmark("book-1", 42.0, "Grasshopper's lesson", 1L)
+        show(state(bookmarks = listOf(bookmark)))
+        page.performScrollToNode(hasText(string(R.string.book_details_bookmarks_count, 1)))
+        composeRule.onNodeWithText(string(R.string.book_details_bookmarks_count, 1)).performClick()
+        page.performScrollToNode(hasText("Grasshopper's lesson"))
+        composeRule.onNodeWithText("Grasshopper's lesson").performClick()
+        assertEquals(listOf<BookDetailsAction>(BookDetailsAction.PlayBookmark(bookmark)), actions)
+    }
+
+    /** Real text measuring, so a long description wraps past its few lines. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `a long description shows a few lines, and the rest behind Show more`() {
+        val description = List(30) { "Line $it of a long description." }.joinToString(" ")
+        show(state(info = BookInfo(description = description)))
+        page.performScrollToNode(hasText(string(R.string.book_details_show_more)))
+        composeRule.onNodeWithText(string(R.string.book_details_show_more)).performClick()
+        composeRule.onNodeWithText(string(R.string.book_details_show_less)).assertExists()
+    }
+}

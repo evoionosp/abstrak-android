@@ -12,6 +12,8 @@ import kotlinx.coroutines.withContext
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.presentation.designsystem.theme.COLOR_SCHEME_ANIMATION_MILLIS
 import org.evoionosp.abstrak.presentation.designsystem.theme.colorMode
+import org.evoionosp.abstrak.presentation.ui.cover.coverColorScheme
+import org.evoionosp.abstrak.presentation.ui.cover.rememberArtColors
 import org.evoionosp.abstrak.presentation.ui.image.CoverArt
 import org.evoionosp.abstrak.presentation.ui.image.rememberAuthorizedImageRequest
 

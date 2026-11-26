@@ -50,6 +50,22 @@ val AbstrakTypography =
         labelLarge = baseline.labelLarge.copy(fontFamily = bodyFontFamily),
         labelMedium = baseline.labelMedium.copy(fontFamily = bodyFontFamily),
         labelSmall = baseline.labelSmall.copy(fontFamily = bodyFontFamily),
+        // the Expressive emphasized styles, in the same fonts
+        displayLargeEmphasized = baseline.displayLargeEmphasized.copy(fontFamily = displayFontFamily),
+        displayMediumEmphasized = baseline.displayMediumEmphasized.copy(fontFamily = displayFontFamily),
+        displaySmallEmphasized = baseline.displaySmallEmphasized.copy(fontFamily = displayFontFamily),
+        headlineLargeEmphasized = baseline.headlineLargeEmphasized.copy(fontFamily = displayFontFamily),
+        headlineMediumEmphasized = baseline.headlineMediumEmphasized.copy(fontFamily = displayFontFamily),
+        headlineSmallEmphasized = baseline.headlineSmallEmphasized.copy(fontFamily = displayFontFamily),
+        titleLargeEmphasized = baseline.titleLargeEmphasized.copy(fontFamily = displayFontFamily),
+        titleMediumEmphasized = baseline.titleMediumEmphasized.copy(fontFamily = displayFontFamily),
+        titleSmallEmphasized = baseline.titleSmallEmphasized.copy(fontFamily = displayFontFamily),
+        bodyLargeEmphasized = baseline.bodyLargeEmphasized.copy(fontFamily = bodyFontFamily),
+        bodyMediumEmphasized = baseline.bodyMediumEmphasized.copy(fontFamily = bodyFontFamily),
+        bodySmallEmphasized = baseline.bodySmallEmphasized.copy(fontFamily = bodyFontFamily),
+        labelLargeEmphasized = baseline.labelLargeEmphasized.copy(fontFamily = bodyFontFamily),
+        labelMediumEmphasized = baseline.labelMediumEmphasized.copy(fontFamily = bodyFontFamily),
+        labelSmallEmphasized = baseline.labelSmallEmphasized.copy(fontFamily = bodyFontFamily),
     )
 const val COLLAPSED_TITLE_SCALE = 0.8f
 

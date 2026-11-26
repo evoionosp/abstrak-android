@@ -9,6 +9,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.dialog.ConfirmDialog
+import org.evoionosp.abstrak.presentation.ui.bookmark.RenameBookmarkDialog
 import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadDialog
 import org.evoionosp.abstrak.presentation.ui.event.ObserveAsEvents
 
@@ -39,6 +40,11 @@ internal fun BookDetailsRoute(
                 is BookDetailsAction.DownloadChapter -> viewModel.downloadChapter(action.index)
                 is BookDetailsAction.CancelChapterDownload -> viewModel.cancelChapterDownload(action.index)
                 is BookDetailsAction.DeleteChapterDownload -> viewModel.requestDeleteChapter(action.index)
+                BookDetailsAction.MarkFinished -> viewModel.markFinished()
+                BookDetailsAction.ResetProgress -> viewModel.resetProgress()
+                is BookDetailsAction.PlayBookmark -> viewModel.playBookmark(action.bookmark)
+                is BookDetailsAction.RenameBookmark -> viewModel.requestRenameBookmark(action.bookmark)
+                is BookDetailsAction.DeleteBookmark -> viewModel.deleteBookmark(action.bookmark)
             }
         },
         modifier = modifier,
@@ -59,6 +65,22 @@ internal fun BookDetailsRoute(
             confirmLabel = stringResource(R.string.play),
             onConfirm = viewModel::confirmChapterSwitch,
             onDismiss = viewModel::dismissChapterSwitch,
+        )
+    }
+    uiState.pendingBookmarkJump?.let { bookmark ->
+        ConfirmDialog(
+            title = stringResource(R.string.book_details_play_chapter_title, bookmark.title),
+            message = stringResource(R.string.book_details_play_bookmark_message),
+            confirmLabel = stringResource(R.string.play),
+            onConfirm = viewModel::confirmBookmarkJump,
+            onDismiss = viewModel::dismissBookmarkJump,
+        )
+    }
+    uiState.bookmarkToRename?.let { bookmark ->
+        RenameBookmarkDialog(
+            bookmark = bookmark,
+            onConfirm = { title -> viewModel.renameBookmark(bookmark, title) },
+            onDismiss = { viewModel.requestRenameBookmark(null) },
         )
     }
 }

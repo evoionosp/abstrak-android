@@ -1,4 +1,4 @@
-package org.evoionosp.abstrak.presentation.player.theme
+package org.evoionosp.abstrak.presentation.ui.cover
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.runtime.Composable

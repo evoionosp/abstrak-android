@@ -2,18 +2,12 @@ package org.evoionosp.abstrak.presentation.bookdetails
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.ContainedLoadingIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicatorDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -25,7 +19,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
+import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.bookdetails.components.BookDetailsTopBar
+import org.evoionosp.abstrak.presentation.ui.cover.rememberCoverColorScheme
+import org.evoionosp.abstrak.presentation.ui.image.CoverArt
 
 sealed interface BookDetailsAction {
     data object Play : BookDetailsAction
@@ -51,9 +49,30 @@ sealed interface BookDetailsAction {
     data class DeleteChapterDownload(
         val index: Int,
     ) : BookDetailsAction
+
+    data object MarkFinished : BookDetailsAction
+
+    /** Reset progress, or Mark not finished for a finished book: both put it back at its start. */
+    data object ResetProgress : BookDetailsAction
+
+    data class PlayBookmark(
+        val bookmark: Bookmark,
+    ) : BookDetailsAction
+
+    /** Opens the rename dialog for [bookmark]. */
+    data class RenameBookmark(
+        val bookmark: Bookmark,
+    ) : BookDetailsAction
+
+    data class DeleteBookmark(
+        val bookmark: Bookmark,
+    ) : BookDetailsAction
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * A book's page, in colors taken from its cover. While the book loads, the back button and a big
+ * loading indicator.
+ */
 @Composable
 internal fun BookDetailsScreen(
     state: BookDetailsUiState,
@@ -65,60 +84,33 @@ internal fun BookDetailsScreen(
     val audiobook = state.audiobook
     val isLandscape =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    Scaffold(
-        modifier = modifier,
-        topBar = {
+    if (audiobook == null) {
+        Surface(modifier = modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                BookDetailsLoadingIndicator()
+            }
+            BookDetailsTopBar(title = "", collapsed = false, onBackClick = onBackClick)
+        }
+        return
+    }
+    val colorScheme =
+        rememberCoverColorScheme(CoverArt(url = audiobook.coverUrl, title = audiobook.title, author = audiobook.author))
+    MaterialTheme(colorScheme = colorScheme) {
+        Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             if (isLandscape) {
-                TopAppBar(
-                    title = {},
-                    navigationIcon = {
-                        IconButton(onClick = onBackClick) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.preferences_back),
-                            )
-                        }
-                    },
-                )
-            }
-        },
-    ) { innerPadding ->
-        when {
-            audiobook == null -> {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BookDetailsLoadingIndicator()
-                }
-            }
-
-            isLandscape -> {
                 BookDetailsLandscape(
                     audiobook = audiobook,
                     state = state,
                     onAction = onAction,
-                    modifier =
-                        Modifier
-                            .padding(innerPadding)
-                            .padding(start = 24.dp),
+                    onBackClick = onBackClick,
                     miniTrailPadding = miniTrailPadding,
                 )
-            }
-
-            else -> {
+            } else {
                 BookDetailsPortrait(
                     audiobook = audiobook,
                     state = state,
                     onAction = onAction,
                     onBackClick = onBackClick,
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .padding(bottom = innerPadding.calculateBottomPadding()),
                     miniTrailPadding = miniTrailPadding,
                 )
             }

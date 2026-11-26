@@ -1,34 +1,10 @@
 package org.evoionosp.abstrak.presentation.player.theme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
-import com.materialkolor.PaletteStyle
-import com.materialkolor.dynamiccolor.ColorSpec
-import com.materialkolor.material3.dynamicColorScheme
-import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
 
 /** How far the card's container and track tones move from the card toward the accent, so they sit on its tint. */
 private const val CONTAINER_MIX = 0.16f
 private const val TRACK_MIX = 0.28f
-
-/**
- * The player's colors for a cover: a whole scheme MaterialKolor generates from the cover's seed in
- * the Vibrant style, or in Monochrome when the cover has no color to seed from, matching the app's
- * light or dark mode, contrast and AMOLED mode (Moonless Night).
- */
-internal fun coverColorScheme(
-    art: ArtColors,
-    isDark: Boolean,
-    contrastLevel: ContrastLevel,
-    isAmoled: Boolean = false,
-): ColorScheme =
-    dynamicColorScheme(
-        seedColor = art.seed ?: art.dominant,
-        isDark = isDark,
-        isAmoled = isAmoled,
-        style = if (art.seed != null) PaletteStyle.Vibrant else PaletteStyle.Monochrome,
-        contrastLevel = contrastLevel.value,
-        specVersion = ColorSpec.SpecVersion.SPEC_2025,
-    )
 
 /** The player card: the app's surface tinted toward the cover's dominant color by [blend]. */
 internal fun playerCardColor(

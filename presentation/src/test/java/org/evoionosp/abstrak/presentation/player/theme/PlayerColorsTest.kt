@@ -7,6 +7,10 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
+import org.evoionosp.abstrak.presentation.ui.cover.ArtColors
+import org.evoionosp.abstrak.presentation.ui.cover.MIN_SEED_CHROMA
+import org.evoionosp.abstrak.presentation.ui.cover.artColorsOf
+import org.evoionosp.abstrak.presentation.ui.cover.coverColorScheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

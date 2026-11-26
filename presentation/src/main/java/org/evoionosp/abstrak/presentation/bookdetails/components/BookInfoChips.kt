@@ -1,0 +1,151 @@
+package org.evoionosp.abstrak.presentation.bookdetails.components
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Sell
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsUiState
+
+/**
+ * Facts about the book as a row of chips: length, chapters (which jumps to the chapter list),
+ * year, series, genres and language. Only the chapters chip does anything.
+ */
+@Composable
+internal fun BookInfoChips(
+    state: BookDetailsUiState,
+    onChaptersClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp),
+) {
+    val info = state.info
+    val length =
+        (
+            state.totalSeconds.takeIf {
+                it > 0
+            } ?: state.audiobook?.durationInSeconds?.toDouble()
+        )?.let { shortDuration(it) }
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(contentPadding),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // the chapters chip keeps a 48dp touch target around its 32dp chip; the others line up with its middle
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        length?.let { InfoChip(icon = Icons.Rounded.Schedule, label = it) }
+        if (state.chapters.isNotEmpty()) {
+            ChaptersChip(
+                label =
+                    pluralStringResource(
+                        R.plurals.book_details_chapters_count,
+                        state.chapters.size,
+                        state.chapters.size,
+                    ),
+                onClick = onChaptersClick,
+            )
+        }
+        info.publishedYear?.let { InfoChip(icon = Icons.Rounded.CalendarToday, label = it) }
+        info.seriesName?.let { series ->
+            InfoChip(
+                icon = Icons.Rounded.AutoStories,
+                label =
+                    info.seriesSequence?.let { stringResource(R.string.book_details_series_number, series, it) }
+                        ?: series,
+            )
+        }
+        info.genres.forEach { InfoChip(icon = Icons.Rounded.Sell, label = it) }
+        info.language?.let { InfoChip(icon = Icons.Rounded.Language, label = it) }
+    }
+}
+
+/** A chip that only tells: an assist chip's look without its button. */
+@Composable
+private fun InfoChip(
+    icon: ImageVector,
+    label: String,
+) {
+    Surface(shape = AssistChipDefaults.shape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(
+            modifier = Modifier.height(AssistChipDefaults.Height).padding(start = 8.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(AssistChipDefaults.IconSize),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChaptersChip(
+    label: String,
+    onClick: () -> Unit,
+) {
+    AssistChip(
+        onClick = onClick,
+        label = { Text(text = label, maxLines = 1) },
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                contentDescription = null,
+                modifier = Modifier.size(AssistChipDefaults.IconSize),
+            )
+        },
+        trailingIcon = {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                modifier = Modifier.size(AssistChipDefaults.IconSize),
+            )
+        },
+        colors =
+            AssistChipDefaults.assistChipColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                labelColor = MaterialTheme.colorScheme.onSurface,
+                leadingIconContentColor = MaterialTheme.colorScheme.primary,
+                trailingIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+        border = null,
+    )
+}

@@ -29,6 +29,16 @@ import org.evoionosp.abstrak.domain.audiobook.usecase.FetchPlaybackProgressUseCa
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveContinueListeningUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshAudiobookDetailUseCase
+import org.evoionosp.abstrak.domain.audiobook.usecase.SetBookPositionUseCase
+import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
+import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkUseCase
+import org.evoionosp.abstrak.domain.bookmark.usecase.DeleteBookmarkUseCase
+import org.evoionosp.abstrak.domain.bookmark.usecase.ObserveBookmarksUseCase
+import org.evoionosp.abstrak.domain.bookmark.usecase.RefreshBookmarksUseCase
+import org.evoionosp.abstrak.domain.bookmark.usecase.RenameBookmarkUseCase
+import org.evoionosp.abstrak.domain.bookmark.usecase.RestoreBookmarkUseCase
+import org.evoionosp.abstrak.domain.bookmark.usecase.SchedulePendingBookmarkSyncUseCase
+import org.evoionosp.abstrak.domain.bookmark.usecase.SyncBookmarksUseCase
 import org.evoionosp.abstrak.domain.download.DownloadScopeCalculator
 import org.evoionosp.abstrak.domain.download.model.DownloadStatus
 import org.evoionosp.abstrak.domain.download.model.TrackDownload
@@ -46,11 +56,18 @@ import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
+import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
+import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
+import org.evoionosp.abstrak.domain.time.WallClock
 import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.playback.PlaybackState
+import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.navigation.BOOK_DETAILS_ARG_AUDIOBOOK_ID
 import org.evoionosp.abstrak.presentation.navigation.BOOK_DETAILS_ARG_LIBRARY_ID
+import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkInteractions
 import org.evoionosp.abstrak.presentation.ui.download.DownloadButtonStatus
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
+import org.evoionosp.abstrak.presentation.ui.message.UiText
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -106,6 +123,9 @@ class BookDetailsViewModelTest {
         val cancelChapterDownload: CancelChapterDownloadUseCase,
         val deleteBookDownload: DeleteBookDownloadUseCase,
         val deleteChapterDownload: DeleteChapterDownloadUseCase,
+        val setBookPosition: SetBookPositionUseCase,
+        val snackbar: SnackbarController,
+        val bookmarks: FakeBookmarkRepository,
     )
 
     private fun download(
@@ -129,13 +149,15 @@ class BookDetailsViewModelTest {
         refreshAudiobookDetail: RefreshAudiobookDetailUseCase = mockk(),
         cachedShelf: List<Audiobook> = emptyList(),
         serverProgress: PlaybackProgress? = null,
+        detail: AudiobookDetail? = null,
+        bookmarks: FakeBookmarkRepository = FakeBookmarkRepository(),
     ): Harness {
         val playbackConnection = mockk<PlaybackConnection>(relaxUnitFun = true)
         every { playbackConnection.playbackState } returns MutableStateFlow(playback)
         val observeAudiobookDetail = mockk<ObserveAudiobookDetailUseCase>()
         every { observeAudiobookDetail(any(), any()) } returns
             flowOf(
-                AudiobookDetail(
+                detail ?: AudiobookDetail(
                     audiobook = book,
                     description = null,
                     chapters = chapters,
@@ -163,6 +185,10 @@ class BookDetailsViewModelTest {
         coEvery { deleteBookDownload(any()) } returns Unit
         val deleteChapterDownload = mockk<DeleteChapterDownloadUseCase>()
         coEvery { deleteChapterDownload(any(), any(), any()) } returns DeleteChapterDownloadResult.Deleted(1)
+        val setBookPosition = mockk<SetBookPositionUseCase>()
+        coEvery { setBookPosition(any(), any(), any(), any()) } returns true
+        val snackbar = SnackbarController()
+        val scheduler = FakeBookmarkSyncScheduler()
         val viewModel =
             BookDetailsViewModel(
                 savedStateHandle =
@@ -186,6 +212,21 @@ class BookDetailsViewModelTest {
                 deleteBookDownload = deleteBookDownload,
                 deleteChapterDownload = deleteChapterDownload,
                 scopeCalculator = DownloadScopeCalculator(),
+                setBookPosition = setBookPosition,
+                bookmarkInteractions =
+                    BookmarkInteractions(
+                        observe = ObserveBookmarksUseCase(bookmarks),
+                        add = AddBookmarkUseCase(bookmarks, scheduler, WallClock { 1L }),
+                        rename = RenameBookmarkUseCase(bookmarks, scheduler),
+                        delete = DeleteBookmarkUseCase(bookmarks, scheduler),
+                        restore = RestoreBookmarkUseCase(bookmarks, scheduler),
+                        refresh =
+                            RefreshBookmarksUseCase(
+                                SyncBookmarksUseCase(bookmarks, getValidSession),
+                                SchedulePendingBookmarkSyncUseCase(bookmarks, scheduler),
+                            ),
+                    ),
+                snackbar = snackbar,
             )
         return Harness(
             viewModel = viewModel,
@@ -196,6 +237,9 @@ class BookDetailsViewModelTest {
             cancelChapterDownload = cancelChapterDownload,
             deleteBookDownload = deleteBookDownload,
             deleteChapterDownload = deleteChapterDownload,
+            setBookPosition = setBookPosition,
+            snackbar = snackbar,
+            bookmarks = bookmarks,
         )
     }
 
@@ -610,6 +654,155 @@ class BookDetailsViewModelTest {
                 )
                 harness.viewModel.confirmDelete()
                 coVerify { harness.deleteBookDownload("book-1") }
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `the book's info from its detail reaches the page`() =
+        runTest {
+            val harness =
+                createHarness(
+                    detail =
+                        AudiobookDetail(
+                            audiobook = book,
+                            description = "Desert epic.",
+                            chapters = chapters,
+                            tracks = tracks,
+                            refreshedAtMillis = 0L,
+                            narrators = listOf("Scott Brick"),
+                            seriesName = "Dune Saga",
+                            seriesSequence = "1",
+                            genres = listOf("Science Fiction"),
+                            publishedYear = "1965",
+                            language = "English",
+                        ),
+                )
+            harness.viewModel.uiState.test {
+                val loaded = awaitSatisfying { it.audiobook != null && it.info.description != null }
+                assertEquals(
+                    BookInfo(
+                        description = "Desert epic.",
+                        narrators = listOf("Scott Brick"),
+                        seriesName = "Dune Saga",
+                        seriesSequence = "1",
+                        genres = listOf("Science Fiction"),
+                        publishedYear = "1965",
+                        language = "English",
+                    ),
+                    loaded.info,
+                )
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `a book finished on the server reads finished, and Play starts it over`() =
+        runTest {
+            val harness =
+                createHarness(
+                    session = session,
+                    refreshAudiobookDetail = succeedingRefresh(),
+                    serverProgress = PlaybackProgress(300.0, 300.0, isFinished = true, lastUpdateMillis = 5L),
+                )
+            harness.viewModel.uiState.test {
+                val loaded = awaitSatisfying { it.audiobook != null && it.isFinished }
+                assertEquals(1f, loaded.bookProgress)
+                assertFalse(loaded.hasProgress)
+                assertNull(loaded.secondsLeft)
+                harness.viewModel.playBook()
+                verify { harness.playbackConnection.playAudiobook(book, startPositionSeconds = 0.0) }
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `marking finished stops the player that has the book, saves the end, and Undo puts the place back`() =
+        runTest {
+            val harness =
+                createHarness(
+                    playback = PlaybackState(audiobook = book, isPlaying = true, currentBookPositionSeconds = 150.0),
+                )
+            harness.viewModel.uiState.test {
+                awaitSatisfying { it.audiobook != null && it.totalSeconds > 0 }
+                every { harness.playbackConnection.playbackState } returns MutableStateFlow(PlaybackState(audiobook = book))
+                harness.viewModel.markFinished()
+                verify { harness.playbackConnection.stopWithoutSaving() }
+                coVerify { harness.setBookPosition("lib-1", "book-1", 300.0, 300.0) }
+                harness.snackbar.messages.test {
+                    val message = awaitItem()
+                    assertEquals(UiText.Resource(R.string.book_details_marked_finished), message.text)
+                    assertEquals(UiText.Resource(R.string.bookmark_undo), message.action?.label)
+                    message.action?.onAction?.invoke()
+                }
+                coVerify { harness.setBookPosition("lib-1", "book-1", 150.0, 300.0) }
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `resetting puts the book at its start, and a finished one says marked not finished`() =
+        runTest {
+            val harness =
+                createHarness(
+                    session = session,
+                    refreshAudiobookDetail = succeedingRefresh(),
+                    serverProgress = PlaybackProgress(300.0, 300.0, isFinished = true, lastUpdateMillis = 5L),
+                )
+            harness.viewModel.uiState.test {
+                awaitSatisfying { it.audiobook != null && it.isFinished }
+                harness.viewModel.resetProgress()
+                val reset = awaitSatisfying { !it.isFinished }
+                assertEquals(0.0, reset.progressSeconds, 0.0)
+                verify(exactly = 0) { harness.playbackConnection.stopWithoutSaving() }
+                coVerify { harness.setBookPosition("lib-1", "book-1", 0.0, 300.0) }
+                harness.snackbar.messages.test {
+                    assertEquals(UiText.Resource(R.string.book_details_marked_not_finished), awaitItem().text)
+                }
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `playing from a bookmark asks first when it would leave the listener's place`() =
+        runTest {
+            val mark = Bookmark("book-1", 210.0, "Spice", 1L)
+            val harness =
+                createHarness(
+                    cachedShelf = listOf(book.copy(progressSeconds = 50.0)),
+                    bookmarks = FakeBookmarkRepository(listOf(mark)),
+                )
+            harness.viewModel.uiState.test {
+                awaitSatisfying { it.audiobook != null && it.progressSeconds > 0 && it.bookmarks == listOf(mark) }
+                harness.viewModel.playBookmark(mark)
+                awaitSatisfying { it.pendingBookmarkJump == mark }
+                harness.viewModel.confirmBookmarkJump()
+                awaitSatisfying { it.pendingBookmarkJump == null }
+                verify { harness.playbackConnection.playAudiobook(book, startPositionSeconds = 210.0) }
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `bookmarks rename through the dialog, and delete with Undo`() =
+        runTest {
+            val mark = Bookmark("book-1", 210.0, "Spice", 1L)
+            val repository = FakeBookmarkRepository(listOf(mark))
+            val harness = createHarness(bookmarks = repository)
+            harness.viewModel.uiState.test {
+                awaitSatisfying { it.bookmarks == listOf(mark) }
+                harness.viewModel.requestRenameBookmark(mark)
+                awaitSatisfying { it.bookmarkToRename == mark }
+                harness.viewModel.renameBookmark(mark, "Melange")
+                awaitSatisfying { it.bookmarkToRename == null && it.bookmarks.single().title == "Melange" }
+                harness.viewModel.deleteBookmark(repository.bookmarks.value.single())
+                awaitSatisfying { it.bookmarks.isEmpty() }
+                harness.snackbar.messages.test {
+                    val message = awaitItem()
+                    assertEquals(UiText.Resource(R.string.bookmark_deleted), message.text)
+                    message.action?.onAction?.invoke()
+                }
+                awaitSatisfying { it.bookmarks.single().title == "Melange" }
                 cancelAndIgnoreRemainingEvents()
             }
         }

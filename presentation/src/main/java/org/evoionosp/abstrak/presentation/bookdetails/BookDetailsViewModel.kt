@@ -1,4 +1,6 @@
 package org.evoionosp.abstrak.presentation.bookdetails
+import androidx.annotation.StringRes
+import androidx.compose.material3.SnackbarDuration
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -24,6 +26,8 @@ import org.evoionosp.abstrak.domain.audiobook.usecase.FetchPlaybackProgressUseCa
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveContinueListeningUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshAudiobookDetailUseCase
+import org.evoionosp.abstrak.domain.audiobook.usecase.SetBookPositionUseCase
+import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.download.DownloadScopeCalculator
 import org.evoionosp.abstrak.domain.download.model.TrackDownload
 import org.evoionosp.abstrak.domain.download.usecase.CancelBookDownloadUseCase
@@ -35,9 +39,15 @@ import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.playback.PlaybackConnection
+import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.navigation.BOOK_DETAILS_ARG_AUDIOBOOK_ID
 import org.evoionosp.abstrak.presentation.navigation.BOOK_DETAILS_ARG_LIBRARY_ID
+import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkInteractions
 import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarAction
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
+import org.evoionosp.abstrak.presentation.ui.message.UiText
 
 sealed interface DeleteDownloadTarget {
     val name: String
@@ -55,24 +65,50 @@ sealed interface DeleteDownloadTarget {
     ) : DeleteDownloadTarget
 }
 
+/** What the server says about a book beyond its title and author. */
+data class BookInfo(
+    val description: String? = null,
+    val subtitle: String? = null,
+    val narrators: List<String> = emptyList(),
+    val seriesName: String? = null,
+    val seriesSequence: String? = null,
+    val genres: List<String> = emptyList(),
+    val publishedYear: String? = null,
+    val language: String? = null,
+)
+
 data class BookDetailsUiState(
     val audiobook: Audiobook? = null,
+    val info: BookInfo = BookInfo(),
     val chapters: List<AudiobookChapter> = emptyList(),
+    val bookmarks: List<Bookmark> = emptyList(),
     val progressSeconds: Double = 0.0,
+    val isFinished: Boolean = false,
+    /** Whether this book is the one loaded in the player. */
+    val isPlayingBook: Boolean = false,
     val currentChapterIndex: Int = -1,
     val totalSeconds: Double = 0.0,
     val chapterDownloads: List<DownloadUiState> = emptyList(),
     val bookDownload: DownloadUiState = DownloadUiState(),
     val pendingDelete: DeleteDownloadTarget? = null,
     val pendingChapterSwitch: AudiobookChapter? = null,
+    /** A bookmark to play from once the listener confirms leaving their place. */
+    val pendingBookmarkJump: Bookmark? = null,
+    /** The bookmark whose rename dialog is open. */
+    val bookmarkToRename: Bookmark? = null,
 ) {
     val bookProgress: Float =
-        if (totalSeconds > 0) {
-            (progressSeconds / totalSeconds).toFloat().coerceIn(0f, 1f)
-        } else {
-            0f
+        when {
+            isFinished -> 1f
+            totalSeconds > 0 -> (progressSeconds / totalSeconds).toFloat().coerceIn(0f, 1f)
+            else -> 0f
         }
-    val hasProgress: Boolean = progressSeconds > 0
+    val hasProgress: Boolean = progressSeconds > 0 && !isFinished
+    val secondsLeft: Double? =
+        totalSeconds
+            .takeIf {
+                it > 0 && !isFinished
+            }?.let { (it - progressSeconds).coerceAtLeast(0.0) }
 }
 
 internal fun resolveDetailsProgress(
@@ -100,6 +136,9 @@ class BookDetailsViewModel
         private val deleteBookDownload: DeleteBookDownloadUseCase,
         private val deleteChapterDownload: DeleteChapterDownloadUseCase,
         private val scopeCalculator: DownloadScopeCalculator,
+        private val setBookPosition: SetBookPositionUseCase,
+        private val bookmarkInteractions: BookmarkInteractions,
+        private val snackbar: SnackbarController,
         private val positionCalculator: PlaybackPositionCalculator = PlaybackPositionCalculator(),
     ) : ViewModel() {
         private val libraryId: String = checkNotNull(savedStateHandle[BOOK_DETAILS_ARG_LIBRARY_ID])
@@ -113,6 +152,41 @@ class BookDetailsViewModel
         private val isFinished = MutableStateFlow(false)
         private val pendingDelete = MutableStateFlow<DeleteDownloadTarget?>(null)
         private val pendingChapterSwitch = MutableStateFlow<AudiobookChapter?>(null)
+        private val info = MutableStateFlow(BookInfo())
+        private val pendingBookmarkJump = MutableStateFlow<Bookmark?>(null)
+        private val bookmarkToRename = MutableStateFlow<Bookmark?>(null)
+
+        private data class Extras(
+            val info: BookInfo,
+            val bookmarks: List<Bookmark>,
+            val pendingChapterSwitch: AudiobookChapter?,
+            val pendingBookmarkJump: Bookmark?,
+            val bookmarkToRename: Bookmark?,
+        )
+
+        private val extras =
+            combine(
+                info,
+                bookmarkInteractions.observe(audiobookId),
+                pendingChapterSwitch,
+                pendingBookmarkJump,
+                bookmarkToRename,
+            ) { bookInfo, bookmarkList, chapterSwitch, bookmarkJump, renaming ->
+                Extras(
+                    info = bookInfo,
+                    bookmarks = bookmarkList,
+                    pendingChapterSwitch = chapterSwitch,
+                    pendingBookmarkJump = bookmarkJump,
+                    // a bookmark deleted meanwhile, here or elsewhere, has nothing left to rename
+                    bookmarkToRename =
+                        renaming?.takeIf { target ->
+                            bookmarkList.any {
+                                it.timeSeconds ==
+                                    target.timeSeconds
+                            }
+                        },
+                )
+            }
         private val _events = MutableSharedFlow<BookDetailsUiEvent>(extraBufferCapacity = 1)
         val events: SharedFlow<BookDetailsUiEvent> = _events.asSharedFlow()
         private var loadJob: Job? = null
@@ -158,6 +232,9 @@ class BookDetailsViewModel
                     audiobook = book,
                     chapters = chapterList,
                     progressSeconds = progress,
+                    // while the player has the book, its live position is the truth, even for one played again
+                    isFinished = inputs.isFinished && !isPlayingBook,
+                    isPlayingBook = isPlayingBook,
                     currentChapterIndex = positionCalculator.chapterIndexAt(progress, chapterList),
                     totalSeconds = inputs.totalSeconds,
                     chapterDownloads =
@@ -179,8 +256,14 @@ class BookDetailsViewModel
                         ),
                     pendingDelete = inputs.pendingDelete,
                 )
-            }.combine(pendingChapterSwitch) { state, chapter ->
-                state.copy(pendingChapterSwitch = chapter)
+            }.combine(extras) { state, extra ->
+                state.copy(
+                    info = extra.info,
+                    bookmarks = extra.bookmarks,
+                    pendingChapterSwitch = extra.pendingChapterSwitch,
+                    pendingBookmarkJump = extra.pendingBookmarkJump,
+                    bookmarkToRename = extra.bookmarkToRename,
+                )
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BookDetailsUiState())
 
         init {
@@ -193,6 +276,9 @@ class BookDetailsViewModel
                     ?.id == book.id
             ) {
                 playbackConnection.play()
+            } else if (uiState.value.isFinished) {
+                // Listen again
+                playbackConnection.playAudiobook(book, startPositionSeconds = 0.0)
             } else {
                 val progress = uiState.value.progressSeconds.takeIf { it > 0 }
                 playbackConnection.playAudiobook(book.copy(progressSeconds = progress))
@@ -220,15 +306,148 @@ class BookDetailsViewModel
         }
 
         private fun startChapter(chapter: AudiobookChapter) {
+            startAt(chapter.startInSeconds.toDouble())
+        }
+
+        /** Plays from a bookmark, asking first when that would leave the listener's place. */
+        fun playBookmark(bookmark: Bookmark) {
+            if (uiState.value.progressSeconds > 0) {
+                pendingBookmarkJump.value = bookmark
+            } else {
+                startAt(bookmark.timeSeconds)
+            }
+        }
+
+        fun confirmBookmarkJump() {
+            val bookmark = pendingBookmarkJump.value ?: return
+            pendingBookmarkJump.value = null
+            startAt(bookmark.timeSeconds)
+        }
+
+        fun dismissBookmarkJump() {
+            pendingBookmarkJump.value = null
+        }
+
+        fun requestRenameBookmark(bookmark: Bookmark?) {
+            bookmarkToRename.value = bookmark
+        }
+
+        fun renameBookmark(
+            bookmark: Bookmark,
+            title: String,
+        ) {
+            bookmarkToRename.value = null
+            viewModelScope.launch { bookmarkInteractions.rename(bookmark, title) }
+        }
+
+        /** Deletes a bookmark, with Undo on the snackbar. */
+        fun deleteBookmark(bookmark: Bookmark) {
+            viewModelScope.launch {
+                bookmarkInteractions.delete(bookmark)
+                snackbar.show(
+                    SnackbarMessage(
+                        text = UiText.Resource(R.string.bookmark_deleted),
+                        duration = SnackbarDuration.Long,
+                        action =
+                            SnackbarAction(UiText.Resource(R.string.bookmark_undo)) {
+                                viewModelScope.launch { bookmarkInteractions.restore(bookmark) }
+                            },
+                    ),
+                )
+            }
+        }
+
+        /** Marks the book finished, with Undo on the snackbar. Stops it first if the player has it. */
+        fun markFinished() {
             val book = book.value ?: return
-            val start = chapter.startInSeconds.toDouble()
+            val total = totalSeconds.value.takeIf { it > 0 } ?: return
+            val previous = currentPlace()
+            stopIfLoaded(book.id)
+            showPlace(Place(positionSeconds = 0.0, isFinished = true))
+            viewModelScope.launch {
+                setBookPosition(libraryId, book.id, positionSeconds = total, totalSeconds = total)
+                offerUndo(R.string.book_details_marked_finished, previous)
+            }
+        }
+
+        /**
+         * Puts the book back at its start, not finished: Reset progress, or Mark not finished for a
+         * finished book. Undo is on the snackbar; the player stops first if it has the book.
+         */
+        fun resetProgress() {
+            val book = book.value ?: return
+            val previous = currentPlace()
+            stopIfLoaded(book.id)
+            showPlace(Place(positionSeconds = 0.0, isFinished = false))
+            val total = totalSeconds.value.takeIf { it > 0 }
+            val message =
+                if (previous.isFinished) {
+                    R.string.book_details_marked_not_finished
+                } else {
+                    R.string.book_details_progress_reset
+                }
+            viewModelScope.launch {
+                setBookPosition(libraryId, book.id, positionSeconds = 0.0, totalSeconds = total)
+                offerUndo(message, previous)
+            }
+        }
+
+        private data class Place(
+            val positionSeconds: Double,
+            val isFinished: Boolean,
+        )
+
+        private fun currentPlace(): Place =
+            uiState.value.let {
+                Place(positionSeconds = if (it.isFinished) 0.0 else it.progressSeconds, isFinished = it.isFinished)
+            }
+
+        private fun showPlace(place: Place) {
+            savedProgress.value = place.positionSeconds
+            isFinished.value = place.isFinished
+        }
+
+        private fun stopIfLoaded(audiobookId: String) {
+            if (playbackConnection.playbackState.value.audiobook
+                    ?.id == audiobookId
+            ) {
+                playbackConnection.stopWithoutSaving()
+            }
+        }
+
+        private fun offerUndo(
+            @StringRes message: Int,
+            previous: Place,
+        ) {
+            snackbar.show(
+                SnackbarMessage(
+                    text = UiText.Resource(message),
+                    duration = SnackbarDuration.Long,
+                    action = SnackbarAction(UiText.Resource(R.string.bookmark_undo)) { restorePlace(previous) },
+                ),
+            )
+        }
+
+        private fun restorePlace(place: Place) {
+            val book = book.value ?: return
+            val total = totalSeconds.value.takeIf { it > 0 }
+            stopIfLoaded(book.id)
+            showPlace(place)
+            viewModelScope.launch {
+                val position = if (place.isFinished && total != null) total else place.positionSeconds
+                setBookPosition(libraryId, book.id, positionSeconds = position, totalSeconds = total)
+            }
+        }
+
+        private fun startAt(startSeconds: Double) {
+            val book = book.value ?: return
             if (playbackConnection.playbackState.value.audiobook
                     ?.id == book.id
             ) {
-                playbackConnection.seekToBookSeconds(start)
+                playbackConnection.seekToBookSeconds(startSeconds)
                 playbackConnection.play()
             } else {
-                playbackConnection.playAudiobook(book, startPositionSeconds = start)
+                playbackConnection.playAudiobook(book, startPositionSeconds = startSeconds)
             }
             _events.tryEmit(BookDetailsUiEvent.OpenPlayer)
         }
@@ -328,6 +547,17 @@ class BookDetailsViewModel
                             .collect { detail ->
                                 if (detail != null) {
                                     book.value = detail.audiobook
+                                    info.value =
+                                        BookInfo(
+                                            description = detail.description,
+                                            subtitle = detail.subtitle,
+                                            narrators = detail.narrators,
+                                            seriesName = detail.seriesName,
+                                            seriesSequence = detail.seriesSequence,
+                                            genres = detail.genres,
+                                            publishedYear = detail.publishedYear,
+                                            language = detail.language,
+                                        )
                                     chapters.value = detail.chapters
                                     tracks.value = detail.tracks
                                     val total =
@@ -347,6 +577,7 @@ class BookDetailsViewModel
                         ?.progressSeconds
                         ?.let { cached -> savedProgress.update { cached } }
                     val session = getValidSessionUseCase() ?: return@launch
+                    launch { bookmarkInteractions.refresh() }
                     refreshAudiobookDetail(
                         baseUrl = session.baseUrl,
                         accessToken = session.accessToken,
@@ -368,6 +599,7 @@ class BookDetailsViewModel
                         }
                     } else if (progress != null) {
                         savedProgress.update { 0.0 }
+                        isFinished.update { progress.isFinished }
                     }
                 }
         }

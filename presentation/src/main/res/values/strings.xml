@@ -181,16 +181,33 @@
         <item quantity="one">%d chapter</item>
         <item quantity="other">%d chapters</item>
     </plurals>
+    <string name="book_details_length_short_hours_minutes">%1$dh %2$dm</string>
+    <string name="book_details_length_short_hours">%1$dh</string>
+    <string name="book_details_length_short_minutes">%1$d min</string>
+    <string name="book_details_play_bookmark_message">Your current progress will be replaced, and the book will play from this bookmark.</string>
+    <string name="book_details_continue_from">Continue · %1$s</string>
+    <string name="book_details_listen_again">Listen again</string>
+    <string name="book_details_mark_finished">Mark finished</string>
+    <string name="book_details_mark_not_finished">Mark not finished</string>
+    <string name="book_details_reset_progress">Reset progress</string>
+    <string name="book_details_marked_finished">Marked as finished</string>
+    <string name="book_details_marked_not_finished">Marked as not finished</string>
+    <string name="book_details_progress_reset">Progress reset</string>
+    <string name="book_details_read_by">Read by %1$s</string>
+    <string name="book_details_more_narrators">%1$s +%2$d</string>
+    <string name="book_details_finished">Finished</string>
+    <string name="book_details_progress_percent">%1$d%%</string>
+    <string name="book_details_progress_chapter">Chapter %1$d of %2$d</string>
+    <string name="book_details_time_left">%1$s left</string>
+    <string name="book_details_series_number">%1$s #%2$s</string>
+    <string name="book_details_about">About</string>
+    <string name="book_details_show_more">Show more</string>
+    <string name="book_details_show_less">Show less</string>
+    <string name="book_details_bookmarks_count">Bookmarks · %1$d</string>
+    <string name="book_details_lists_desc">Show chapters or bookmarks</string>
+    <string name="book_details_download_book">Download book</string>
     <string name="book_details_play_chapter_title">Play from “%1$s”?</string>
     <string name="book_details_play_chapter_message">Your current progress will be replaced, and the book will play from the start of this chapter.</string>
-    <plurals name="book_details_length_hours">
-        <item quantity="one">%d hour</item>
-        <item quantity="other">%d hours</item>
-    </plurals>
-    <plurals name="book_details_length_minutes">
-        <item quantity="one">%d minute</item>
-        <item quantity="other">%d minutes</item>
-    </plurals>
     <string name="audiobook_detail_author_label">Author</string>
     <string name="audiobook_detail_library_label">Library ID</string>
     <string name="audiobook_detail_duration_label">Duration</string>
@@ -205,8 +222,6 @@
     <string name="now_playing_speed_sheet_title">Playback Speed</string>
     <string name="now_playing_chapters">Chapters</string>
     <string name="now_playing_chapters_empty">No chapters available for this audiobook.</string>
-    <string name="continue_listening">Continue Listening</string>
-    <string name="start_listening">Start Listening</string>
     <string name="now_playing_play">Play</string>
     <string name="now_playing_pause">Pause</string>
     <string name="now_playing_loading">Loading</string>

@@ -22,7 +22,7 @@ import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.icon.PlayingEqualizerIcon
 import org.evoionosp.abstrak.presentation.ui.chapter.ChapterRow
 import org.evoionosp.abstrak.presentation.ui.chapter.ChapterRowDefaults
-import org.evoionosp.abstrak.presentation.ui.format.toDurationLabel
+import org.evoionosp.abstrak.presentation.ui.chapter.chapterProgressLabel
 
 private val SHEET_HORIZONTAL_PADDING = 24.dp
 
@@ -33,25 +33,6 @@ internal fun chapterListScrollTarget(
 ): Int? {
     if (currentIndex !in 0 until chapterCount || currentIndex in fullyVisible) return null
     return (currentIndex - 1).coerceAtLeast(0)
-}
-
-internal fun chapterProgressLabel(
-    chapters: List<AudiobookChapter>,
-    index: Int,
-    positionSeconds: Double,
-    totalSeconds: Double,
-): String? {
-    val chapter = chapters.getOrNull(index) ?: return null
-    val endSeconds =
-        chapter.endInSeconds?.toDouble()
-            ?: chapters.getOrNull(index + 1)?.startInSeconds?.toDouble()
-            ?: totalSeconds
-    val lengthSeconds = endSeconds - chapter.startInSeconds
-    if (lengthSeconds <= 0.0) return null
-    val elapsedSeconds = (positionSeconds - chapter.startInSeconds).coerceIn(0.0, lengthSeconds)
-    val elapsed = elapsedSeconds.toLong().toDurationLabel()
-    val length = lengthSeconds.toLong().toDurationLabel()
-    return "${chapter.startInSeconds.toDurationLabel()} · $elapsed\u202F/\u202F$length"
 }
 
 @Composable
