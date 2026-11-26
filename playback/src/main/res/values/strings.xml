@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playback_add_bookmark">Add bookmark</string>
+    <string name="playback_bookmark_added">Bookmarked: %1$s</string>
+    <string name="playback_bookmark_already_here">This moment is already bookmarked</string>
+</resources>

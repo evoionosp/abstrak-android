@@ -55,6 +55,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.bundles.unitTest)
     testImplementation(libs.bundles.androidUnitTest)
+    testImplementation(testFixtures(project(":domain")))
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }

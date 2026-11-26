@@ -498,6 +498,13 @@ class PlaybackConnection
             seekToBookSeconds(calculator.previousChapterTarget(position, chapters))
         }
 
+        /** Where playback is in the whole book this moment, read from the player; null with no book loaded. */
+        fun currentBookPositionSeconds(): Double? {
+            val controller = mediaController ?: return null
+            if (_playbackState.value.audiobook == null) return null
+            return currentAbsoluteSeconds(controller)
+        }
+
         fun seekForward(amountMs: Long = SEEK_FORWARD_MS) {
             val controller = mediaController ?: return
             controller.seekTo(controller.currentPosition + amountMs)

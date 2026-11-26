@@ -193,6 +193,18 @@ class PlaybackConnectionTest {
         }
 
     @Test
+    fun `the player's position in the whole book is read on demand, and there is none without a book`() =
+        runTest {
+            val graph = graph()
+            runCurrent()
+            assertNull(graph.connection.currentBookPositionSeconds())
+            loadBook(graph)
+            every { graph.controller.currentMediaItemIndex } returns 2
+            every { graph.controller.currentPosition } returns 50_000L
+            assertEquals(250.0, graph.connection.currentBookPositionSeconds()!!, 0.001)
+        }
+
+    @Test
     fun `newer server progress further along moves a paused book there`() =
         runTest {
             val clock = ManualClock()

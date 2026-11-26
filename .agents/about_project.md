@@ -56,7 +56,7 @@ The long-term product direction is broader than a basic Android phone app. The a
 - Search tab: searches the cached catalog by title and author (case- and accent-insensitive, every word must match), across all libraries or only the selected one per preference.
 - Downloads & Storage settings page: storage summary splitting downloads, cache and free space; Wi-Fi-only and auto-delete toggles; clearing all downloaded media.
 - Offline playback of downloaded files: downloaded tracks play from the device (`ResolveLocalTracksUseCase`); the rest stream.
-- Bookmarks from Now Playing's Bookmarks sheet: add one at the current second in one tap (titled after the chapter and the time into it), jump to one, rename or delete it (with Undo). They save on the device first, offline too, and sync with the user's Audiobookshelf bookmarks.
+- Bookmarks from Now Playing's Bookmarks sheet: add one at the current second in one tap (titled after the chapter and the time into it), jump to one, rename or delete it (with Undo). The media notification and lock screen have an "Add bookmark" button too. They save on the device first, offline too, and sync with the user's Audiobookshelf bookmarks.
 
 ## What Does Not Exist Yet
 

@@ -1,15 +1,26 @@
 package org.evoionosp.abstrak.playback
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.CacheBitmapLoader
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class PlaybackService : MediaLibraryService() {
@@ -18,6 +29,11 @@ class PlaybackService : MediaLibraryService() {
 
     @Inject
     lateinit var dataSourceFactory: DataSource.Factory
+
+    @Inject
+    lateinit var playbackBookmarks: PlaybackBookmarks
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mediaLibrarySession: MediaLibrarySession? = null
 
     @OptIn(UnstableApi::class)
@@ -34,12 +50,23 @@ class PlaybackService : MediaLibraryService() {
             MediaLibrarySession
                 .Builder(this, player, LibrarySessionCallback())
                 .setBitmapLoader(bitmapLoader)
+                .setMediaButtonPreferences(listOf(addBookmarkButton()))
                 .build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaLibrarySession
 
+    /** "Add bookmark" on the media notification and lock screen, with Media3's own bookmark icon. */
+    @OptIn(UnstableApi::class)
+    private fun addBookmarkButton(): CommandButton =
+        CommandButton
+            .Builder(CommandButton.ICON_BOOKMARK_UNFILLED)
+            .setDisplayName(getString(R.string.playback_add_bookmark))
+            .setSessionCommand(PlaybackCommands.ADD_BOOKMARK)
+            .build()
+
     override fun onDestroy() {
+        serviceScope.cancel()
         mediaLibrarySession?.run {
             player.release()
             release()
@@ -48,5 +75,32 @@ class PlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
-    private inner class LibrarySessionCallback : MediaLibrarySession.Callback
+    private inner class LibrarySessionCallback : MediaLibrarySession.Callback {
+        @OptIn(UnstableApi::class)
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult =
+            MediaSession.ConnectionResult
+                .AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+                        .buildUpon()
+                        .add(PlaybackCommands.ADD_BOOKMARK)
+                        .build(),
+                ).build()
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction != PlaybackCommands.ACTION_ADD_BOOKMARK) {
+                return super.onCustomCommand(session, controller, customCommand, args)
+            }
+            serviceScope.launch { playbackBookmarks.addAtPlaybackPosition() }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+    }
 }
