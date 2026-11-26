@@ -24,16 +24,30 @@ import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
+import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
+import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkUseCase
+import org.evoionosp.abstrak.domain.bookmark.usecase.DeleteBookmarkUseCase
+import org.evoionosp.abstrak.domain.bookmark.usecase.ObserveBookmarksUseCase
+import org.evoionosp.abstrak.domain.bookmark.usecase.RefreshBookmarksUseCase
+import org.evoionosp.abstrak.domain.bookmark.usecase.RenameBookmarkUseCase
+import org.evoionosp.abstrak.domain.bookmark.usecase.RestoreBookmarkUseCase
+import org.evoionosp.abstrak.domain.bookmark.usecase.SchedulePendingBookmarkSyncUseCase
+import org.evoionosp.abstrak.domain.bookmark.usecase.SyncBookmarksUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
+import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
+import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
+import org.evoionosp.abstrak.domain.testing.testAudiobook
+import org.evoionosp.abstrak.domain.time.WallClock
 import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.playback.PlaybackFailure
 import org.evoionosp.abstrak.playback.PlaybackNotice
 import org.evoionosp.abstrak.playback.PlaybackState
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
+import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkInteractions
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 import org.evoionosp.abstrak.presentation.ui.message.UiText
@@ -161,6 +175,108 @@ class NowPlayingViewModelTest {
             viewModel.seekForward()
             verify(exactly = 1) { connection.seekBackward(15_000L) }
             verify(exactly = 1) { connection.seekForward(30_000L) }
+        }
+
+    @Test
+    fun `adding a bookmark marks the second playback is at, titled after the chapter, with Rename on the snackbar`() =
+        runTest {
+            val (connection, observe) = playingBook(positionSeconds = 252.6)
+            val bookmarks = FakeBookmarkRepository()
+            val snackbar = SnackbarController()
+            val viewModel = viewModel(connection, observe, snackbar = snackbar, bookmarkRepository = bookmarks)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            viewModel.addBookmark()
+            advanceUntilIdle()
+            val added = Bookmark("book-1", 252.0, "Chapter 1 · 4:12", NOW_MILLIS)
+            assertEquals(listOf(added), viewModel.uiState.value.bookmarks)
+            snackbar.messages.test {
+                val message = awaitItem()
+                assertEquals(UiText.Resource(R.string.bookmark_added), message.text)
+                assertEquals(SnackbarType.SUCCESS, message.type)
+                assertEquals(UiText.Resource(R.string.bookmark_rename), message.action?.label)
+                message.action?.onAction?.invoke()
+            }
+            advanceUntilIdle()
+            assertEquals(added, viewModel.uiState.value.bookmarkToRename)
+        }
+
+    @Test
+    fun `adding where the second already has a bookmark says so and adds nothing`() =
+        runTest {
+            val (connection, observe) = playingBook(positionSeconds = 252.2)
+            val existing = Bookmark("book-1", 252.0, "Mine", 1L)
+            val bookmarks = FakeBookmarkRepository(listOf(existing))
+            val snackbar = SnackbarController()
+            val viewModel = viewModel(connection, observe, snackbar = snackbar, bookmarkRepository = bookmarks)
+            advanceUntilIdle()
+            viewModel.addBookmark()
+            advanceUntilIdle()
+            assertEquals(listOf(existing), bookmarks.bookmarks.value)
+            snackbar.messages.test {
+                assertEquals(SnackbarMessage(UiText.Resource(R.string.bookmark_already_here), SnackbarType.INFO), awaitItem())
+            }
+        }
+
+    @Test
+    fun `only the playing book's bookmarks show, and opening one seeks there`() =
+        runTest {
+            val (connection, observe) = playingBook(positionSeconds = 10.0)
+            val mine = Bookmark("book-1", 42.0, "Here", 1L)
+            val bookmarks = FakeBookmarkRepository(listOf(mine, Bookmark("other", 5.0, "Elsewhere", 1L)))
+            val viewModel = viewModel(connection, observe, bookmarkRepository = bookmarks)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            assertEquals(listOf(mine), viewModel.uiState.value.bookmarks)
+            viewModel.openBookmark(mine)
+            verify(exactly = 1) { connection.seekToBookSeconds(42.0) }
+            viewModel.openBookmark(Bookmark("other", 5.0, "Elsewhere", 1L))
+            verify(exactly = 0) { connection.seekToBookSeconds(5.0) }
+        }
+
+    @Test
+    fun `renaming closes the dialog and saves the new title`() =
+        runTest {
+            val (connection, observe) = playingBook(positionSeconds = 10.0)
+            val mine = Bookmark("book-1", 42.0, "Here", 1L)
+            val bookmarks = FakeBookmarkRepository(listOf(mine))
+            val viewModel = viewModel(connection, observe, bookmarkRepository = bookmarks)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            viewModel.requestRenameBookmark(mine)
+            advanceUntilIdle()
+            assertEquals(mine, viewModel.uiState.value.bookmarkToRename)
+            viewModel.renameBookmark(mine, "The duel")
+            advanceUntilIdle()
+            assertEquals(null, viewModel.uiState.value.bookmarkToRename)
+            assertEquals(
+                "The duel",
+                bookmarks.bookmarks.value
+                    .single()
+                    .title,
+            )
+        }
+
+    @Test
+    fun `deleting offers Undo on the snackbar, which brings the bookmark back`() =
+        runTest {
+            val (connection, observe) = playingBook(positionSeconds = 10.0)
+            val mine = Bookmark("book-1", 42.0, "Here", 1L)
+            val bookmarks = FakeBookmarkRepository(listOf(mine))
+            val snackbar = SnackbarController()
+            val viewModel = viewModel(connection, observe, snackbar = snackbar, bookmarkRepository = bookmarks)
+            advanceUntilIdle()
+            viewModel.deleteBookmark(mine)
+            advanceUntilIdle()
+            assertEquals(emptyList<Bookmark>(), bookmarks.bookmarks.value)
+            snackbar.messages.test {
+                val message = awaitItem()
+                assertEquals(UiText.Resource(R.string.bookmark_deleted), message.text)
+                assertEquals(UiText.Resource(R.string.bookmark_undo), message.action?.label)
+                message.action?.onAction?.invoke()
+            }
+            advanceUntilIdle()
+            assertEquals(listOf(mine), bookmarks.bookmarks.value)
         }
 
     @Test
@@ -314,10 +430,12 @@ class NowPlayingViewModelTest {
         appSettingsStore: AppSettingsStore = FakeAppSettingsStore(),
         notices: Flow<PlaybackNotice> = emptyFlow(),
         snackbar: SnackbarController = SnackbarController(),
+        bookmarkRepository: FakeBookmarkRepository = FakeBookmarkRepository(),
     ): NowPlayingViewModel {
         val getValidSession = mockk<GetValidSessionUseCase>()
         coEvery { getValidSession() } returns null
         every { connection.notices } returns notices
+        val scheduler = FakeBookmarkSyncScheduler()
         return NowPlayingViewModel(
             playbackConnection = connection,
             observeAudiobookDetail = observe,
@@ -325,6 +443,43 @@ class NowPlayingViewModelTest {
             getValidSessionUseCase = getValidSession,
             appSettingsStore = appSettingsStore,
             snackbar = snackbar,
+            bookmarks =
+                BookmarkInteractions(
+                    observe = ObserveBookmarksUseCase(bookmarkRepository),
+                    add = AddBookmarkUseCase(bookmarkRepository, scheduler, WallClock { NOW_MILLIS }),
+                    rename = RenameBookmarkUseCase(bookmarkRepository, scheduler),
+                    delete = DeleteBookmarkUseCase(bookmarkRepository, scheduler),
+                    restore = RestoreBookmarkUseCase(bookmarkRepository, scheduler),
+                    refresh =
+                        RefreshBookmarksUseCase(
+                            SyncBookmarksUseCase(bookmarkRepository, getValidSession),
+                            SchedulePendingBookmarkSyncUseCase(bookmarkRepository, scheduler),
+                        ),
+                ),
         )
+    }
+
+    /** A book playing at [positionSeconds], whose detail has one chapter covering its start. */
+    private fun playingBook(positionSeconds: Double): Pair<PlaybackConnection, ObserveAudiobookDetailUseCase> {
+        val book = testAudiobook(id = "book-1").copy(title = "Dune")
+        val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
+        every { connection.playbackState } returns
+            MutableStateFlow(PlaybackState(audiobook = book, currentBookPositionSeconds = positionSeconds))
+        val observe = mockk<ObserveAudiobookDetailUseCase>()
+        every { observe(any(), any()) } returns
+            flowOf(
+                AudiobookDetail(
+                    audiobook = book,
+                    description = null,
+                    chapters = listOf(AudiobookChapter(title = "Chapter 1", startInSeconds = 0, endInSeconds = 600)),
+                    tracks = emptyList(),
+                    refreshedAtMillis = 0L,
+                ),
+            )
+        return connection to observe
+    }
+
+    private companion object {
+        const val NOW_MILLIS = 1_700_000_000_000L
     }
 }

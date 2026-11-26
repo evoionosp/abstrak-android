@@ -1,6 +1,7 @@
 package org.evoionosp.abstrak.domain.session.usecase
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import org.evoionosp.abstrak.domain.bookmark.sync.PendingBookmarksFlusher
 import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
@@ -17,10 +18,12 @@ class LogoutUserUseCase
         private val downloadStore: DownloadStore,
         private val coverArtCache: CoverArtCache,
         private val localCatalogCleaner: LocalCatalogCleaner,
+        private val pendingBookmarksFlusher: PendingBookmarksFlusher,
     ) {
         suspend operator fun invoke(): LogoutResult {
             val failedSteps = mutableListOf<LogoutStep>()
             runStep(LogoutStep.STOP_PLAYBACK, failedSteps) { playerLogoutHandler.onLogout() }
+            runStep(LogoutStep.SEND_BOOKMARKS, failedSteps) { pendingBookmarksFlusher.flush() }
             runStep(LogoutStep.CLEAR_SESSION, failedSteps) { sessionStore.clearSession() }
             runStep(LogoutStep.DELETE_DOWNLOADS, failedSteps) { downloadStore.deleteAll() }
             runStep(LogoutStep.CLEAR_COVER_ART_CACHE, failedSteps) { coverArtCache.clear() }

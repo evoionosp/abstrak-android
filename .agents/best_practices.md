@@ -51,6 +51,7 @@
 - Build playback around Media3, not UI-specific abstractions.
 - Build download orchestration as durable background work.
 - Never drop a server write that failed offline: queue it locally and deliver it from WorkManager (see `SavePlaybackProgressUseCase` and `SyncPendingProgressUseCase`). When the device and server disagree about where a book is, merge with `ProgressMerge` (most recently updated wins by each record's own lastUpdate, which every save sends; a tie keeps the server's) instead of overwriting either side.
+- User data the server also keeps (progress, bookmarks) changes on the device first and syncs through a queue: mark the row pending, deliver it from a unique WorkManager job, and treat a send as done only when the row didn't change meanwhile (see `BookmarkRepositoryImpl`).
 - Persist playback position and queue state centrally.
 - Treat local/offline media as first-class data, not a later patch.
 

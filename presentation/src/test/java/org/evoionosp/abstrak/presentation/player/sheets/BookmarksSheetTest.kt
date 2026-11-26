@@ -1,0 +1,84 @@
+package org.evoionosp.abstrak.presentation.player.sheets
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
+import org.evoionosp.abstrak.presentation.R
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "h1000dp")
+class BookmarksSheetTest {
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private val events = mutableListOf<String>()
+    private val duel = Bookmark("book", 3_723.0, "The duel", 1L)
+    private val start = Bookmark("book", 65.0, "Chapter 1 · 1:05", 2L)
+
+    private fun show(bookmarks: List<Bookmark>) {
+        composeRule.setContent {
+            BookmarksSheet(
+                bookmarks = bookmarks,
+                positionSeconds = 754.9,
+                onAdd = { events += "add" },
+                onOpen = { events += "open ${it.title}" },
+                onRename = { events += "rename ${it.title}" },
+                onDelete = { events += "delete ${it.title}" },
+                onDismiss = {},
+            )
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun string(
+        id: Int,
+        vararg args: Any,
+    ) = composeRule.activity.getString(id, *args)
+
+    @Test
+    fun `the add button names where playback is and adds a bookmark there`() {
+        show(emptyList())
+        composeRule.onNodeWithText(string(R.string.bookmarks_add, "12:34")).assertIsDisplayed().performClick()
+        assertEquals(listOf("add"), events)
+    }
+
+    @Test
+    fun `with no bookmarks, the sheet says how they work`() {
+        show(emptyList())
+        composeRule.onNodeWithText(string(R.string.bookmarks_empty_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.bookmarks_empty_body)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `each bookmark shows its title and place in the book, and tapping it goes there`() {
+        show(listOf(start, duel))
+        composeRule.onNodeWithText(string(R.string.bookmarks_empty_title)).assertDoesNotExist()
+        composeRule.onNodeWithText("1:02:03", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("1:05", useUnmergedTree = true).assertExists()
+        composeRule.onNode(hasText("The duel") and hasClickAction()).performClick()
+        assertEquals(listOf("open The duel"), events)
+    }
+
+    @Test
+    fun `a bookmark's menu renames or deletes it`() {
+        show(listOf(duel))
+        composeRule.onNodeWithContentDescription(string(R.string.bookmark_options_desc, "The duel")).performClick()
+        composeRule.onNodeWithText(string(R.string.bookmark_rename)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(string(R.string.bookmark_options_desc, "The duel")).performClick()
+        composeRule.onNodeWithText(string(R.string.bookmark_delete)).performClick()
+        assertEquals(listOf("rename The duel", "delete The duel"), events)
+    }
+}

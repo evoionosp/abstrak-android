@@ -21,6 +21,7 @@ import org.evoionosp.abstrak.appicon.AppIconCoordinator
 import org.evoionosp.abstrak.catalog.CatalogSyncCoordinator
 import org.evoionosp.abstrak.data.network.ManagedOkHttpClients
 import org.evoionosp.abstrak.domain.audiobook.usecase.SchedulePendingProgressSyncUseCase
+import org.evoionosp.abstrak.domain.bookmark.usecase.SchedulePendingBookmarkSyncUseCase
 import org.evoionosp.abstrak.domain.connectivity.usecase.FollowOfflineModeUseCase
 import org.evoionosp.abstrak.domain.download.repository.DownloadRepository
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
@@ -45,6 +46,9 @@ class AbstrakApplication :
 
     @Inject
     lateinit var schedulePendingProgressSync: SchedulePendingProgressSyncUseCase
+
+    @Inject
+    lateinit var schedulePendingBookmarkSync: SchedulePendingBookmarkSyncUseCase
 
     @Inject
     lateinit var appSettingsStore: AppSettingsStore
@@ -72,6 +76,7 @@ class AbstrakApplication :
         }
         applicationScope.launch {
             schedulePendingProgressSync()
+            schedulePendingBookmarkSync()
         }
         applicationScope.launch {
             followOfflineMode().collect()

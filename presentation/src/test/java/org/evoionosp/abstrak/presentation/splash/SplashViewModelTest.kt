@@ -18,6 +18,7 @@ import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginData
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.auth.repository.AuthRepository
+import org.evoionosp.abstrak.domain.bookmark.sync.PendingBookmarksFlusher
 import org.evoionosp.abstrak.domain.library.model.AudiobookLibrary
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
@@ -257,6 +258,7 @@ private fun logoutUseCase(sessionStore: SessionStore) =
         downloadStore = DownloadStore { },
         coverArtCache = CoverArtCache { },
         localCatalogCleaner = LocalCatalogCleaner { },
+        pendingBookmarksFlusher = PendingBookmarksFlusher { },
     )
 
 private class FakeLibraryRepository(

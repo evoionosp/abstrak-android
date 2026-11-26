@@ -1,6 +1,7 @@
 package org.evoionosp.abstrak.presentation.player
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
+import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.playback.PlaybackState
 import org.evoionosp.abstrak.playback.SleepTimerState
@@ -17,6 +18,10 @@ data class NowPlayingUiState(
     val chapterTimeLeftMs: Long? = null,
     val isLoading: Boolean = false,
     val preferences: PlayerPreferences = PlayerPreferences(),
+    /** The playing book's bookmarks, in order through the book. */
+    val bookmarks: List<Bookmark> = emptyList(),
+    /** The bookmark whose rename dialog is open. */
+    val bookmarkToRename: Bookmark? = null,
 )
 
 /**

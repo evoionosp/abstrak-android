@@ -11,6 +11,8 @@ import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookTrackEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.ContinueListeningEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.PendingProgressEntity
+import org.evoionosp.abstrak.data.bookmark.local.BookmarkDao
+import org.evoionosp.abstrak.data.bookmark.local.BookmarkEntity
 import org.evoionosp.abstrak.data.download.local.dao.TrackDownloadDao
 import org.evoionosp.abstrak.data.download.local.entity.TrackDownloadEntity
 import org.evoionosp.abstrak.data.library.local.dao.LibraryDao
@@ -29,6 +31,7 @@ import org.evoionosp.abstrak.data.library.local.entity.LibrarySyncStateEntity
         PendingProgressEntity::class,
         LibrarySyncStateEntity::class,
         TrackDownloadEntity::class,
+        BookmarkEntity::class,
     ],
     version = 1,
     exportSchema = false,
@@ -47,4 +50,6 @@ abstract class AbstrakDatabase : RoomDatabase() {
     abstract fun librarySyncStateDao(): LibrarySyncStateDao
 
     abstract fun trackDownloadDao(): TrackDownloadDao
+
+    abstract fun bookmarkDao(): BookmarkDao
 }

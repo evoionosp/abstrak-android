@@ -63,6 +63,7 @@ internal fun NowPlayingPortrait(
         PlayerFooterActions(
             sleepLabel = sleepLabel,
             speedLabel = speedLabel,
+            hasBookmarks = state.bookmarks.isNotEmpty(),
             onOpenSheet = onOpenSheet,
         )
         Spacer(modifier = Modifier.height(4.dp))
@@ -133,6 +134,7 @@ internal fun NowPlayingLandscape(
             PlayerFooterActions(
                 sleepLabel = sleepLabel,
                 speedLabel = speedLabel,
+                hasBookmarks = state.bookmarks.isNotEmpty(),
                 onOpenSheet = onOpenSheet,
             )
         }

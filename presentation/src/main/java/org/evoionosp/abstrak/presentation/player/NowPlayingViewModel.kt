@@ -1,15 +1,20 @@
 package org.evoionosp.abstrak.presentation.player
+import androidx.compose.material3.SnackbarDuration
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -19,13 +24,22 @@ import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshAudiobookDetailUseCase
+import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
+import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkResult
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.playback.PlaybackState
+import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
+import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkInteractions
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarAction
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
+import org.evoionosp.abstrak.presentation.ui.message.UiText
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class NowPlayingViewModel
     @Inject
@@ -36,6 +50,7 @@ class NowPlayingViewModel
         private val getValidSessionUseCase: GetValidSessionUseCase,
         private val appSettingsStore: AppSettingsStore,
         private val snackbar: SnackbarController,
+        private val bookmarks: BookmarkInteractions,
         private val positionCalculator: PlaybackPositionCalculator = PlaybackPositionCalculator(),
     ) : ViewModel() {
         val playbackState: StateFlow<PlaybackState> = playbackConnection.playbackState
@@ -60,6 +75,18 @@ class NowPlayingViewModel
                 .map { it.toPlayerPreferences() }
                 .distinctUntilChanged()
                 .stateIn(viewModelScope, SharingStarted.Eagerly, PlayerPreferences())
+        private val bookmarkToRename = MutableStateFlow<Bookmark?>(null)
+        private val playingBookmarks: Flow<Pair<List<Bookmark>, Bookmark?>> =
+            combine(
+                playbackConnection.playbackState
+                    .map { it.audiobook?.id }
+                    .distinctUntilChanged()
+                    .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else bookmarks.observe(id) },
+                bookmarkToRename,
+            ) { list, renaming ->
+                // a bookmark deleted meanwhile, here or elsewhere, has nothing left to rename
+                list to renaming?.takeIf { target -> list.any { it.timeSeconds == target.timeSeconds } }
+            }
         private val totalSeconds = MutableStateFlow(0.0)
         private val chapters = MutableStateFlow<List<AudiobookChapter>>(emptyList())
         private var detailJob: Job? = null
@@ -69,8 +96,10 @@ class NowPlayingViewModel
                 totalSeconds,
                 chapters,
                 preferences,
-            ) { playback, total, chapterList, playerPreferences ->
+                playingBookmarks,
+            ) { playback, total, chapterList, playerPreferences, (bookmarkList, renaming) ->
                 nowPlayingUiState(playback, total, chapterList, positionCalculator, playerPreferences)
+                    .copy(bookmarks = bookmarkList, bookmarkToRename = renaming)
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NowPlayingUiState())
 
         init {
@@ -148,6 +177,75 @@ class NowPlayingViewModel
             playbackConnection.cancelSleepTimer()
         }
 
+        /** Bookmarks where playback is now, offering to rename it right away. */
+        fun addBookmark() {
+            val playback = playbackState.value
+            val audiobook = playback.audiobook ?: return
+            val positionSeconds = playback.currentBookPositionSeconds
+            viewModelScope.launch {
+                when (val result = bookmarks.add(audiobook.id, audiobook.title, chapters.value, positionSeconds)) {
+                    is AddBookmarkResult.Added -> {
+                        snackbar.show(
+                            SnackbarMessage(
+                                text = UiText.Resource(R.string.bookmark_added),
+                                type = SnackbarType.SUCCESS,
+                                action =
+                                    SnackbarAction(UiText.Resource(R.string.bookmark_rename)) {
+                                        bookmarkToRename.value =
+                                            result.bookmark
+                                    },
+                            ),
+                        )
+                    }
+
+                    is AddBookmarkResult.AlreadyBookmarked -> {
+                        snackbar.info(R.string.bookmark_already_here)
+                    }
+                }
+            }
+        }
+
+        /** Goes to a bookmark of the playing book; play or pause stays as it was. */
+        fun openBookmark(bookmark: Bookmark) {
+            if (playbackState.value.audiobook?.id != bookmark.audiobookId) return
+            playbackConnection.seekToBookSeconds(bookmark.timeSeconds)
+        }
+
+        fun requestRenameBookmark(bookmark: Bookmark?) {
+            bookmarkToRename.value = bookmark
+        }
+
+        fun renameBookmark(
+            bookmark: Bookmark,
+            title: String,
+        ) {
+            bookmarkToRename.value = null
+            viewModelScope.launch { bookmarks.rename(bookmark, title) }
+        }
+
+        /** Deletes a bookmark, with Undo on the snackbar. */
+        fun deleteBookmark(bookmark: Bookmark) {
+            viewModelScope.launch {
+                bookmarks.delete(bookmark)
+                snackbar.show(
+                    SnackbarMessage(
+                        text = UiText.Resource(R.string.bookmark_deleted),
+                        duration = SnackbarDuration.Long,
+                        action = SnackbarAction(UiText.Resource(R.string.bookmark_undo)) { restoreBookmark(bookmark) },
+                    ),
+                )
+            }
+        }
+
+        private fun restoreBookmark(bookmark: Bookmark) {
+            viewModelScope.launch { bookmarks.restore(bookmark) }
+        }
+
+        /** Sends bookmark changes and reads ones made on other devices; offline, it waits for the background sync. */
+        fun refreshBookmarks() {
+            viewModelScope.launch { bookmarks.refresh() }
+        }
+
         fun nextChapter() {
             playbackConnection.skipToNextChapter(chapters.value)
         }
@@ -161,6 +259,7 @@ class NowPlayingViewModel
         }
 
         private fun loadPlaying(audiobook: Audiobook) {
+            refreshBookmarks()
             detailJob?.cancel()
             chapters.value = emptyList()
             totalSeconds.value = audiobook.durationInSeconds?.toDouble() ?: 0.0

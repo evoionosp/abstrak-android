@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.presentation.ui.message
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalResources
@@ -19,13 +20,16 @@ fun ShowSnackbarMessages(
     LaunchedEffect(controller, hostState, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             controller.messages.collectLatest { message ->
-                hostState.showSnackbar(
-                    AbstrakSnackbarVisuals(
-                        message = message.text.resolve(resources),
-                        type = message.type,
-                        duration = message.duration,
-                    ),
-                )
+                val result =
+                    hostState.showSnackbar(
+                        AbstrakSnackbarVisuals(
+                            message = message.text.resolve(resources),
+                            type = message.type,
+                            duration = message.duration,
+                            actionLabel = message.action?.label?.resolve(resources),
+                        ),
+                    )
+                if (result == SnackbarResult.ActionPerformed) message.action?.onAction?.invoke()
             }
         }
     }

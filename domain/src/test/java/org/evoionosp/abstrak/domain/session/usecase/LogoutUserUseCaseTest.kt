@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.domain.bookmark.sync.PendingBookmarksFlusher
 import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
@@ -65,6 +66,8 @@ class LogoutUserUseCaseTest {
                 invocations += LogoutStep.CLEAR_CATALOG_CACHE
             }
         }
+    private val pendingBookmarksFlusher =
+        PendingBookmarksFlusher { invocations += LogoutStep.SEND_BOOKMARKS }
     private val useCase =
         LogoutUserUseCase(
             playerLogoutHandler = playerLogoutHandler,
@@ -72,6 +75,7 @@ class LogoutUserUseCaseTest {
             downloadStore = downloadStore,
             coverArtCache = coverArtCache,
             localCatalogCleaner = localCatalogCleaner,
+            pendingBookmarksFlusher = pendingBookmarksFlusher,
         )
 
     @Test
@@ -81,6 +85,7 @@ class LogoutUserUseCaseTest {
             assertEquals(
                 listOf(
                     LogoutStep.STOP_PLAYBACK,
+                    LogoutStep.SEND_BOOKMARKS,
                     LogoutStep.CLEAR_SESSION,
                     LogoutStep.DELETE_DOWNLOADS,
                     LogoutStep.CLEAR_COVER_ART_CACHE,

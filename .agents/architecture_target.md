@@ -82,6 +82,5 @@ Playback shipped on richer local models for library item details, tracks, and ch
 offline playback is viable:
 
 - playback progress beyond the sync queue (server-synced; offline saves queue in `pending_progress` until delivered)
-- bookmarks
 - download state
 - remote/local media source resolution

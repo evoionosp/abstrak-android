@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.presentation.player
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
+import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 
 sealed interface PlayerAction {
     data object TogglePlayPause : PlayerAction
@@ -35,4 +36,29 @@ sealed interface PlayerAction {
     ) : PlayerAction
 
     data object CancelSleepTimer : PlayerAction
+
+    /** Bookmarks where playback is now. */
+    data object AddBookmark : PlayerAction
+
+    /** Goes to a bookmark, keeping play or pause as it was. */
+    data class OpenBookmark(
+        val bookmark: Bookmark,
+    ) : PlayerAction
+
+    /** Opens the rename dialog for a bookmark, or closes it with null. */
+    data class RequestRenameBookmark(
+        val bookmark: Bookmark?,
+    ) : PlayerAction
+
+    data class RenameBookmark(
+        val bookmark: Bookmark,
+        val title: String,
+    ) : PlayerAction
+
+    data class DeleteBookmark(
+        val bookmark: Bookmark,
+    ) : PlayerAction
+
+    /** Reads bookmarks made on other devices (the bookmarks sheet opening). */
+    data object RefreshBookmarks : PlayerAction
 }

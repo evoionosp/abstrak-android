@@ -13,6 +13,13 @@ data class SnackbarMessage(
     val text: UiText,
     val type: SnackbarType = SnackbarType.INFO,
     val duration: SnackbarDuration = SnackbarDuration.Short,
+    val action: SnackbarAction? = null,
+)
+
+/** A button on a snackbar ("Undo", "Rename") and what tapping it does. */
+class SnackbarAction(
+    val label: UiText,
+    val onAction: () -> Unit,
 )
 
 @Singleton

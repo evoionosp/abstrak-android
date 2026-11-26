@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.presentation.player
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -10,6 +11,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.presentation.player.sheets.PlayerSheet
 import org.evoionosp.abstrak.presentation.player.sheets.PlayerSheets
+import org.evoionosp.abstrak.presentation.ui.bookmark.RenameBookmarkDialog
 
 @Composable
 internal fun NowPlayingRoute(
@@ -26,7 +28,10 @@ internal fun NowPlayingRoute(
         audiobook = audiobook,
         state = uiState,
         onAction = viewModel::onPlayerAction,
-        onOpenSheet = { openSheet = it },
+        onOpenSheet = { sheet ->
+            if (sheet == PlayerSheet.BOOKMARKS) viewModel.refreshBookmarks()
+            openSheet = sheet
+        },
         onMinimize = onMinimize,
         onOpenBookDetails = { onOpenBookDetails(audiobook) },
         modifier = modifier,
@@ -38,6 +43,15 @@ internal fun NowPlayingRoute(
         onAction = viewModel::onPlayerAction,
         onDismiss = { openSheet = PlayerSheet.NONE },
     )
+    uiState.bookmarkToRename?.let { bookmark ->
+        RenameBookmarkDialog(
+            bookmark = bookmark,
+            onConfirm = { title -> viewModel.renameBookmark(bookmark, title) },
+            onDismiss = { viewModel.requestRenameBookmark(null) },
+        )
+    }
+    // a Rename tapped on the snackbar after Now Playing closed shouldn't pop up when it opens again
+    DisposableEffect(viewModel) { onDispose { viewModel.requestRenameBookmark(null) } }
 }
 
 @Composable
@@ -73,5 +87,11 @@ private fun NowPlayingViewModel.onPlayerAction(action: PlayerAction) {
         PlayerAction.ArmSleepEndOfChapter -> armSleepEndOfChapter()
         is PlayerAction.SaveSleepTimerMinutes -> saveSleepTimerMinutes(action.minutes)
         PlayerAction.CancelSleepTimer -> cancelSleepTimer()
+        PlayerAction.AddBookmark -> addBookmark()
+        is PlayerAction.OpenBookmark -> openBookmark(action.bookmark)
+        is PlayerAction.RequestRenameBookmark -> requestRenameBookmark(action.bookmark)
+        is PlayerAction.RenameBookmark -> renameBookmark(action.bookmark, action.title)
+        is PlayerAction.DeleteBookmark -> deleteBookmark(action.bookmark)
+        PlayerAction.RefreshBookmarks -> refreshBookmarks()
     }
 }

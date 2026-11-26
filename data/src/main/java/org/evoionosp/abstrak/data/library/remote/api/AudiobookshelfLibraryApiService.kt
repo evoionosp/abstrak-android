@@ -1,4 +1,7 @@
 package org.evoionosp.abstrak.data.library.remote.api
+import org.evoionosp.abstrak.data.bookmark.remote.dto.BookmarkDto
+import org.evoionosp.abstrak.data.bookmark.remote.dto.BookmarkRequestDto
+import org.evoionosp.abstrak.data.bookmark.remote.dto.MeBookmarksDto
 import org.evoionosp.abstrak.data.library.remote.dto.LibrariesResponseDto
 import org.evoionosp.abstrak.data.library.remote.dto.LibraryItemsResponseDto
 import org.evoionosp.abstrak.data.library.remote.dto.MediaProgressDto
@@ -6,9 +9,11 @@ import org.evoionosp.abstrak.data.library.remote.dto.PersonalizedShelfDto
 import org.evoionosp.abstrak.data.library.remote.dto.UpdateProgressRequestDto
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.PATCH
+import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -52,6 +57,34 @@ interface AudiobookshelfLibraryApiService {
         @Header("Authorization") authorization: String,
         @Path("itemId") itemId: String,
     ): MediaProgressDto
+
+    /** The signed-in user; only their bookmarks, every book's, are read from it. */
+    @GET("api/me")
+    suspend fun meBookmarks(
+        @Header("Authorization") authorization: String,
+    ): MeBookmarksDto
+
+    /** Creates a bookmark, or retitles the one the item already has at that time. */
+    @POST("api/me/item/{itemId}/bookmark")
+    suspend fun createBookmark(
+        @Header("Authorization") authorization: String,
+        @Path("itemId") itemId: String,
+        @Body body: BookmarkRequestDto,
+    ): BookmarkDto
+
+    @PATCH("api/me/item/{itemId}/bookmark")
+    suspend fun updateBookmark(
+        @Header("Authorization") authorization: String,
+        @Path("itemId") itemId: String,
+        @Body body: BookmarkRequestDto,
+    ): BookmarkDto
+
+    @DELETE("api/me/item/{itemId}/bookmark/{time}")
+    suspend fun deleteBookmark(
+        @Header("Authorization") authorization: String,
+        @Path("itemId") itemId: String,
+        @Path("time") time: String,
+    ): Response<Unit>
 
     @PATCH("api/me/progress/{itemId}")
     suspend fun updateMediaProgress(

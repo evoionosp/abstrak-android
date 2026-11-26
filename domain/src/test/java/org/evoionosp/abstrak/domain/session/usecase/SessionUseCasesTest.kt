@@ -2,6 +2,7 @@ package org.evoionosp.abstrak.domain.session.usecase
 import app.cash.turbine.test
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.domain.bookmark.sync.PendingBookmarksFlusher
 import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
@@ -68,5 +69,6 @@ class SessionUseCasesTest {
             downloadStore = DownloadStore { },
             coverArtCache = CoverArtCache { },
             localCatalogCleaner = LocalCatalogCleaner { },
+            pendingBookmarksFlusher = PendingBookmarksFlusher { },
         )
 }

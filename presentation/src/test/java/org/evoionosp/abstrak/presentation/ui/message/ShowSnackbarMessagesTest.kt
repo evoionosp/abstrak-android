@@ -5,6 +5,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.AbstrakSnackbar
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.AbstrakSnackbarVisuals
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
@@ -48,5 +49,17 @@ class ShowSnackbarMessagesTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Deleted all downloads").assertIsDisplayed()
         composeRule.onNodeWithText("You're offline").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a message with an action shows its button, and tapping it runs the action`() {
+        showHost()
+        var undone = 0
+        controller.show(SnackbarMessage(UiText.Plain("Bookmark deleted"), action = SnackbarAction(UiText.Plain("Undo")) { undone++ }))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Undo").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, undone)
+        composeRule.onNodeWithText("Bookmark deleted").assertDoesNotExist()
     }
 }

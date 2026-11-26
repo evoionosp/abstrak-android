@@ -18,6 +18,7 @@ enum class PlayerSheet {
     SPEED,
     CHAPTERS,
     SLEEP,
+    BOOKMARKS,
 }
 
 @Composable
@@ -49,6 +50,18 @@ internal fun PlayerSheets(
                 totalSeconds = state.totalSeconds,
                 isPlaying = state.playback.isPlaying,
                 onPlayChapter = { onAction(PlayerAction.PlayChapter(it)) },
+                onDismiss = onDismiss,
+            )
+        }
+
+        PlayerSheet.BOOKMARKS -> {
+            BookmarksSheet(
+                bookmarks = state.bookmarks,
+                positionSeconds = state.playback.currentBookPositionSeconds,
+                onAdd = { onAction(PlayerAction.AddBookmark) },
+                onOpen = { onAction(PlayerAction.OpenBookmark(it)) },
+                onRename = { onAction(PlayerAction.RequestRenameBookmark(it)) },
+                onDelete = { onAction(PlayerAction.DeleteBookmark(it)) },
                 onDismiss = onDismiss,
             )
         }
