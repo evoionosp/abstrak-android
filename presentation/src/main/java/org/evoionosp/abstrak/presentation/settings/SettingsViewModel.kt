@@ -36,6 +36,8 @@ class SettingsViewModel
                         appIcon = settings.appIcon,
                         colorPalette = ColorPalette.fromName(settings.colorPalette),
                         contrastLevel = ContrastLevel.fromName(settings.contrastLevel),
+                        showNowPlayingBookProgress = settings.showNowPlayingBookProgress,
+                        useWavySeekBar = settings.useWavySeekBar,
                         isLoaded = true,
                     )
                 }.stateIn(
@@ -46,14 +48,49 @@ class SettingsViewModel
 
         fun onAppearanceAction(action: AppearanceAction) {
             when (action) {
-                is AppearanceAction.ThemePreferenceChange -> save { setThemePreference(action.preference.name) }
-                is AppearanceAction.MoonlessNightChange -> save { setMoonlessNight(action.enabled) }
-                is AppearanceAction.DynamicColorChange -> save { setDynamicColor(action.enabled) }
-                is AppearanceAction.CoverThemeChange -> save { setCoverTheme(action.enabled) }
-                is AppearanceAction.ColorPaletteChange -> save { setColorPalette(action.palette.name) }
-                is AppearanceAction.ContrastLevelChange -> save { setContrastLevel(action.level.name) }
-                is AppearanceAction.AppIconVariantChange -> changeAppIcon { it.withVariant(action.variant) }
-                is AppearanceAction.AppIconPaletteChange -> changeAppIcon { it.withPalette(action.palette) }
+                is AppearanceAction.ThemePreferenceChange -> {
+                    save { setThemePreference(action.preference.name) }
+                }
+
+                is AppearanceAction.MoonlessNightChange -> {
+                    save { setMoonlessNight(action.enabled) }
+                }
+
+                is AppearanceAction.DynamicColorChange -> {
+                    save { setDynamicColor(action.enabled) }
+                }
+
+                is AppearanceAction.CoverThemeChange -> {
+                    save { setCoverTheme(action.enabled) }
+                }
+
+                is AppearanceAction.NowPlayingBookProgressChange -> {
+                    save {
+                        setShowNowPlayingBookProgress(
+                            action.enabled,
+                        )
+                    }
+                }
+
+                is AppearanceAction.WavySeekBarChange -> {
+                    save { setUseWavySeekBar(action.enabled) }
+                }
+
+                is AppearanceAction.ColorPaletteChange -> {
+                    save { setColorPalette(action.palette.name) }
+                }
+
+                is AppearanceAction.ContrastLevelChange -> {
+                    save { setContrastLevel(action.level.name) }
+                }
+
+                is AppearanceAction.AppIconVariantChange -> {
+                    changeAppIcon { it.withVariant(action.variant) }
+                }
+
+                is AppearanceAction.AppIconPaletteChange -> {
+                    changeAppIcon { it.withPalette(action.palette) }
+                }
             }
         }
 

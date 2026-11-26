@@ -19,7 +19,10 @@ data class NowPlayingUiState(
     val preferences: PlayerPreferences = PlayerPreferences(),
 )
 
-/** The listener's Now Playing preferences (Settings > Preferences > Now Playing). */
+/**
+ * The listener's Now Playing preferences: how it looks (Preferences > Appearance > Now Playing) and
+ * how far its skip buttons jump (Preferences > Now Playing).
+ */
 data class PlayerPreferences(
     /** Whether the whole-book progress bar shows under the cover. */
     val showBookProgress: Boolean = false,

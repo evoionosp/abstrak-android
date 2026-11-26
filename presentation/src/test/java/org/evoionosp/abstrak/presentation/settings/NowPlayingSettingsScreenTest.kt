@@ -2,19 +2,15 @@ package org.evoionosp.abstrak.presentation.settings
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.evoionosp.abstrak.presentation.R
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,30 +26,15 @@ class NowPlayingSettingsScreenTest {
     private val actions = mutableListOf<NowPlayingSettingsAction>()
 
     @Test
-    fun `progress bars come first, then the skip buttons, each group with its two rows`() {
+    fun `the page holds the skip buttons, backward then forward, and how now playing looks lives under appearance`() {
         show(NowPlayingSettingsUiState())
-        val progress = topOf(string(R.string.now_playing_settings_progress))
         val skip = topOf(string(R.string.now_playing_settings_skip))
-        val bookProgress = topOf(string(R.string.preferences_now_playing_book_progress))
-        val wavy = topOf(string(R.string.preferences_now_playing_wavy_seek_bar))
         val backward = topOf(string(R.string.preferences_now_playing_skip_backward))
         val forward = topOf(string(R.string.preferences_now_playing_skip_forward))
-        assertEquals(
-            listOf(progress, bookProgress, wavy, skip, backward, forward).sorted(),
-            listOf(progress, bookProgress, wavy, skip, backward, forward),
-        )
-        assertTrue(skip > wavy)
-    }
-
-    @Test
-    fun `the switches show the stored choices and flip them`() {
-        show(NowPlayingSettingsUiState(showBookProgress = false, useWavySeekBar = true))
-        switch(R.string.preferences_now_playing_book_progress).assertIsOff().performClick()
-        switch(R.string.preferences_now_playing_wavy_seek_bar).assertIsOn().performClick()
-        assertEquals(
-            listOf(NowPlayingSettingsAction.BookProgressChange(true), NowPlayingSettingsAction.WavySeekBarChange(false)),
-            actions,
-        )
+        assertEquals(listOf(skip, backward, forward).sorted(), listOf(skip, backward, forward))
+        composeRule.onNodeWithText(string(R.string.preferences_now_playing_book_progress)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.preferences_now_playing_wavy_seek_bar)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.now_playing_cover_theme)).assertDoesNotExist()
     }
 
     @Test
@@ -93,7 +74,7 @@ class NowPlayingSettingsScreenTest {
     @Test
     fun `until the settings load, the page is empty`() {
         show(null)
-        composeRule.onNodeWithText(string(R.string.now_playing_settings_progress)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.now_playing_settings_skip)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.preferences_now_playing_skip_backward)).assertDoesNotExist()
     }
 
@@ -103,8 +84,6 @@ class NowPlayingSettingsScreenTest {
         }
         composeRule.waitForIdle()
     }
-
-    private fun switch(label: Int): SemanticsNodeInteraction = composeRule.onNode(hasText(string(label)) and isToggleable())
 
     private fun menuItem(seconds: Int): SemanticsNodeInteraction =
         composeRule.onNode(isSelectable() and hasText(composeRule.activity.getString(R.string.preferences_skip_seconds, seconds)))

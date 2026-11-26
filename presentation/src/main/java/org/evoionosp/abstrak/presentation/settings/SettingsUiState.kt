@@ -12,6 +12,10 @@ data class SettingsUiState(
     val appIcon: AppIcon = AppIcon.DEFAULT,
     val colorPalette: ColorPalette = ColorPalette.DEFAULT,
     val contrastLevel: ContrastLevel = ContrastLevel.DEFAULT,
+    /** Whether Now Playing shows the whole-book progress bar under the cover. */
+    val showNowPlayingBookProgress: Boolean = false,
+    /** Whether Now Playing's seek bar is the wavy one; otherwise a standard slider. */
+    val useWavySeekBar: Boolean = true,
     /** Whether these are the stored settings yet, rather than the defaults shown until they load. */
     val isLoaded: Boolean = false,
 )

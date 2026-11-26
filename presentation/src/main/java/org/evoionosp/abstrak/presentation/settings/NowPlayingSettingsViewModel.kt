@@ -21,8 +21,6 @@ class NowPlayingSettingsViewModel
             appSettingsStore.settings
                 .map { settings ->
                     NowPlayingSettingsUiState(
-                        showBookProgress = settings.showNowPlayingBookProgress,
-                        useWavySeekBar = settings.useWavySeekBar,
                         skipBackwardSeconds = settings.skipBackwardSeconds,
                         skipForwardSeconds = settings.skipForwardSeconds,
                     )
@@ -36,8 +34,6 @@ class NowPlayingSettingsViewModel
             viewModelScope.launch {
                 with(appSettingsStore) {
                     when (action) {
-                        is NowPlayingSettingsAction.BookProgressChange -> setShowNowPlayingBookProgress(action.enabled)
-                        is NowPlayingSettingsAction.WavySeekBarChange -> setUseWavySeekBar(action.enabled)
                         is NowPlayingSettingsAction.SkipBackwardChange -> setSkipBackwardSeconds(action.seconds)
                         is NowPlayingSettingsAction.SkipForwardChange -> setSkipForwardSeconds(action.seconds)
                     }

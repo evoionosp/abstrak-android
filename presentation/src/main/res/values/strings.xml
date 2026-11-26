@@ -33,8 +33,7 @@
     <string name="app_icon_island">Island</string>
     <string name="app_icon_applies_in_background">Your home screen shows the new icon once you leave Abstrak.</string>
     <string name="preferences_now_playing">Now Playing</string>
-    <string name="preferences_now_playing_summary">Book progress, seek bar and skip buttons.</string>
-    <string name="now_playing_settings_progress">Progress bars</string>
+    <string name="preferences_now_playing_summary">How far the skip buttons jump.</string>
     <string name="now_playing_settings_skip">Skip buttons</string>
     <string name="preferences_now_playing_book_progress">Show book progress bar</string>
     <string name="preferences_now_playing_book_progress_desc">Show how much of the whole book you\'ve listened to, below the cover.</string>

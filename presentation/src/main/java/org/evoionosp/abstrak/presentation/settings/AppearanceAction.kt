@@ -23,6 +23,16 @@ sealed interface AppearanceAction {
         val enabled: Boolean,
     ) : AppearanceAction
 
+    /** Whether Now Playing shows the whole-book progress bar under the cover. */
+    data class NowPlayingBookProgressChange(
+        val enabled: Boolean,
+    ) : AppearanceAction
+
+    /** Whether Now Playing's seek bar is the wavy one or a standard slider. */
+    data class WavySeekBarChange(
+        val enabled: Boolean,
+    ) : AppearanceAction
+
     /** The palette the app's colors are generated from. */
     data class ColorPaletteChange(
         val palette: ColorPalette,

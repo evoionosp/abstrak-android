@@ -85,13 +85,6 @@ fun AppearanceSettingsScreen(
                     checked = settingsState.useDynamicColor,
                     onCheckedChange = { onAction(AppearanceAction.DynamicColorChange(it)) },
                 )
-                GroupDivider()
-                SwitchListItem(
-                    headline = stringResource(R.string.now_playing_cover_theme),
-                    supporting = stringResource(R.string.now_playing_cover_theme_desc),
-                    checked = settingsState.useCoverTheme,
-                    onCheckedChange = { onAction(AppearanceAction.CoverThemeChange(it)) },
-                )
             }
         }
         item {
@@ -103,5 +96,36 @@ fun AppearanceSettingsScreen(
                 )
             }
         }
+        item { NowPlayingAppearance(settingsState = settingsState, onAction = onAction) }
+    }
+}
+
+/** How Now Playing looks: tinted by the cover, its whole-book progress bar, and whether its seek bar waves. */
+@Composable
+private fun NowPlayingAppearance(
+    settingsState: SettingsUiState,
+    onAction: (AppearanceAction) -> Unit,
+) {
+    ListGroup(title = stringResource(R.string.preferences_now_playing)) {
+        SwitchListItem(
+            headline = stringResource(R.string.now_playing_cover_theme),
+            supporting = stringResource(R.string.now_playing_cover_theme_desc),
+            checked = settingsState.useCoverTheme,
+            onCheckedChange = { onAction(AppearanceAction.CoverThemeChange(it)) },
+        )
+        GroupDivider()
+        SwitchListItem(
+            headline = stringResource(R.string.preferences_now_playing_book_progress),
+            supporting = stringResource(R.string.preferences_now_playing_book_progress_desc),
+            checked = settingsState.showNowPlayingBookProgress,
+            onCheckedChange = { onAction(AppearanceAction.NowPlayingBookProgressChange(it)) },
+        )
+        GroupDivider()
+        SwitchListItem(
+            headline = stringResource(R.string.preferences_now_playing_wavy_seek_bar),
+            supporting = stringResource(R.string.preferences_now_playing_wavy_seek_bar_desc),
+            checked = settingsState.useWavySeekBar,
+            onCheckedChange = { onAction(AppearanceAction.WavySeekBarChange(it)) },
+        )
     }
 }

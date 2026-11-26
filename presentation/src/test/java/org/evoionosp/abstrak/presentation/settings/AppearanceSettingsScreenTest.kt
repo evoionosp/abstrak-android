@@ -137,6 +137,43 @@ class AppearanceSettingsScreenTest {
         contrast(R.string.contrast_standard).assertIsNotEnabled()
     }
 
+    @Test
+    @Config(qualifiers = "h2800dp")
+    fun `a now playing group follows the app icon, with the cover theme, book progress and wavy switches`() {
+        show(SettingsUiState())
+        val appIcon = topOf(R.string.preferences_app_icon)
+        val nowPlaying = topOf(R.string.preferences_now_playing)
+        val coverTheme = topOf(R.string.now_playing_cover_theme)
+        val bookProgress = topOf(R.string.preferences_now_playing_book_progress)
+        val wavy = topOf(R.string.preferences_now_playing_wavy_seek_bar)
+        assertTrue(appIcon < nowPlaying)
+        assertEquals(listOf(nowPlaying, coverTheme, bookProgress, wavy).sorted(), listOf(nowPlaying, coverTheme, bookProgress, wavy))
+        assertTrue("the cover theme left the color group", coverTheme > appIcon)
+    }
+
+    @Test
+    @Config(qualifiers = "h2800dp")
+    fun `the now playing switches show the stored choices and flip them`() {
+        val actions = mutableListOf<AppearanceAction>()
+        show(
+            SettingsUiState(useCoverTheme = true, showNowPlayingBookProgress = false, useWavySeekBar = true),
+            onAction = { actions += it },
+        )
+        switch(R.string.now_playing_cover_theme).assertIsOn().performClick()
+        switch(R.string.preferences_now_playing_book_progress).assertIsOff().performClick()
+        switch(R.string.preferences_now_playing_wavy_seek_bar).assertIsOn().performClick()
+        assertEquals(
+            listOf(
+                AppearanceAction.CoverThemeChange(false),
+                AppearanceAction.NowPlayingBookProgressChange(true),
+                AppearanceAction.WavySeekBarChange(false),
+            ),
+            actions,
+        )
+    }
+
+    private fun switch(label: Int): SemanticsNodeInteraction = composeRule.onNode(hasText(string(label)) and isToggleable())
+
     private fun show(
         state: SettingsUiState,
         onAction: (AppearanceAction) -> Unit = {},

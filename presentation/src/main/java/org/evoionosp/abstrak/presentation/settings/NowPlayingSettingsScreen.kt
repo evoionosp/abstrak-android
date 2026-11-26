@@ -13,7 +13,6 @@ import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.list.DropdownListItem
 import org.evoionosp.abstrak.presentation.designsystem.component.list.GroupDivider
 import org.evoionosp.abstrak.presentation.designsystem.component.list.ListGroup
-import org.evoionosp.abstrak.presentation.designsystem.component.list.SwitchListItem
 
 /** The Now Playing settings page, opened from its row in Preferences. */
 @Composable
@@ -33,10 +32,7 @@ fun NowPlayingSettingsRoute(
     )
 }
 
-/**
- * Now Playing's progress bars (the whole-book bar under the cover, and whether the seek bar waves)
- * and how far its skip buttons jump, once [state] has loaded.
- */
+/** How far Now Playing's skip buttons jump, once [state] has loaded. */
 @Composable
 fun NowPlayingSettingsScreen(
     state: NowPlayingSettingsUiState?,
@@ -52,23 +48,6 @@ fun NowPlayingSettingsScreen(
         miniTrailPadding = miniTrailPadding,
     ) {
         state?.let { loaded ->
-            item {
-                ListGroup(title = stringResource(R.string.now_playing_settings_progress)) {
-                    SwitchListItem(
-                        headline = stringResource(R.string.preferences_now_playing_book_progress),
-                        supporting = stringResource(R.string.preferences_now_playing_book_progress_desc),
-                        checked = loaded.showBookProgress,
-                        onCheckedChange = { onAction(NowPlayingSettingsAction.BookProgressChange(it)) },
-                    )
-                    GroupDivider()
-                    SwitchListItem(
-                        headline = stringResource(R.string.preferences_now_playing_wavy_seek_bar),
-                        supporting = stringResource(R.string.preferences_now_playing_wavy_seek_bar_desc),
-                        checked = loaded.useWavySeekBar,
-                        onCheckedChange = { onAction(NowPlayingSettingsAction.WavySeekBarChange(it)) },
-                    )
-                }
-            }
             item {
                 ListGroup(title = stringResource(R.string.now_playing_settings_skip)) {
                     SkipSecondsListItem(

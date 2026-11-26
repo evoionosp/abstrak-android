@@ -31,63 +31,35 @@ class NowPlayingSettingsViewModelTest {
     }
 
     @Test
-    fun `the settings load from the stored ones`() =
+    fun `the skip lengths load from the stored ones`() =
         runTest {
-            val settings =
-                FakeAppSettingsStore(
-                    AppSettings(
-                        showNowPlayingBookProgress = true,
-                        useWavySeekBar = false,
-                        skipBackwardSeconds = 10,
-                        skipForwardSeconds = 45,
-                    ),
-                )
+            val settings = FakeAppSettingsStore(AppSettings(skipBackwardSeconds = 10, skipForwardSeconds = 45))
             NowPlayingSettingsViewModel(settings).uiState.test {
                 assertNull(awaitItem())
-                assertEquals(
-                    NowPlayingSettingsUiState(
-                        showBookProgress = true,
-                        useWavySeekBar = false,
-                        skipBackwardSeconds = 10,
-                        skipForwardSeconds = 45,
-                    ),
-                    awaitItem(),
-                )
+                assertEquals(NowPlayingSettingsUiState(skipBackwardSeconds = 10, skipForwardSeconds = 45), awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }
         }
 
     @Test
-    fun `by default the book progress bar is off, the seek bar waves, and skips are 15 back and 30 forward`() =
+    fun `by default it skips 15 seconds back and 30 forward`() =
         runTest {
             NowPlayingSettingsViewModel(FakeAppSettingsStore()).uiState.test {
                 skipItems(1)
-                assertEquals(
-                    NowPlayingSettingsUiState(
-                        showBookProgress = false,
-                        useWavySeekBar = true,
-                        skipBackwardSeconds = 15,
-                        skipForwardSeconds = 30,
-                    ),
-                    awaitItem(),
-                )
+                assertEquals(NowPlayingSettingsUiState(skipBackwardSeconds = 15, skipForwardSeconds = 30), awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }
         }
 
     @Test
-    fun `each change is saved`() =
+    fun `each skip length change is saved`() =
         runTest {
             val settings = FakeAppSettingsStore()
             val viewModel = NowPlayingSettingsViewModel(settings)
-            viewModel.onAction(NowPlayingSettingsAction.BookProgressChange(true))
-            viewModel.onAction(NowPlayingSettingsAction.WavySeekBarChange(false))
             viewModel.onAction(NowPlayingSettingsAction.SkipBackwardChange(5))
             viewModel.onAction(NowPlayingSettingsAction.SkipForwardChange(45))
             advanceUntilIdle()
             val saved = settings.settings.first()
-            assertEquals(true, saved.showNowPlayingBookProgress)
-            assertEquals(false, saved.useWavySeekBar)
             assertEquals(5, saved.skipBackwardSeconds)
             assertEquals(45, saved.skipForwardSeconds)
         }

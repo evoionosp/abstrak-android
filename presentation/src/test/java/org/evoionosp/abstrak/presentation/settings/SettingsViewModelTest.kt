@@ -54,6 +54,33 @@ class SettingsViewModelTest {
         }
 
     @Test
+    fun `the stored now playing choices reach the ui state`() =
+        runTest(dispatcher) {
+            val viewModel =
+                SettingsViewModel(FakeAppSettingsStore(AppSettings(showNowPlayingBookProgress = true, useWavySeekBar = false)))
+            viewModel.uiState.test {
+                val defaults = awaitItem()
+                assertEquals(false, defaults.showNowPlayingBookProgress)
+                assertEquals(true, defaults.useWavySeekBar)
+                val stored = awaitItem()
+                assertEquals(true, stored.showNowPlayingBookProgress)
+                assertEquals(false, stored.useWavySeekBar)
+            }
+        }
+
+    @Test
+    fun `the book progress bar and wavy seek bar switches save their choices`() =
+        runTest(dispatcher) {
+            val store = FakeAppSettingsStore()
+            val viewModel = SettingsViewModel(store)
+            viewModel.onAppearanceAction(AppearanceAction.NowPlayingBookProgressChange(true))
+            viewModel.onAppearanceAction(AppearanceAction.WavySeekBarChange(false))
+            advanceUntilIdle()
+            assertEquals(true, store.state.value.showNowPlayingBookProgress)
+            assertEquals(false, store.state.value.useWavySeekBar)
+        }
+
+    @Test
     fun `the stored app icon reaches the ui state`() =
         runTest(dispatcher) {
             val viewModel = SettingsViewModel(FakeAppSettingsStore(AppSettings(appIcon = AppIcon.FOREST_DARK)))
