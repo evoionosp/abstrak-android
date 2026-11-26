@@ -6,6 +6,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -76,6 +78,13 @@ class NowPlayingViewModel
                 .distinctUntilChanged()
                 .stateIn(viewModelScope, SharingStarted.Eagerly, PlayerPreferences())
         private val bookmarkToRename = MutableStateFlow<Bookmark?>(null)
+        private val bookmarkFeedback = Channel<SnackbarMessage>(Channel.BUFFERED)
+
+        /**
+         * What adding or deleting a bookmark says ("Bookmark added · Rename", "Bookmark deleted · Undo"),
+         * shown in the bookmarks sheet while it's open, since the app's snackbar sits behind it.
+         */
+        val bookmarkMessages: Flow<SnackbarMessage> = bookmarkFeedback.receiveAsFlow()
         private val playingBookmarks: Flow<Pair<List<Bookmark>, Bookmark?>> =
             combine(
                 playbackConnection.playbackState
@@ -185,7 +194,7 @@ class NowPlayingViewModel
             viewModelScope.launch {
                 when (val result = bookmarks.add(audiobook.id, audiobook.title, chapters.value, positionSeconds)) {
                     is AddBookmarkResult.Added -> {
-                        snackbar.show(
+                        bookmarkFeedback.trySend(
                             SnackbarMessage(
                                 text = UiText.Resource(R.string.bookmark_added),
                                 type = SnackbarType.SUCCESS,
@@ -199,7 +208,7 @@ class NowPlayingViewModel
                     }
 
                     is AddBookmarkResult.AlreadyBookmarked -> {
-                        snackbar.info(R.string.bookmark_already_here)
+                        bookmarkFeedback.trySend(SnackbarMessage(UiText.Resource(R.string.bookmark_already_here)))
                     }
                 }
             }
@@ -227,7 +236,7 @@ class NowPlayingViewModel
         fun deleteBookmark(bookmark: Bookmark) {
             viewModelScope.launch {
                 bookmarks.delete(bookmark)
-                snackbar.show(
+                bookmarkFeedback.trySend(
                     SnackbarMessage(
                         text = UiText.Resource(R.string.bookmark_deleted),
                         duration = SnackbarDuration.Long,

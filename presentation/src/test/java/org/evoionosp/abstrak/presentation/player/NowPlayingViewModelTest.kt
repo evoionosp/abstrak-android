@@ -190,7 +190,7 @@ class NowPlayingViewModelTest {
             advanceUntilIdle()
             val added = Bookmark("book-1", 252.0, "Chapter 1 · 4:12", NOW_MILLIS)
             assertEquals(listOf(added), viewModel.uiState.value.bookmarks)
-            snackbar.messages.test {
+            viewModel.bookmarkMessages.test {
                 val message = awaitItem()
                 assertEquals(UiText.Resource(R.string.bookmark_added), message.text)
                 assertEquals(SnackbarType.SUCCESS, message.type)
@@ -213,7 +213,7 @@ class NowPlayingViewModelTest {
             viewModel.addBookmark()
             advanceUntilIdle()
             assertEquals(listOf(existing), bookmarks.bookmarks.value)
-            snackbar.messages.test {
+            viewModel.bookmarkMessages.test {
                 assertEquals(SnackbarMessage(UiText.Resource(R.string.bookmark_already_here), SnackbarType.INFO), awaitItem())
             }
         }
@@ -269,7 +269,7 @@ class NowPlayingViewModelTest {
             viewModel.deleteBookmark(mine)
             advanceUntilIdle()
             assertEquals(emptyList<Bookmark>(), bookmarks.bookmarks.value)
-            snackbar.messages.test {
+            viewModel.bookmarkMessages.test {
                 val message = awaitItem()
                 assertEquals(UiText.Resource(R.string.bookmark_deleted), message.text)
                 assertEquals(UiText.Resource(R.string.bookmark_undo), message.action?.label)

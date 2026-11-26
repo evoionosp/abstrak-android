@@ -1,6 +1,7 @@
 package org.evoionosp.abstrak.presentation.player.sheets
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -8,8 +9,13 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarAction
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
+import org.evoionosp.abstrak.presentation.ui.message.UiText
+import org.evoionosp.abstrak.presentation.ui.message.showMessage
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -27,9 +33,12 @@ class BookmarksSheetTest {
     private val duel = Bookmark("book", 3_723.0, "The duel", 1L)
     private val start = Bookmark("book", 65.0, "Chapter 1 · 1:05", 2L)
 
+    private val snackbar = SnackbarHostState()
+
     private fun show(bookmarks: List<Bookmark>) {
         composeRule.setContent {
             BookmarksSheet(
+                snackbarHostState = snackbar,
                 bookmarks = bookmarks,
                 positionSeconds = 754.9,
                 onAdd = { events += "add" },
@@ -81,4 +90,25 @@ class BookmarksSheetTest {
         composeRule.onNodeWithText(string(R.string.bookmark_delete)).performClick()
         assertEquals(listOf("rename The duel", "delete The duel"), events)
     }
+
+    @Test
+    fun `the sheet shows its own snackbar, with its action, above the list`() {
+        show(listOf(duel))
+        var undone = 0
+        composeRule.runOnIdle {
+            scope.launch {
+                snackbar.showMessage(
+                    SnackbarMessage(UiText.Plain("Bookmark deleted"), action = SnackbarAction(UiText.Plain("Undo")) { undone++ }),
+                    composeRule.activity.resources,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Bookmark deleted").assertIsDisplayed()
+        composeRule.onNodeWithText("Undo").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, undone)
+    }
+
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
 }

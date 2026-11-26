@@ -1,17 +1,25 @@
 package org.evoionosp.abstrak.presentation.player
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.collectLatest
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.presentation.player.sheets.PlayerSheet
 import org.evoionosp.abstrak.presentation.player.sheets.PlayerSheets
 import org.evoionosp.abstrak.presentation.ui.bookmark.RenameBookmarkDialog
+import org.evoionosp.abstrak.presentation.ui.message.LocalSnackbarController
+import org.evoionosp.abstrak.presentation.ui.message.showMessage
 
 @Composable
 internal fun NowPlayingRoute(
@@ -24,6 +32,19 @@ internal fun NowPlayingRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val sleepTimerMinutes by viewModel.sleepTimerMinutes.collectAsStateWithLifecycle()
     var openSheet by rememberSaveable { mutableStateOf(PlayerSheet.NONE) }
+    val bookmarkSnackbar = remember { SnackbarHostState() }
+    val appSnackbar = LocalSnackbarController.current
+    val resources = LocalResources.current
+    val currentSheet by rememberUpdatedState(openSheet)
+    LaunchedEffect(viewModel) {
+        viewModel.bookmarkMessages.collectLatest { message ->
+            if (currentSheet == PlayerSheet.BOOKMARKS) {
+                bookmarkSnackbar.showMessage(message, resources)
+            } else {
+                appSnackbar.show(message)
+            }
+        }
+    }
     NowPlayingScreen(
         audiobook = audiobook,
         state = uiState,
@@ -40,6 +61,7 @@ internal fun NowPlayingRoute(
         openSheet = openSheet,
         state = uiState,
         persistedSleepMinutes = sleepTimerMinutes,
+        bookmarkSnackbar = bookmarkSnackbar,
         onAction = viewModel::onPlayerAction,
         onDismiss = { openSheet = PlayerSheet.NONE },
     )

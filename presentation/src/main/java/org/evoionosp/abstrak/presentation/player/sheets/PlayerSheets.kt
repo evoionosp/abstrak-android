@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.designsystem.component.sheet.AbstrakBottomSheet
@@ -28,6 +30,7 @@ internal fun PlayerSheets(
     persistedSleepMinutes: Int,
     onAction: (PlayerAction) -> Unit,
     onDismiss: () -> Unit,
+    bookmarkSnackbar: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     when (openSheet) {
         PlayerSheet.NONE -> {
@@ -63,6 +66,7 @@ internal fun PlayerSheets(
                 onRename = { onAction(PlayerAction.RequestRenameBookmark(it)) },
                 onDelete = { onAction(PlayerAction.DeleteBookmark(it)) },
                 onDismiss = onDismiss,
+                snackbarHostState = bookmarkSnackbar,
             )
         }
 

@@ -1,6 +1,7 @@
 package org.evoionosp.abstrak.presentation.player.sheets
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -19,8 +20,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -28,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.AbstrakSnackbar
 import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkRow
 import org.evoionosp.abstrak.presentation.ui.format.toDurationLabel
 
@@ -47,6 +52,7 @@ internal fun BookmarksSheet(
     onRename: (Bookmark) -> Unit,
     onDelete: (Bookmark) -> Unit,
     onDismiss: () -> Unit,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     PlayerBottomSheet(
         onDismiss = onDismiss,
@@ -85,27 +91,43 @@ internal fun BookmarksSheet(
                 style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight),
             )
         }
-        if (bookmarks.isEmpty()) {
-            BookmarksEmptyState()
-        } else {
-            LazyColumn(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 440.dp),
-            ) {
-                items(
-                    items = bookmarks,
-                    key = { it.timeSeconds },
-                    contentType = { "bookmark" },
-                ) { bookmark ->
-                    BookmarkRow(
-                        bookmark = bookmark,
-                        onClick = { onOpen(bookmark) },
-                        onRename = { onRename(bookmark) },
-                        onDelete = { onDelete(bookmark) },
-                    )
-                }
+        // the sheet shows its own snackbars ("Bookmark deleted · Undo"): the app's sit behind it
+        Box(modifier = Modifier.fillMaxWidth()) {
+            BookmarksList(bookmarks, onOpen, onRename, onDelete)
+            SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter)) {
+                AbstrakSnackbar(it)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BookmarksList(
+    bookmarks: List<Bookmark>,
+    onOpen: (Bookmark) -> Unit,
+    onRename: (Bookmark) -> Unit,
+    onDelete: (Bookmark) -> Unit,
+) {
+    if (bookmarks.isEmpty()) {
+        BookmarksEmptyState()
+    } else {
+        LazyColumn(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 440.dp),
+        ) {
+            items(
+                items = bookmarks,
+                key = { it.timeSeconds },
+                contentType = { "bookmark" },
+            ) { bookmark ->
+                BookmarkRow(
+                    bookmark = bookmark,
+                    onClick = { onOpen(bookmark) },
+                    onRename = { onRename(bookmark) },
+                    onDelete = { onDelete(bookmark) },
+                )
             }
         }
     }
