@@ -84,7 +84,7 @@
 
 - Take `modifier: Modifier = Modifier` as the first optional parameter and apply it to the root.
 - Get colors and sizes from an `XxxDefaults` object, never inject a ViewModel, and never read a feature's CompositionLocal.
-- Read theme roles from `MaterialTheme`. A surface with its own palette scopes a `MaterialTheme` around itself (the player's `PlayerTheme`) instead of adding color locals.
+- Read theme roles from `MaterialTheme`. A surface with its own palette scopes a `MaterialTheme` around itself (the player's `PlayerTheme`, Book Details' `rememberCoverColorScheme`) instead of adding color locals.
 - A whole page that is loading shows the Expressive `ContainedLoadingIndicator` in pull to refresh's colors (`PullToRefreshDefaults.loadingIndicator*`), not a `CircularProgressIndicator`.
 - A snackbar for something done inside a modal bottom sheet shows in that sheet's own `SnackbarHost` (see `BookmarksSheet`): the app's snackbar host sits behind the sheet, so its Undo would be invisible.
 - A setting that picks one of a few values is a `DropdownListItem` (Material 3 Expressive menu: `DropdownMenuPopup`, `DropdownMenuGroup`, `SelectableDropdownMenuItem`), with an `optionDescription` when its label is an abbreviation ("15s" reads "15 seconds").
@@ -139,6 +139,9 @@
 - Add tests for startup state decisions and selection/sync edge cases.
 - When playback and downloads are introduced, treat those areas as high-test-priority.
 - Prefer testing emitted state and events over implementation details.
+- A Robolectric test that depends on text wrapping (overflow, Show more) runs with `@GraphicsMode(GraphicsMode.Mode.NATIVE)`; the default graphics don't measure text.
+- A screen with a horizontally scrolling row inside its list has two scrollable nodes: find the lazy list with `hasScrollToIndexAction()`.
+- A screen test that shows several states sets content once and changes a `mutableStateOf` it reads; `setContent` can run only once per test.
 - Use coroutine test utilities such as `runTest` and test dispatchers.
 - Use Flow testing utilities such as Turbine where helpful.
 - Use MockK or similarly capable mocking only where fakes are not the clearer choice.
