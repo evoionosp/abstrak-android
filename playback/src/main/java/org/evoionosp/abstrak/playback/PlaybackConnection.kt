@@ -436,6 +436,14 @@ class PlaybackConnection
             stopNow()
         }
 
+        /**
+         * Stops without saving where playback was, for a book whose progress is about to be set
+         * another way (marked finished, reset), which that save would otherwise follow.
+         */
+        fun stopWithoutSaving() {
+            stopNow()
+        }
+
         suspend fun stopForLogout() {
             try {
                 saveCurrentProgressNow()

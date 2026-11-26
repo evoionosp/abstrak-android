@@ -426,6 +426,19 @@ class AudiobookRepositoryImplTest {
         }
 
     @Test
+    fun `recordListeningProgress takes a book back at its start off the shelf`() =
+        runTest(testDispatcher) {
+            database.audiobookDao().upsertAudiobooks(listOf(cachedBook()))
+            database.continueListeningDao().upsert(
+                listOf(ContinueListeningEntity("cached", "lib1", progressLastUpdateMillis = 1_000L, currentTimeSeconds = 5.0)),
+            )
+            repository.recordListeningProgress("lib1", "cached", positionSeconds = 0.0, isFinished = false)
+            repository.observeContinueListening("lib1").test {
+                assertTrue(awaitItem().isEmpty())
+            }
+        }
+
+    @Test
     fun `recordListeningProgress survives a failed cache write`() =
         runTest(testDispatcher) {
             val fullDiskDao = mockk<ContinueListeningDao>()

@@ -192,6 +192,20 @@ class PlaybackConnectionTest {
             coVerify { graph.resolveResume("https://example.com", "access-1", book) }
         }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `stopping without saving clears the book and saves nothing`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            graph.connection.stopWithoutSaving()
+            runCurrent()
+            verify { graph.controller.stop() }
+            assertNull(graph.connection.playbackState.value.audiobook)
+            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any()) }
+        }
+
     @Test
     fun `the player's position in the whole book is read on demand, and there is none without a book`() =
         runTest {

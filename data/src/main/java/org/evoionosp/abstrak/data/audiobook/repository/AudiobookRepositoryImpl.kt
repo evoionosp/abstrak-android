@@ -460,7 +460,8 @@ class AudiobookRepositoryImpl
         ) {
             withContext(ioDispatcher) {
                 try {
-                    if (isFinished) {
+                    // a finished book, or one back at its very start, isn't in progress: the server's shelf drops both
+                    if (isFinished || positionSeconds <= 0.0) {
                         continueListeningDao.deleteByAudiobookId(audiobookId)
                     } else {
                         continueListeningDao.upsert(
