@@ -8,6 +8,7 @@ import org.evoionosp.abstrak.data.audiobook.local.entity.ContinueListeningEntity
 import org.evoionosp.abstrak.data.library.local.entity.LibraryEntity
 import org.evoionosp.abstrak.data.library.remote.dto.LibraryDto
 import org.evoionosp.abstrak.data.library.remote.dto.LibraryItemDto
+import org.evoionosp.abstrak.data.library.remote.dto.LibraryItemMetadataDto
 import org.evoionosp.abstrak.data.network.UrlUtils
 
 internal fun LibraryDto.toEntity(isSelected: Boolean): LibraryEntity? {
@@ -80,10 +81,87 @@ internal fun LibraryItemDto.toDetailEntity(
         coverUrl = summary.coverUrl,
         series = summary.series,
         durationInSeconds = summary.durationInSeconds,
-        description = media?.metadata?.description?.takeIf { it.isNotBlank() },
+        description = media?.metadata?.readableDescription(),
         refreshedAtMillis = refreshedAtMillis,
+        subtitle =
+            media
+                ?.metadata
+                ?.subtitle
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() },
+        narrators = media?.metadata?.narratorList().orEmpty(),
+        seriesName = media?.metadata?.seriesParts()?.first,
+        seriesSequence = media?.metadata?.seriesParts()?.second,
+        genres =
+            media
+                ?.metadata
+                ?.genres
+                .orEmpty()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() },
+        publishedYear =
+            media
+                ?.metadata
+                ?.publishedYear
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() && it != "0" },
+        language =
+            media
+                ?.metadata
+                ?.language
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() },
     )
 }
+
+/** The narrators as a list, from the expanded list or else the joined name. */
+private fun LibraryItemMetadataDto.narratorList(): List<String> =
+    (narrators ?: narratorName?.split(",").orEmpty())
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+
+private val SERIES_WITH_SEQUENCE = Regex("""^(.*\S)\s+#(\S+)$""")
+
+/** The first series' name and number in it ("7"), from the expanded series or else "Name #7". */
+private fun LibraryItemMetadataDto.seriesParts(): Pair<String, String?>? {
+    series?.firstOrNull { !it.name.isNullOrBlank() }?.let { first ->
+        return first.name!!.trim() to first.sequence?.trim()?.takeIf { it.isNotEmpty() }
+    }
+    val joined = seriesName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val match = SERIES_WITH_SEQUENCE.matchEntire(joined) ?: return joined to null
+    return match.groupValues[1] to match.groupValues[2]
+}
+
+/**
+ * The description as plain text with its line breaks. The server keeps it as HTML; its own plain
+ * version runs paragraphs together, so it is only the fallback.
+ */
+private fun LibraryItemMetadataDto.readableDescription(): String? =
+    (description?.let(::htmlToText) ?: descriptionPlain?.trim())?.takeIf { it.isNotBlank() }
+
+private val LINE_BREAK_TAGS = Regex("""(?i)<br\s*/?>|</(p|div|li|h[1-6])>""")
+private val LIST_ITEM_TAG = Regex("""(?i)<li[^>]*>""")
+private val ANY_TAG = Regex("""<[^>]+>""")
+private val EXTRA_BLANK_LINES = Regex("""\n{3,}""")
+private val SPACES = Regex("""[ \t\u00A0]+""")
+
+internal fun htmlToText(html: String): String =
+    html
+        .replace(LINE_BREAK_TAGS, "\n")
+        .replace(LIST_ITEM_TAG, "• ")
+        .replace(ANY_TAG, "")
+        .replace("&nbsp;", " ")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+        .lines()
+        .joinToString("\n") { it.replace(SPACES, " ").trim() }
+        .replace(EXTRA_BLANK_LINES, "\n\n")
+        .trim()
 
 internal fun LibraryItemDto.toChapterEntities(audiobookId: String): List<AudiobookChapterEntity> =
     media

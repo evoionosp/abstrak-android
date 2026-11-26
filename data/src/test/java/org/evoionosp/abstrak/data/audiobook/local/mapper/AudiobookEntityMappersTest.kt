@@ -42,6 +42,12 @@ class AudiobookEntityMappersTest {
                 durationInSeconds = 200L,
                 description = "Desert epic.",
                 refreshedAtMillis = 99L,
+                narrators = listOf("Scott Brick"),
+                seriesName = "Dune Saga",
+                seriesSequence = "1",
+                genres = listOf("Science Fiction"),
+                publishedYear = "1965",
+                language = "English",
             ).toDomain(
                 chapters =
                     listOf(
@@ -75,5 +81,9 @@ class AudiobookEntityMappersTest {
         assertEquals(100L, detail.chapters.single().endInSeconds)
         assertEquals("https://host/audio.mp3", detail.tracks.single().remoteUrl)
         assertEquals("audio/mpeg", detail.tracks.single().mimeType)
+        assertEquals(listOf("Scott Brick"), detail.narrators)
+        assertEquals("Dune Saga" to "1", detail.seriesName to detail.seriesSequence)
+        assertEquals(listOf("Science Fiction"), detail.genres)
+        assertEquals("1965" to "English", detail.publishedYear to detail.language)
     }
 }

@@ -1,6 +1,7 @@
 package org.evoionosp.abstrak.data.library.local.db
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
 import org.evoionosp.abstrak.data.audiobook.local.dao.AudiobookDao
 import org.evoionosp.abstrak.data.audiobook.local.dao.AudiobookDetailDao
 import org.evoionosp.abstrak.data.audiobook.local.dao.ContinueListeningDao
@@ -36,6 +37,7 @@ import org.evoionosp.abstrak.data.library.local.entity.LibrarySyncStateEntity
     version = 1,
     exportSchema = false,
 )
+@TypeConverters(StringListConverters::class)
 abstract class AbstrakDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao
 

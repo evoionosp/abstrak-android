@@ -17,4 +17,11 @@ data class AudiobookDetailEntity(
     val durationInSeconds: Long?,
     val description: String?,
     val refreshedAtMillis: Long,
+    val subtitle: String? = null,
+    val narrators: List<String> = emptyList(),
+    val seriesName: String? = null,
+    val seriesSequence: String? = null,
+    val genres: List<String> = emptyList(),
+    val publishedYear: String? = null,
+    val language: String? = null,
 )

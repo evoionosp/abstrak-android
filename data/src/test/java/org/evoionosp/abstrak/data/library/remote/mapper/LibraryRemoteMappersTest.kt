@@ -168,6 +168,74 @@ class LibraryRemoteMappersTest {
     }
 
     @Test
+    fun `item toDetailEntity carries the book's info from the expanded item`() {
+        val detail =
+            bookItem(
+                metadata =
+                    LibraryItemMetadataDto(
+                        title = "Aesop's Fables, Volume 07",
+                        authorName = "Aesop",
+                        subtitle = "  ",
+                        narrators = listOf("Kim Braun", " Marian Brown ", "Kim Braun"),
+                        narratorName = "ignored when the list is there",
+                        seriesName = "Aesop's Fables #7",
+                        series = listOf(SeriesDto(name = "Aesop's Fables", sequence = "7")),
+                        genres = listOf("Children's Fiction", " ", "Satire"),
+                        publishedYear = "1912",
+                        language = "English",
+                    ),
+            ).toDetailEntity(baseUrl = "https://host", fallbackLibraryId = "lib1", refreshedAtMillis = 1L)!!
+        assertNull(detail.subtitle)
+        assertEquals(listOf("Kim Braun", "Marian Brown"), detail.narrators)
+        assertEquals("Aesop's Fables", detail.seriesName)
+        assertEquals("7", detail.seriesSequence)
+        assertEquals(listOf("Children's Fiction", "Satire"), detail.genres)
+        assertEquals("1912", detail.publishedYear)
+        assertEquals("English", detail.language)
+    }
+
+    @Test
+    fun `without the expanded lists, narrators and series come from their joined names`() {
+        val detail =
+            bookItem(
+                metadata =
+                    LibraryItemMetadataDto(
+                        title = "Dune",
+                        narratorName = "Scott Brick, Orlagh Cassidy",
+                        seriesName = "Dune Saga #1.5",
+                        publishedYear = "0",
+                    ),
+            ).toDetailEntity(baseUrl = "https://host", fallbackLibraryId = "lib1", refreshedAtMillis = 1L)!!
+        assertEquals(listOf("Scott Brick", "Orlagh Cassidy"), detail.narrators)
+        assertEquals("Dune Saga", detail.seriesName)
+        assertEquals("1.5", detail.seriesSequence)
+        assertNull(detail.publishedYear)
+        val unnumbered =
+            bookItem(metadata = LibraryItemMetadataDto(title = "Dune", seriesName = "Dune Saga"))
+                .toDetailEntity(baseUrl = "https://host", fallbackLibraryId = "lib1", refreshedAtMillis = 1L)!!
+        assertEquals("Dune Saga", unnumbered.seriesName)
+        assertNull(unnumbered.seriesSequence)
+    }
+
+    @Test
+    fun `the description loses its HTML but keeps its line breaks`() {
+        val detail =
+            bookItem(
+                metadata =
+                    LibraryItemMetadataDto(
+                        title = "Aesop",
+                        description = "<p>Volume 7 of 12.<br />(Summary by Chip)</p><ul><li>One &amp; two</li></ul>",
+                        descriptionPlain = "Volume 7 of 12.(Summary by Chip)",
+                    ),
+            ).toDetailEntity(baseUrl = "https://host", fallbackLibraryId = "lib1", refreshedAtMillis = 1L)!!
+        assertEquals("Volume 7 of 12.\n(Summary by Chip)\n• One & two", detail.description)
+        val plainOnly =
+            bookItem(metadata = LibraryItemMetadataDto(title = "Aesop", descriptionPlain = " Just text. "))
+                .toDetailEntity(baseUrl = "https://host", fallbackLibraryId = "lib1", refreshedAtMillis = 1L)!!
+        assertEquals("Just text.", plainOnly.description)
+    }
+
+    @Test
     fun `item toChapterEntities sorts by start and reindexes with title fallback`() {
         val chapters =
             bookItem(

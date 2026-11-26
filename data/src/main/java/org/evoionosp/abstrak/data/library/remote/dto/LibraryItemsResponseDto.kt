@@ -50,15 +50,31 @@ data class LibraryItemMetadataDto(
     val authorName: String? = null,
     @SerializedName("description")
     val description: String? = null,
+    @SerializedName("descriptionPlain")
+    val descriptionPlain: String? = null,
     @SerializedName("seriesName")
     val seriesName: String? = null,
     @SerializedName("series")
     val series: List<SeriesDto>? = null,
+    @SerializedName("subtitle")
+    val subtitle: String? = null,
+    @SerializedName("narrators")
+    val narrators: List<String>? = null,
+    @SerializedName("narratorName")
+    val narratorName: String? = null,
+    @SerializedName("genres")
+    val genres: List<String>? = null,
+    @SerializedName("publishedYear")
+    val publishedYear: String? = null,
+    @SerializedName("language")
+    val language: String? = null,
 )
 
 data class SeriesDto(
     @SerializedName("name")
     val name: String? = null,
+    @SerializedName("sequence")
+    val sequence: String? = null,
 )
 
 data class ChapterDto(
