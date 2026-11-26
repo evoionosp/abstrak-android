@@ -501,7 +501,8 @@ class BookDetailsViewModelTest {
                     loaded.chapterDownloads.map { it.status },
                 )
                 assertEquals(0.75f, loaded.chapterDownloads[0].progressFraction)
-                assertEquals(DownloadButtonStatus.DOWNLOADING, loaded.bookDownload.status)
+                // only some of the book's tracks were asked for: chapter downloads, not the book's
+                assertEquals(DownloadButtonStatus.NOT_DOWNLOADED, loaded.bookDownload.status)
                 cancelAndIgnoreRemainingEvents()
             }
         }
