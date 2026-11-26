@@ -23,6 +23,7 @@ import org.evoionosp.abstrak.presentation.library.LibraryRoute
 import org.evoionosp.abstrak.presentation.search.SearchRoute
 import org.evoionosp.abstrak.presentation.settings.AppearanceAction
 import org.evoionosp.abstrak.presentation.settings.AppearanceSettingsScreen
+import org.evoionosp.abstrak.presentation.settings.NowPlayingSettingsRoute
 import org.evoionosp.abstrak.presentation.settings.PreferencesRoute
 import org.evoionosp.abstrak.presentation.settings.ProfileRoute
 import org.evoionosp.abstrak.presentation.settings.ProfileSheetRoute
@@ -125,6 +126,7 @@ internal fun AbstrakNavHost(
             PreferencesRoute(
                 onBackClick = { navController.popBackStack() },
                 onOpenAppearance = { navController.navigate(AppRoute.Appearance.route) },
+                onOpenNowPlaying = { navController.navigate(AppRoute.NowPlayingSettings.route) },
                 onOpenServerConnection = { navController.navigate(AppRoute.ServerConnection.route) },
                 onOpenStorageDownloads = { navController.navigate(AppRoute.StorageDownloads.route) },
                 miniTrailPadding = miniTrailPadding,
@@ -144,6 +146,13 @@ internal fun AbstrakNavHost(
                 settingsState = settingsState,
                 onBackClick = { navController.popBackStack() },
                 onAction = onAppearanceAction,
+                miniTrailPadding = miniTrailPadding,
+                modifier = Modifier,
+            )
+        }
+        composable(route = AppRoute.NowPlayingSettings.route) {
+            NowPlayingSettingsRoute(
+                onBackClick = { navController.popBackStack() },
                 miniTrailPadding = miniTrailPadding,
                 modifier = Modifier,
             )

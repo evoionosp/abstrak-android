@@ -15,6 +15,7 @@ internal enum class AppRoute(
     Preferences("preferences"),
     Profile("profile"),
     Appearance("appearance"),
+    NowPlayingSettings("now_playing_settings"),
     ServerConnection("server_connection"),
     StorageDownloads("storage_downloads"),
     BookDetails("book_details/{$BOOK_DETAILS_ARG_LIBRARY_ID}/{$BOOK_DETAILS_ARG_AUDIOBOOK_ID}"),

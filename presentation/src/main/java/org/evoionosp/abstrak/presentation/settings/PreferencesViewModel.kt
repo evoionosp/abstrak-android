@@ -19,15 +19,8 @@ class PreferencesViewModel
         /** The inline settings, or null until the stored ones load. */
         val uiState: StateFlow<PreferencesUiState?> =
             appSettingsStore.settings
-                .map { settings ->
-                    PreferencesUiState(
-                        searchAllLibraries = settings.searchAllLibraries,
-                        showNowPlayingBookProgress = settings.showNowPlayingBookProgress,
-                        useWavySeekBar = settings.useWavySeekBar,
-                        skipBackwardSeconds = settings.skipBackwardSeconds,
-                        skipForwardSeconds = settings.skipForwardSeconds,
-                    )
-                }.stateIn(
+                .map { settings -> PreferencesUiState(searchAllLibraries = settings.searchAllLibraries) }
+                .stateIn(
                     scope = viewModelScope,
                     started = SharingStarted.WhileSubscribed(5_000),
                     initialValue = null,
@@ -35,39 +28,9 @@ class PreferencesViewModel
 
         /** Saves a setting change; opening a page is the route's to handle. */
         fun onAction(action: PreferencesAction) {
+            if (action !is PreferencesAction.SearchAllLibrariesChange) return
             viewModelScope.launch {
-                with(appSettingsStore) {
-                    when (action) {
-                        is PreferencesAction.SearchAllLibrariesChange -> {
-                            setSearchAllLibraries(action.enabled)
-                        }
-
-                        is PreferencesAction.NowPlayingBookProgressChange -> {
-                            setShowNowPlayingBookProgress(
-                                action.enabled,
-                            )
-                        }
-
-                        is PreferencesAction.WavySeekBarChange -> {
-                            setUseWavySeekBar(action.enabled)
-                        }
-
-                        is PreferencesAction.SkipBackwardChange -> {
-                            setSkipBackwardSeconds(action.seconds)
-                        }
-
-                        is PreferencesAction.SkipForwardChange -> {
-                            setSkipForwardSeconds(action.seconds)
-                        }
-
-                        PreferencesAction.OpenAppearance,
-                        PreferencesAction.OpenServerConnection,
-                        PreferencesAction.OpenStorageDownloads,
-                        -> {
-                            Unit
-                        }
-                    }
-                }
+                appSettingsStore.setSearchAllLibraries(action.enabled)
             }
         }
     }
