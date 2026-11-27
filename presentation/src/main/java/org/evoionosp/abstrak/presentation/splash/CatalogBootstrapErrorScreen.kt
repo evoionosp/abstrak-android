@@ -31,6 +31,8 @@ fun CatalogBootstrapErrorScreen(
     onRetry: () -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier,
+    isOfflineMode: Boolean = false,
+    onTurnOffOfflineMode: () -> Unit = {},
 ) {
     Column(
         modifier =
@@ -60,7 +62,11 @@ fun CatalogBootstrapErrorScreen(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Text(
-                text = stringResource(error.toMessageResId()),
+                // offline mode turns every request into a network error; saying so shows the way out
+                text =
+                    stringResource(
+                        if (isOfflineMode) R.string.startup_catalog_offline_mode else error.toMessageResId(),
+                    ),
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -68,11 +74,20 @@ fun CatalogBootstrapErrorScreen(
             )
         }
         Spacer(modifier = Modifier.height(24.dp))
-        Button(
-            onClick = onRetry,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(text = stringResource(R.string.retry))
+        if (isOfflineMode) {
+            Button(
+                onClick = onTurnOffOfflineMode,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(text = stringResource(R.string.startup_turn_off_offline_mode))
+            }
+        } else {
+            Button(
+                onClick = onRetry,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(text = stringResource(R.string.retry))
+            }
         }
         Spacer(modifier = Modifier.height(8.dp))
         Row(

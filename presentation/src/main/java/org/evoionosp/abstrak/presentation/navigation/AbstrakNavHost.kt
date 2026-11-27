@@ -44,6 +44,7 @@ internal fun AbstrakNavHost(
     contentPadding: PaddingValues,
     miniTrailPadding: Dp,
     onRetryCatalogBootstrap: () -> Unit,
+    onTurnOffOfflineMode: () -> Unit,
     onLogout: () -> Unit,
     onAppearanceAction: (AppearanceAction) -> Unit,
     onOpenAudiobook: (AudiobookUiModel) -> Unit,
@@ -120,6 +121,8 @@ internal fun AbstrakNavHost(
                 onRetry = onRetryCatalogBootstrap,
                 onLogout = onLogout,
                 modifier = Modifier,
+                isOfflineMode = splashState.isOfflineMode,
+                onTurnOffOfflineMode = onTurnOffOfflineMode,
             )
         }
         composable(route = AppRoute.Preferences.route) {

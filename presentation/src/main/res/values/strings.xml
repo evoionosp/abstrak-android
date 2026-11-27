@@ -284,6 +284,8 @@
     <string name="error_session_expired">Your session expired. Please log in again.</string>
     <string name="startup_catalog_error_title">Couldn\'t load your library.</string>
     <string name="startup_catalog_error_body">You\'re still signed in, but Abstrak couldn\'t finish loading your catalog. Try again or log out and reconnect.</string>
+    <string name="startup_catalog_offline_mode">Offline mode is on, so Abstrak won\'t reach your server.</string>
+    <string name="startup_turn_off_offline_mode">Turn off offline mode</string>
     <string name="retry">Retry</string>
     <string name="http_protocol">http://</string>
     <string name="https_protocol">https://</string>

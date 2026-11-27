@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
                     splashState = splashState,
                     settingsState = settingsState,
                     onRetryCatalogBootstrap = splashViewModel::retryCatalogBootstrap,
+                    onTurnOffOfflineMode = splashViewModel::turnOffOfflineModeAndRetry,
                     onLogout = splashViewModel::logout,
                     onAppearanceAction = settingsViewModel::onAppearanceAction,
                     snackbarController = snackbarController,

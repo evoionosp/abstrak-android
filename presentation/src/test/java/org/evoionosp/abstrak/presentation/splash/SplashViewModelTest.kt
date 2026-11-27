@@ -34,15 +34,21 @@ import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
+import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
+import org.evoionosp.abstrak.domain.testing.FakeConnectivityObserver
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SplashViewModelTest {
+    private val appSettingsStore = FakeAppSettingsStore()
+    private val connectivity = FakeConnectivityObserver(initiallyConnected = true)
+
     private val dispatcher = StandardTestDispatcher()
 
     @Before
@@ -69,6 +75,8 @@ class SplashViewModelTest {
                             SessionRefreshCoordinator(sessionStore, FakeAuthRepository()),
                         ),
                     bootstrapHomeCatalogUseCase = bootstrapUseCase(),
+                    appSettingsStore = appSettingsStore,
+                    connectivityObserver = connectivity,
                 )
             advanceUntilIdle()
             assertEquals(StartupDestination.Auth, viewModel.uiState.value.startupDestination)
@@ -108,6 +116,8 @@ class SplashViewModelTest {
                             libraryRefreshResult = DomainResult.Success(Unit),
                             audiobookRefreshResult = DomainResult.Success(Unit),
                         ),
+                    appSettingsStore = appSettingsStore,
+                    connectivityObserver = connectivity,
                 )
             advanceUntilIdle()
             assertEquals(
@@ -138,6 +148,8 @@ class SplashViewModelTest {
                             libraryRefreshResult = DomainResult.Failure(CatalogError.NETWORK),
                             audiobookRefreshResult = DomainResult.Success(Unit),
                         ),
+                    appSettingsStore = appSettingsStore,
+                    connectivityObserver = connectivity,
                 )
             advanceUntilIdle()
             assertEquals(
@@ -182,6 +194,8 @@ class SplashViewModelTest {
                             libraryRefreshResult = DomainResult.Success(Unit),
                             audiobookRefreshResultRef = audiobookRefreshResult,
                         ),
+                    appSettingsStore = appSettingsStore,
+                    connectivityObserver = connectivity,
                 )
             advanceUntilIdle()
             assertTrue(
@@ -194,6 +208,39 @@ class SplashViewModelTest {
                 StartupDestination.Home(session),
                 viewModel.uiState.value.startupDestination,
             )
+        }
+
+    @Test
+    fun `with offline mode on, turning it off from the startup error loads the catalog`() =
+        runTest(dispatcher) {
+            val session = testSession()
+            val libraryRefresh =
+                AtomicReference<DomainResult<Unit>>(DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE))
+            appSettingsStore.setOfflineMode(true)
+            // nothing cached, as after the cache was cleared while offline mode was on
+            val sessionStore = FakeSessionStore(initialSession = session)
+            val viewModel =
+                SplashViewModel(
+                    observeSessionUseCase = ObserveSessionUseCase(sessionStore),
+                    logoutUserUseCase = logoutUseCase(sessionStore),
+                    getValidSessionUseCase =
+                        GetValidSessionUseCase(
+                            sessionStore,
+                            SessionRefreshCoordinator(sessionStore, FakeAuthRepository()),
+                        ),
+                    bootstrapHomeCatalogUseCase = bootstrapUseCase(libraryRefreshResultRef = libraryRefresh),
+                    appSettingsStore = appSettingsStore,
+                    connectivityObserver = connectivity,
+                )
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.startupDestination is StartupDestination.CatalogLoadError)
+            assertTrue(viewModel.uiState.value.isOfflineMode)
+            libraryRefresh.set(DomainResult.Success(Unit))
+            viewModel.turnOffOfflineModeAndRetry()
+            advanceUntilIdle()
+            assertFalse(appSettingsStore.state.value.useOfflineMode)
+            assertFalse(viewModel.uiState.value.isOfflineMode)
+            assertEquals(StartupDestination.Home(session), viewModel.uiState.value.startupDestination)
         }
 
     private fun bootstrapUseCase(

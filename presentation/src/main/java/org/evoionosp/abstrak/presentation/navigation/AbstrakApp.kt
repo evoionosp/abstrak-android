@@ -56,6 +56,7 @@ fun AbstrakApp(
     onLogout: () -> Unit,
     onAppearanceAction: (AppearanceAction) -> Unit,
     snackbarController: SnackbarController,
+    onTurnOffOfflineMode: () -> Unit = {},
     nowPlayingViewModel: NowPlayingViewModel = hiltViewModel(),
     catalogAvailabilityViewModel: CatalogAvailabilityViewModel = hiltViewModel(),
 ) {
@@ -140,6 +141,7 @@ fun AbstrakApp(
                             ),
                         miniTrailPadding = miniTrailPadding,
                         onRetryCatalogBootstrap = onRetryCatalogBootstrap,
+                        onTurnOffOfflineMode = onTurnOffOfflineMode,
                         onLogout = onLogout,
                         onAppearanceAction = onAppearanceAction,
                         onOpenAudiobook = { audiobook ->
