@@ -215,7 +215,7 @@ class BookDetailsViewModelTest {
         coEvery { deleteChapterDownload(any(), any(), any()) } returns DeleteChapterDownloadResult.Deleted(1)
         val setBookPosition =
             setBookPosition ?: mockk<SetBookPositionUseCase>().also {
-                coEvery { it(any(), any(), any(), any(), any()) } returns SetBookPositionResult.SAVED
+                coEvery { it(any(), any(), any(), any(), any(), any()) } returns SetBookPositionResult.SAVED
             }
         val snackbar = SnackbarController()
         val scheduler = FakeBookmarkSyncScheduler()
@@ -801,7 +801,7 @@ class BookDetailsViewModelTest {
                     .action!!
             harness.viewModel.viewModelScope.cancel() // Back: the page is gone, its snackbar isn't
             undo.onAction()
-            coVerify { harness.setBookPosition("lib-1", "book-1", 150.0, 300.0, null) }
+            coVerify { harness.setBookPosition("lib-1", "book-1", 150.0, 300.0, null, true) }
         }
 
     @Test
@@ -809,7 +809,7 @@ class BookDetailsViewModelTest {
         runTest {
             val gate = CompletableDeferred<Unit>()
             val setBookPosition = mockk<SetBookPositionUseCase>()
-            coEvery { setBookPosition(any(), any(), any(), any(), any()) } coAnswers {
+            coEvery { setBookPosition(any(), any(), any(), any(), any(), any()) } coAnswers {
                 gate.await()
                 SetBookPositionResult.SAVED
             }
@@ -854,7 +854,7 @@ class BookDetailsViewModelTest {
     fun `a change the server turns down goes back, and says so`() =
         runTest {
             val setBookPosition = mockk<SetBookPositionUseCase>()
-            coEvery { setBookPosition(any(), any(), any(), any(), any()) } returns SetBookPositionResult.NOT_SAVED
+            coEvery { setBookPosition(any(), any(), any(), any(), any(), any()) } returns SetBookPositionResult.NOT_SAVED
             val harness = createHarness(setBookPosition = setBookPosition)
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.audiobook != null && it.totalSeconds > 0 }
@@ -888,7 +888,7 @@ class BookDetailsViewModelTest {
                     assertEquals(UiText.Resource(R.string.undo), message.action?.label)
                     message.action?.onAction?.invoke()
                 }
-                coVerify { harness.setBookPosition("lib-1", "book-1", 150.0, 300.0, null) }
+                coVerify { harness.setBookPosition("lib-1", "book-1", 150.0, 300.0, null, true) }
                 cancelAndIgnoreRemainingEvents()
             }
         }

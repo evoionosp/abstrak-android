@@ -203,6 +203,26 @@ class SavePlaybackProgressUseCaseTest {
         }
 
     @Test
+    fun `putting a finished book back at a place in it sends twice, so the server keeps the place`() =
+        runTest {
+            val server = AudiobookshelfProgress(finished = true)
+            val save = useCase(audiobookRepository = server.over(repository))
+            save(BASE_URL, TOKEN, "lib-1", "book-1", 150.0, TOTAL, SAVED_AT, unfinishFirst = true)
+            assertEquals(2, repository.savedProgress.size)
+            assertEquals(150.0, server.position, 0.0)
+            assertFalse(server.finished)
+            assertTrue(store.queued.isEmpty())
+        }
+
+    @Test
+    fun `without the two steps the server would drop the place`() =
+        runTest {
+            val server = AudiobookshelfProgress(finished = true)
+            useCase(audiobookRepository = server.over(repository))(BASE_URL, TOKEN, "lib-1", "book-1", 150.0, TOTAL, SAVED_AT)
+            assertEquals(0.0, server.position, 0.0)
+        }
+
+    @Test
     fun `a save the server turns down for good leaves the queue and the shelf`() =
         runTest {
             repository.saveProgressResult = DomainResult.Failure(CatalogError.NOT_FOUND)
@@ -337,4 +357,33 @@ class SavePlaybackProgressUseCaseTest {
         const val TOTAL = 7_200.0
         const val SAVED_AT = 1_000L
     }
+}
+
+/**
+ * The server's record of one book, as Audiobookshelf keeps it: un-finishing a finished book puts it
+ * back at its start, dropping the place sent with the un-finish.
+ */
+private class AudiobookshelfProgress(
+    var finished: Boolean,
+    var position: Double = 0.0,
+) {
+    fun over(recording: FakeAudiobookRepository): AudiobookRepository =
+        object : AudiobookRepository by recording {
+            override suspend fun saveProgress(
+                baseUrl: String,
+                accessToken: String,
+                audiobookId: String,
+                progress: PlaybackProgress,
+            ): DomainResult<Unit> {
+                recording.saveProgress(baseUrl, accessToken, audiobookId, progress)
+                if (finished && !progress.isFinished) {
+                    finished = false
+                    position = 0.0
+                } else {
+                    finished = progress.isFinished
+                    position = progress.currentTimeSeconds
+                }
+                return DomainResult.Success(Unit)
+            }
+        }
 }

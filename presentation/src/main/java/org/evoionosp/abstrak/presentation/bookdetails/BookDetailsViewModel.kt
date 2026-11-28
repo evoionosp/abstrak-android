@@ -365,7 +365,7 @@ class BookDetailsViewModel
         ) {
             val previous = currentPlace()
             showPlace(place)
-            placeEditor.move(libraryId, audiobookId, place, totalSeconds) { result ->
+            placeEditor.move(libraryId, audiobookId, from = previous, place = place, totalSeconds) { result ->
                 if (result == SetBookPositionResult.NOT_SAVED) {
                     showPlace(previous)
                     snackbar.error(R.string.book_details_change_not_saved)
@@ -378,7 +378,7 @@ class BookDetailsViewModel
                         action =
                             SnackbarAction(UiText.Resource(R.string.undo)) {
                                 showPlace(previous)
-                                placeEditor.move(libraryId, audiobookId, previous, totalSeconds)
+                                placeEditor.move(libraryId, audiobookId, from = place, place = previous, totalSeconds)
                             },
                     ),
                 )

@@ -30,10 +30,11 @@ class BookPlaceEditor
         private val setBookPosition: SetBookPositionUseCase,
         @param:Named("application_scope") private val scope: CoroutineScope,
     ) {
-        /** Moves [audiobookId] to [place]; [onResult] hears whether the change was kept. */
+        /** Moves [audiobookId] from [from] to [place]; [onResult] hears whether the change was kept. */
         fun move(
             libraryId: String,
             audiobookId: String,
+            from: BookPlace,
             place: BookPlace,
             totalSeconds: Double?,
             onResult: (SetBookPositionResult) -> Unit = {},
@@ -53,6 +54,8 @@ class BookPlaceEditor
                         positionSeconds = position,
                         totalSeconds = totalSeconds,
                         finishedAtMillis = place.finishedAtMillis.takeIf { place.isFinished },
+                        // from finished back into the book (Undo of Mark finished) takes two sends
+                        unfinishFirst = from.isFinished && !place.isFinished && position > 0.0,
                     )
                 onResult(result)
             }

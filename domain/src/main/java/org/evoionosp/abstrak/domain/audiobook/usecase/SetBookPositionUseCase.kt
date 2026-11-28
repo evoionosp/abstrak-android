@@ -33,13 +33,18 @@ class SetBookPositionUseCase
         private val pendingProgressStore: PendingProgressStore,
         private val clock: WallClock,
     ) {
-        /** [finishedAtMillis] keeps an earlier finish time when finishing it again (Undo); by default it finished now. */
+        /**
+         * [finishedAtMillis] keeps an earlier finish time when finishing it again (Undo); by default
+         * it finished now. [unfinishFirst]: the book is finished and this puts it back at a place in
+         * it (Undo of Mark finished), which Audiobookshelf takes only in two steps.
+         */
         suspend operator fun invoke(
             libraryId: String,
             audiobookId: String,
             positionSeconds: Double,
             totalSeconds: Double?,
             finishedAtMillis: Long? = null,
+            unfinishFirst: Boolean = false,
         ): SetBookPositionResult {
             val session = getValidSessionUseCase() ?: return SetBookPositionResult.NOT_SAVED
             val result =
@@ -52,6 +57,7 @@ class SetBookPositionUseCase
                     totalSeconds = totalSeconds,
                     updatedAtMillis = clock.nowMillis(),
                     finishedAtMillis = finishedAtMillis,
+                    unfinishFirst = unfinishFirst,
                 )
             return when {
                 pendingProgressStore.get(audiobookId) != null -> SetBookPositionResult.QUEUED

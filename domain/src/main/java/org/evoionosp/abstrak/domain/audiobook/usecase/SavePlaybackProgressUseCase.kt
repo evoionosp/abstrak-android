@@ -46,7 +46,10 @@ class SavePlaybackProgressUseCase
          * device's clock. It goes to the server as the progress lastUpdate and stays on a queued
          * row, so later merges compare when the listening happened rather than when it was sent.
          * [finishedAtMillis] says when a finishing save finished the book, if not then (an Undo
-         * putting back an earlier finish).
+         * putting back an earlier finish). [unfinishFirst] says the server has the book finished and
+         * this save takes it back to a place in it: Audiobookshelf drops the place sent with an
+         * un-finish, so it's sent twice, the first un-finishing it (the queue does the same when it
+         * finds the server's record finished).
          */
         suspend operator fun invoke(
             baseUrl: String,
@@ -57,6 +60,7 @@ class SavePlaybackProgressUseCase
             totalSeconds: Double?,
             updatedAtMillis: Long,
             finishedAtMillis: Long? = null,
+            unfinishFirst: Boolean = false,
         ): DomainResult<Unit> =
             mutex.withLock {
                 if (updatedAtMillis <
@@ -74,6 +78,7 @@ class SavePlaybackProgressUseCase
                     totalSeconds,
                     updatedAtMillis,
                     finishedAtMillis,
+                    unfinishFirst,
                 )
             }
 
@@ -86,6 +91,7 @@ class SavePlaybackProgressUseCase
             totalSeconds: Double?,
             updatedAtMillis: Long,
             finishedAtMillis: Long?,
+            unfinishFirst: Boolean,
         ): DomainResult<Unit> {
             val isFinished = calculator.isFinished(absoluteSeconds, totalSeconds)
             val progress =
@@ -120,13 +126,9 @@ class SavePlaybackProgressUseCase
                     ProgressSyncResult.SIGNED_OUT -> DomainResult.Failure(CatalogError.AUTH)
                 }
             }
-            val result =
-                audiobookRepository.saveProgress(
-                    baseUrl = baseUrl,
-                    accessToken = accessToken,
-                    audiobookId = audiobookId,
-                    progress = progress,
-                )
+            val send = suspend { audiobookRepository.saveProgress(baseUrl, accessToken, audiobookId, progress) }
+            val unfinishing = unfinishFirst && !isFinished && absoluteSeconds > 0.0
+            val result = send().let { first -> if (unfinishing && first is DomainResult.Success) send() else first }
             val queued = PendingProgress(libraryId, audiobookId, progress)
             when {
                 result is DomainResult.Success -> {
