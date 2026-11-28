@@ -34,7 +34,8 @@ android {
                 .get()
                 .toInt()
         // One more with every commit, so a build of a later commit updates an earlier one, here or
-        // in CI; without git history it falls back to the catalog's.
+        // in CI (whose jobs that build APKs check out the full history); without git history it
+        // falls back to the catalog's. A shallow clone counts only what it fetched: see below.
         versionCode = commitCount() ?: libs.versions.versionCode
             .get()
             .toInt()
@@ -134,6 +135,32 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
+
+// A shallow clone (a CI checkout's default) counts only the commits it fetched, so an APK built from
+// one carries a versionCode far below the real count, 1 for a depth-1 checkout, and won't install
+// over a newer build. Say so when one is being built.
+if (isShallowClone() && gradle.startParameter.taskNames.any(::buildsAnApk)) {
+    logger.warn(
+        "w: This is a shallow clone, so the APK's versionCode (${commitCount()}) counts only the commits " +
+            "fetched, not the branch's. Run `git fetch --unshallow` first for an APK that updates others.",
+    )
+}
+
+fun buildsAnApk(taskName: String): Boolean =
+    taskName.substringAfterLast(':').let { name ->
+        listOf("assemble", "bundle", "install", "package").any { name.startsWith(it) } || name == "build"
+    }
+
+fun isShallowClone(): Boolean =
+    runCatching {
+        providers
+            .exec {
+                commandLine("git", "rev-parse", "--is-shallow-repository")
+                isIgnoreExitValue = true
+            }.standardOutput.asText
+            .get()
+            .trim() == "true"
+    }.getOrDefault(false)
 
 fun commitCount(): Int? =
     runCatching {
