@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -119,6 +120,8 @@ internal fun PlayerSeekBar(
             )
         }
         val positionLabelDescription = stringResource(R.string.now_playing_position)
+        // "1:23:45 of 20:00:00" says more than a percentage of a long book
+        val positionState = stringResource(R.string.now_playing_position_state, positionLabel, durationLabel)
         if (wavy) {
             WavySliderExpressive(
                 value = { displayState.value },
@@ -130,7 +133,12 @@ internal fun PlayerSeekBar(
                 isPlaying = isPlaying,
                 trackEdgePadding = 0.dp,
                 semanticsLabel = positionLabelDescription,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            vertical = 8.dp,
+                        ).semantics { stateDescription = positionState },
             )
         } else {
             val sliderState = rememberSliderState(value = displayFraction)
@@ -143,7 +151,11 @@ internal fun PlayerSeekBar(
                     onDrag(newFraction)
                 },
                 onValueChangeFinished = { onCommit(sliderState.value) },
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = positionLabelDescription },
+                modifier =
+                    Modifier.fillMaxWidth().semantics {
+                        contentDescription = positionLabelDescription
+                        stateDescription = positionState
+                    },
             )
         }
         Row(

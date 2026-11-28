@@ -295,6 +295,7 @@
     <string name="startup_catalog_offline_mode">Offline mode is on, so Abstrak won\'t reach your server.</string>
     <string name="startup_turn_off_offline_mode">Turn off offline mode</string>
     <string name="retry">Retry</string>
+    <string name="now_playing_position_state">%1$s of %2$s</string>
     <string name="http_protocol">http://</string>
     <string name="https_protocol">https://</string>
     <string name="edit">Edit</string>

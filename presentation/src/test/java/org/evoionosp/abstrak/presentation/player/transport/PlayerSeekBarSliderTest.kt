@@ -70,6 +70,12 @@ class PlayerSeekBarSliderTest {
         slider().assert(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(0.1f, 0f..1f)))
     }
 
+    @Test
+    fun `the slider says where playback is in the book, not a percentage`() {
+        show(wavy = false)
+        slider().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "0:30 of 5:00"))
+    }
+
     private var wavySlider by mutableStateOf(true)
     private var contentSet = false
 
