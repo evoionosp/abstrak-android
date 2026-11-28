@@ -117,16 +117,19 @@ class LibraryRepositoryImpl
                                 exception,
                             )
                         }
-                        if (libraryDao.countLibraries() > 0) {
-                            DomainResult.Success(Unit)
-                        } else {
-                            val error =
-                                if (exception.code() == 401 || exception.code() == 403) {
-                                    CatalogError.AUTH
-                                } else {
-                                    CatalogError.UNKNOWN
-                                }
-                            DomainResult.Failure(error)
+                        when {
+                            // never hidden behind the cache: the caller decides whether the session ended
+                            exception.code() == 401 || exception.code() == 403 -> {
+                                DomainResult.Failure(CatalogError.AUTH)
+                            }
+
+                            libraryDao.countLibraries() > 0 -> {
+                                DomainResult.Success(Unit)
+                            }
+
+                            else -> {
+                                DomainResult.Failure(CatalogError.UNKNOWN)
+                            }
                         }
                     } catch (exception: IllegalArgumentException) {
                         if (org.evoionosp.abstrak.data.BuildConfig.DEBUG) {

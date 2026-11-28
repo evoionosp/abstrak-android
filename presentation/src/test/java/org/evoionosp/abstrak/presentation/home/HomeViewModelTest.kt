@@ -189,7 +189,6 @@ class HomeViewModelTest {
         every { playbackConnection.playbackState } returns MutableStateFlow(PlaybackState())
         return HomeViewModel(
             observeSessionUseCase = observeSession,
-            logoutUserUseCase = mockk(relaxed = true),
             observeLibrariesUseCase = observeLibraries,
             observeSelectedLibraryUseCase = observeSelectedLibrary,
             observeHomeAudiobooksUseCase = observeHomeAudiobooks,

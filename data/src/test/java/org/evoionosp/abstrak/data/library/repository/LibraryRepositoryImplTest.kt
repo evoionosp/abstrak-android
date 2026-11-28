@@ -133,7 +133,7 @@ class LibraryRepositoryImplTest {
         }
 
     @Test
-    fun `refreshLibraries maps auth errors and prefers stale cache`() =
+    fun `refreshLibraries reports auth errors even with a cache, and other errors only without one`() =
         runTest(testDispatcher) {
             serverRule.enqueueJson(401, "{}")
             assertEquals(
@@ -142,6 +142,11 @@ class LibraryRepositoryImplTest {
             )
             database.libraryDao().upsertLibraries(listOf(library("lib1", isSelected = true)))
             serverRule.enqueueJson(401, "{}")
+            assertEquals(
+                DomainResult.Failure(CatalogError.AUTH),
+                repository.refreshLibraries(serverRule.baseUrl(), "stale"),
+            )
+            serverRule.enqueueJson(500, "{}")
             assertEquals(
                 DomainResult.Success(Unit),
                 repository.refreshLibraries(serverRule.baseUrl(), "stale"),

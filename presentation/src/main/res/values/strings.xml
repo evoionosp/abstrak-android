@@ -286,6 +286,7 @@
     <string name="error_login_failed">Login failed. Please check your credentials.</string>
     <string name="catalog_offline">You\'re offline. Showing what\'s saved on this device.</string>
     <string name="error_session_expired">Your session expired. Please log in again.</string>
+    <string name="error_server_denied">The server turned that down. Try again in a moment, or sign in again if it keeps happening.</string>
     <string name="startup_catalog_error_title">Couldn\'t load your library.</string>
     <string name="startup_catalog_error_body">You\'re still signed in, but Abstrak couldn\'t finish loading your catalog. Try again or log out and reconnect.</string>
     <string name="startup_catalog_offline_mode">Offline mode is on, so Abstrak won\'t reach your server.</string>

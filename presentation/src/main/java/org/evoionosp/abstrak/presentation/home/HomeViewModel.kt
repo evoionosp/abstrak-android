@@ -27,7 +27,6 @@ import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.usecase.ObserveLibrariesUseCase
 import org.evoionosp.abstrak.domain.library.usecase.ObserveSelectedLibraryUseCase
 import org.evoionosp.abstrak.domain.library.usecase.SelectLibraryUseCase
-import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.playback.PlaybackConnection
@@ -43,7 +42,6 @@ class HomeViewModel
     @Inject
     constructor(
         private val observeSessionUseCase: ObserveSessionUseCase,
-        private val logoutUserUseCase: LogoutUserUseCase,
         private val observeLibrariesUseCase: ObserveLibrariesUseCase,
         private val observeSelectedLibraryUseCase: ObserveSelectedLibraryUseCase,
         private val observeHomeAudiobooksUseCase: ObserveHomeAudiobooksUseCase,
@@ -253,12 +251,6 @@ class HomeViewModel
             }
         }
 
-        fun clearExpiredSession() {
-            viewModelScope.launch {
-                logoutUserUseCase()
-            }
-        }
-
         private fun showRefreshFailure(error: CatalogError) {
             when (error) {
                 CatalogError.CONNECTIVITY_UNAVAILABLE -> snackbar.warning(R.string.catalog_offline)
@@ -267,17 +259,19 @@ class HomeViewModel
             }
         }
 
+        /**
+         * The server ended the session, which is already signed out: back to sign-in. Nothing on the
+         * device is removed, so the same account finds its downloads and unsent progress when it
+         * signs back in (a different account's sign-in clears them).
+         */
         private fun expireSession() {
             snackbar.warning(R.string.error_session_expired)
             _events.tryEmit(HomeUiEvent.SessionExpired)
-            viewModelScope.launch {
-                logoutUserUseCase()
-            }
         }
 
         private fun toMessageRes(error: CatalogError): Int =
             when (error) {
-                CatalogError.AUTH -> R.string.error_login_failed
+                CatalogError.AUTH -> R.string.error_server_denied
                 CatalogError.NETWORK -> R.string.error_network
                 CatalogError.CONNECTIVITY_UNAVAILABLE -> R.string.error_network
                 CatalogError.NO_AUDIOBOOK_LIBRARIES -> R.string.home_no_libraries
