@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.presentation.bookdetails
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
 import io.mockk.coEvery
@@ -8,10 +9,15 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.mockk.verifyOrder
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -64,6 +70,7 @@ import org.evoionosp.abstrak.playback.PlaybackState
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.navigation.BOOK_DETAILS_ARG_AUDIOBOOK_ID
 import org.evoionosp.abstrak.presentation.navigation.BOOK_DETAILS_ARG_LIBRARY_ID
+import org.evoionosp.abstrak.presentation.ui.book.BookPlaceEditor
 import org.evoionosp.abstrak.presentation.ui.book.PlayFrom
 import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkInteractions
 import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadAction
@@ -107,6 +114,9 @@ class BookDetailsViewModelTest {
             AudiobookTrack(3, 180, 60, "Track 3", "https://example.com/3.mp3", "audio/mpeg"),
             AudiobookTrack(4, 240, 60, "Track 4", "https://example.com/4.mp3", "audio/mpeg"),
         )
+
+    /** The app's scope: it outlives the view model, as the real one does. */
+    private val appScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(dispatcher.scheduler))
 
     @Before
     fun setUp() {
@@ -155,6 +165,7 @@ class BookDetailsViewModelTest {
         serverProgress: PlaybackProgress? = null,
         detail: AudiobookDetail? = null,
         bookmarks: FakeBookmarkRepository = FakeBookmarkRepository(),
+        setBookPosition: SetBookPositionUseCase? = null,
     ): Harness {
         val playbackConnection = mockk<PlaybackConnection>(relaxUnitFun = true)
         val playbackState = MutableStateFlow(playback)
@@ -191,8 +202,10 @@ class BookDetailsViewModelTest {
         coEvery { deleteBookDownload(any()) } returns Unit
         val deleteChapterDownload = mockk<DeleteChapterDownloadUseCase>()
         coEvery { deleteChapterDownload(any(), any(), any()) } returns DeleteChapterDownloadResult.Deleted(1)
-        val setBookPosition = mockk<SetBookPositionUseCase>()
-        coEvery { setBookPosition(any(), any(), any(), any(), any()) } returns true
+        val setBookPosition =
+            setBookPosition ?: mockk<SetBookPositionUseCase>().also {
+                coEvery { it(any(), any(), any(), any(), any()) } returns true
+            }
         val snackbar = SnackbarController()
         val scheduler = FakeBookmarkSyncScheduler()
         val viewModel =
@@ -222,7 +235,7 @@ class BookDetailsViewModelTest {
                 cancelBookDownload = cancelBookDownload,
                 deleteBookDownload = deleteBookDownload,
                 scopeCalculator = DownloadScopeCalculator(),
-                setBookPosition = setBookPosition,
+                placeEditor = BookPlaceEditor(playbackConnection, setBookPosition, appScope),
                 bookmarkInteractions =
                     BookmarkInteractions(
                         observe = ObserveBookmarksUseCase(bookmarks),
@@ -729,6 +742,52 @@ class BookDetailsViewModelTest {
                 verify { harness.playbackConnection.playAudiobook(book, startPositionSeconds = 0.0) }
                 cancelAndIgnoreRemainingEvents()
             }
+        }
+
+    @Test
+    fun `Undo tapped after leaving Book Details still puts the book back`() =
+        runTest {
+            val harness = createHarness(playback = PlaybackState(audiobook = book, currentBookPositionSeconds = 150.0))
+            harness.viewModel.uiState.test {
+                awaitSatisfying { it.audiobook != null && it.totalSeconds > 0 }
+                harness.viewModel.markFinished()
+                awaitSatisfying { it.isFinished }
+                cancelAndIgnoreRemainingEvents()
+            }
+            val undo =
+                harness.snackbar.messages
+                    .first()
+                    .action!!
+            harness.viewModel.viewModelScope.cancel() // Back: the page is gone, its snackbar isn't
+            undo.onAction()
+            coVerify { harness.setBookPosition("lib-1", "book-1", 150.0, 300.0, null) }
+        }
+
+    @Test
+    fun `leaving Book Details while Mark finished is saving still saves it`() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            val setBookPosition = mockk<SetBookPositionUseCase>()
+            coEvery { setBookPosition(any(), any(), any(), any(), any()) } coAnswers {
+                gate.await()
+                true
+            }
+            val harness = createHarness(setBookPosition = setBookPosition)
+            harness.viewModel.uiState.test {
+                awaitSatisfying { it.audiobook != null && it.totalSeconds > 0 }
+                harness.viewModel.markFinished()
+                awaitSatisfying { it.isFinished }
+                cancelAndIgnoreRemainingEvents()
+            }
+            harness.viewModel.viewModelScope.cancel()
+            gate.complete(Unit)
+            // the save finished, and offered its Undo, after the page was gone
+            assertEquals(
+                UiText.Resource(R.string.book_details_marked_finished),
+                harness.snackbar.messages
+                    .first()
+                    .text,
+            )
         }
 
     @Test

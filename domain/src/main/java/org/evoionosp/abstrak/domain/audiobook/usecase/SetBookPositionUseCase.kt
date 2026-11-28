@@ -8,8 +8,8 @@ import org.evoionosp.abstrak.domain.time.WallClock
  * Puts a book at a place as if it was listened to just now: Mark finished (at its end), Reset
  * progress and Mark not finished (at its start), and their Undo. It saves like any progress save,
  * on the device first and queued for the server when it can't be reached, and, being the newest,
- * wins over older progress on either side. The book should not be loaded in the player, whose own
- * saves would follow it.
+ * wins over older progress on either side. The player should stop the book first, or its own saves
+ * follow.
  */
 class SetBookPositionUseCase
     @Inject

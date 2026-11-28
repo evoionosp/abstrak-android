@@ -27,7 +27,6 @@ import org.evoionosp.abstrak.domain.audiobook.usecase.FetchPlaybackProgressUseCa
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveContinueListeningUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshAudiobookDetailUseCase
-import org.evoionosp.abstrak.domain.audiobook.usecase.SetBookPositionUseCase
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.download.DownloadScopeCalculator
 import org.evoionosp.abstrak.domain.download.model.TrackDownload
@@ -40,6 +39,8 @@ import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.navigation.BOOK_DETAILS_ARG_AUDIOBOOK_ID
 import org.evoionosp.abstrak.presentation.navigation.BOOK_DETAILS_ARG_LIBRARY_ID
+import org.evoionosp.abstrak.presentation.ui.book.BookPlace
+import org.evoionosp.abstrak.presentation.ui.book.BookPlaceEditor
 import org.evoionosp.abstrak.presentation.ui.book.PlayFrom
 import org.evoionosp.abstrak.presentation.ui.book.PlayFromConfirmation
 import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkInteractions
@@ -127,7 +128,7 @@ class BookDetailsViewModel
         private val cancelBookDownload: CancelBookDownloadUseCase,
         private val deleteBookDownload: DeleteBookDownloadUseCase,
         private val scopeCalculator: DownloadScopeCalculator,
-        private val setBookPosition: SetBookPositionUseCase,
+        private val placeEditor: BookPlaceEditor,
         private val bookmarkInteractions: BookmarkInteractions,
         private val snackbar: SnackbarController,
         private val clock: WallClock,
@@ -314,20 +315,12 @@ class BookDetailsViewModel
         fun markFinished() {
             val book = book.value ?: return
             val total = totalSeconds.value.takeIf { it > 0 } ?: return
-            val previous = currentPlace()
-            val now = clock.nowMillis()
-            stopIfLoaded(book.id)
-            showPlace(Place(positionSeconds = 0.0, isFinished = true, finishedAtMillis = now))
-            viewModelScope.launch {
-                setBookPosition(
-                    libraryId,
-                    book.id,
-                    positionSeconds = total,
-                    totalSeconds = total,
-                    finishedAtMillis = now,
-                )
-                offerUndo(R.string.book_details_marked_finished, previous)
-            }
+            change(
+                book.id,
+                BookPlace(0.0, isFinished = true, finishedAtMillis = clock.nowMillis()),
+                total,
+                R.string.book_details_marked_finished,
+            )
         }
 
         /**
@@ -336,80 +329,57 @@ class BookDetailsViewModel
          */
         fun resetProgress() {
             val book = book.value ?: return
-            val previous = currentPlace()
-            stopIfLoaded(book.id)
-            showPlace(Place(positionSeconds = 0.0, isFinished = false, finishedAtMillis = null))
-            val total = totalSeconds.value.takeIf { it > 0 }
             val message =
-                if (previous.isFinished) {
+                if (uiState.value.isFinished) {
                     R.string.book_details_marked_not_finished
                 } else {
                     R.string.book_details_progress_reset
                 }
-            viewModelScope.launch {
-                setBookPosition(libraryId, book.id, positionSeconds = 0.0, totalSeconds = total)
-                offerUndo(message, previous)
+            change(book.id, BookPlace(0.0, isFinished = false), totalSeconds.value.takeIf { it > 0 }, message)
+        }
+
+        /**
+         * Shows [place] at once and saves it through [placeEditor], in the app's scope: leaving the
+         * page neither cancels the save nor the Undo, which also runs there and puts the book back
+         * where it was.
+         */
+        private fun change(
+            audiobookId: String,
+            place: BookPlace,
+            totalSeconds: Double?,
+            @StringRes message: Int,
+        ) {
+            val previous = currentPlace()
+            showPlace(place)
+            placeEditor.move(libraryId, audiobookId, place, totalSeconds) {
+                snackbar.show(
+                    SnackbarMessage(
+                        text = UiText.Resource(message),
+                        duration = SnackbarDuration.Long,
+                        action =
+                            SnackbarAction(UiText.Resource(R.string.bookmark_undo)) {
+                                showPlace(previous)
+                                placeEditor.move(libraryId, audiobookId, previous, totalSeconds)
+                            },
+                    ),
+                )
             }
         }
 
-        private data class Place(
-            val positionSeconds: Double,
-            val isFinished: Boolean,
-            val finishedAtMillis: Long?,
-        )
-
-        private fun currentPlace(): Place =
+        private fun currentPlace(): BookPlace =
             uiState.value.let {
-                Place(
+                BookPlace(
                     positionSeconds = if (it.isFinished) 0.0 else it.progressSeconds,
                     isFinished = it.isFinished,
                     finishedAtMillis = it.finishedAtMillis,
                 )
             }
 
-        private fun showPlace(place: Place) {
+        private fun showPlace(place: BookPlace) {
             // the date first, so a book showing finished never shows it without its date
             finishedAt.value = place.finishedAtMillis
             savedProgress.value = place.positionSeconds
             isFinished.value = place.isFinished
-        }
-
-        private fun stopIfLoaded(audiobookId: String) {
-            if (playbackConnection.playbackState.value.audiobook
-                    ?.id == audiobookId
-            ) {
-                playbackConnection.stopWithoutSaving()
-            }
-        }
-
-        private fun offerUndo(
-            @StringRes message: Int,
-            previous: Place,
-        ) {
-            snackbar.show(
-                SnackbarMessage(
-                    text = UiText.Resource(message),
-                    duration = SnackbarDuration.Long,
-                    action = SnackbarAction(UiText.Resource(R.string.bookmark_undo)) { restorePlace(previous) },
-                ),
-            )
-        }
-
-        private fun restorePlace(place: Place) {
-            val book = book.value ?: return
-            val total = totalSeconds.value.takeIf { it > 0 }
-            stopIfLoaded(book.id)
-            showPlace(place)
-            viewModelScope.launch {
-                val position = if (place.isFinished && total != null) total else place.positionSeconds
-                setBookPosition(
-                    libraryId,
-                    book.id,
-                    positionSeconds = position,
-                    totalSeconds = total,
-                    finishedAtMillis = place.finishedAtMillis.takeIf { place.isFinished },
-                )
-            }
         }
 
         private fun startAt(startSeconds: Double) {
