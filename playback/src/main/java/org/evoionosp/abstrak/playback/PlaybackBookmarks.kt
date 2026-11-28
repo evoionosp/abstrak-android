@@ -35,6 +35,8 @@ class PlaybackBookmarks
         /** Null when no book is loaded. */
         suspend fun addAtPlaybackPosition(): AddBookmarkResult? {
             val state = playbackConnection.playbackState.value
+            // while a book loads the player still holds the last one, so there's no place to bookmark yet
+            if (state.isPreparing) return null
             val audiobook = state.audiobook ?: return null
             val positionSeconds = playbackConnection.currentBookPositionSeconds() ?: state.currentBookPositionSeconds
             val chapters = observeAudiobookDetail(audiobook.libraryId, audiobook.id).first()?.chapters.orEmpty()

@@ -1209,6 +1209,17 @@ class PlaybackConnectionTest {
             coVerify(exactly = 1) { graph.saveProgress(any(), any(), "lib-1", "book-1", 90.0, 300.0, any()) }
         }
 
+    @Test
+    fun `while a book loads there's no position to read, since the player still holds the last book`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            coEvery { graph.prepare(any(), any(), any(), any()) } coAnswers { awaitCancellation() }
+            graph.connection.playAudiobook(testAudiobook().copy(id = "book-2"))
+            runCurrent()
+            assertNull(graph.connection.currentBookPositionSeconds())
+        }
+
     private data class Graph(
         val connection: PlaybackConnection,
         val controller: Player,

@@ -563,7 +563,9 @@ class PlaybackConnection
         /** Where playback is in the whole book this moment, read from the player; null with no book loaded. */
         fun currentBookPositionSeconds(): Double? {
             val controller = mediaController ?: return null
-            if (_playbackState.value.audiobook == null) return null
+            val state = _playbackState.value
+            // while a book loads, the player still holds the last one
+            if (state.audiobook == null || state.isPreparing) return null
             return currentAbsoluteSeconds(controller)
         }
 
