@@ -1,6 +1,9 @@
 package org.evoionosp.abstrak.presentation.bookdetails.components
 
 import android.icu.text.ListFormatter
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,13 +25,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
+import java.util.Locale
 import kotlin.math.roundToInt
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.presentation.R
@@ -181,13 +188,19 @@ internal fun BookProgressSummary(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                state.secondsLeft?.let { shortDuration(it) }?.let { left ->
+                val secondsLeft = state.secondsLeft
+                val left = secondsLeft?.let { shortDuration(it) }
+                val spokenLeft = secondsLeft?.let { spokenDuration(it) }
+                if (left != null && spokenLeft != null) {
                     Spacer(modifier = Modifier.width(12.dp))
+                    // "9h 12m left" on screen, "9 hours, 12 minutes left" for TalkBack
+                    val description = stringResource(R.string.book_details_time_left, spokenLeft)
                     Text(
                         text = stringResource(R.string.book_details_time_left, left),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        modifier = Modifier.semantics { contentDescription = description },
                     )
                 }
             }
@@ -232,6 +245,30 @@ internal fun shortDuration(seconds: Double): String? {
         hours > 0 -> stringResource(R.string.book_details_length_short_hours, hours)
         else -> stringResource(R.string.book_details_length_short_minutes, minutes)
     }
+}
+
+/**
+ * A book's length as TalkBack should say it, in the locale's own words: "9 hours, 12 minutes",
+ * where the screen shows "9h 12m", which speech engines may read as letters or meters.
+ */
+@Composable
+internal fun spokenDuration(seconds: Double): String? {
+    val (hours, minutes) = bookLength(seconds.roundToInt().toLong()) ?: return null
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(hours, minutes, locale) { spokenLength(hours, minutes, locale) }
+}
+
+private fun spokenLength(
+    hours: Int,
+    minutes: Int,
+    locale: Locale,
+): String {
+    val measures =
+        buildList {
+            if (hours > 0) add(Measure(hours, MeasureUnit.HOUR))
+            if (minutes > 0 || hours == 0) add(Measure(minutes, MeasureUnit.MINUTE))
+        }
+    return MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.WIDE).formatMeasures(*measures.toTypedArray())
 }
 
 /** Whole hours and minutes, to the nearest minute; null under half a minute. */

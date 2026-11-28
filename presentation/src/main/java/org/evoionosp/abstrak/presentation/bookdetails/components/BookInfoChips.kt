@@ -33,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsUiState
@@ -51,12 +53,9 @@ internal fun BookInfoChips(
     contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp),
 ) {
     val info = state.info
-    val length =
-        (
-            state.totalSeconds.takeIf {
-                it > 0
-            } ?: state.audiobook?.durationInSeconds?.toDouble()
-        )?.let { shortDuration(it) }
+    val lengthSeconds = state.totalSeconds.takeIf { it > 0 } ?: state.audiobook?.durationInSeconds?.toDouble()
+    val length = lengthSeconds?.let { shortDuration(it) }
+    val spokenLength = lengthSeconds?.let { spokenDuration(it) }
     Row(
         modifier =
             modifier
@@ -67,7 +66,7 @@ internal fun BookInfoChips(
         // the chapters and bookmarks chips keep a 48dp touch target around their 32dp chip; the others line up with their middle
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        length?.let { InfoChip(icon = Icons.Rounded.Schedule, label = it) }
+        length?.let { InfoChip(icon = Icons.Rounded.Schedule, label = it, labelDescription = spokenLength) }
         if (state.chapters.isNotEmpty()) {
             SheetChip(
                 icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
@@ -108,11 +107,12 @@ internal fun BookInfoChips(
     }
 }
 
-/** A chip that only tells: an assist chip's look without its button. */
+/** A chip that only tells: an assist chip's look without its button. [labelDescription] is what TalkBack says for [label]. */
 @Composable
 private fun InfoChip(
     icon: ImageVector,
     label: String,
+    labelDescription: String? = null,
 ) {
     Surface(shape = AssistChipDefaults.shape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Row(
@@ -132,6 +132,14 @@ private fun InfoChip(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                modifier =
+                    if (labelDescription !=
+                        null
+                    ) {
+                        Modifier.semantics { contentDescription = labelDescription }
+                    } else {
+                        Modifier
+                    },
             )
         }
     }

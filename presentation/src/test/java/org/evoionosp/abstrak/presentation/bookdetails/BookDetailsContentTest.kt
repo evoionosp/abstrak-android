@@ -189,6 +189,17 @@ class BookDetailsContentTest {
     }
 
     @Test
+    fun `TalkBack hears lengths in words, not as 9h 12m`() {
+        show(state(progressSeconds = 150.0).copy(totalSeconds = 9 * 3_600.0 + 12 * 60))
+        composeRule.onNodeWithText("9h 12m").assertExists()
+        composeRule.onNodeWithContentDescription("9 hours, 12 minutes").assertExists()
+        composeRule.onNodeWithContentDescription(string(R.string.book_details_time_left, "9 hours, 10 minutes")).assertExists()
+        show(state(progressSeconds = 150.0))
+        composeRule.onNodeWithContentDescription("5 minutes").assertExists()
+        composeRule.onNodeWithContentDescription(string(R.string.book_details_time_left, "3 minutes")).assertExists()
+    }
+
+    @Test
     fun `a new book plays, with no progress shown and nothing to reset`() {
         show(state())
         composeRule.onNodeWithText(string(R.string.play)).assertIsDisplayed()
