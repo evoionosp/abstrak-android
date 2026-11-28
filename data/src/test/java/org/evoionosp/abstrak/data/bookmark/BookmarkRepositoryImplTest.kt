@@ -3,6 +3,8 @@ package org.evoionosp.abstrak.data.bookmark
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.evoionosp.abstrak.data.bookmark.local.BookmarkEntity
 import org.evoionosp.abstrak.data.bookmark.local.BookmarkSyncState
@@ -99,6 +101,39 @@ class BookmarkRepositoryImplTest {
             assertEquals("Chapter 1 · 4:12", body.getString("title"))
             assertEquals(BookmarkSyncState.SYNCED, row()?.syncState)
             assertFalse(repository.hasPendingChanges())
+        }
+
+    @Test
+    fun `a bookmark changed while its send is out stays queued and goes out again with the change`() =
+        runTest(testDispatcher) {
+            repository.addBookmark(bookmark)
+            val titles = mutableListOf<String>()
+            serverRule.server.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        val title = request.json().getString("title")
+                        titles += title
+                        if (titles.size == 1) {
+                            // renamed on the device while the create is on its way
+                            kotlinx.coroutines.runBlocking {
+                                val sent = database.bookmarkDao().get("book", 252.0)!!
+                                database.bookmarkDao().upsert(
+                                    sent.copy(
+                                        title = "Renamed mid-flight",
+                                        changedAtMillis =
+                                            sent.changedAtMillis + 1,
+                                    ),
+                                )
+                            }
+                        }
+                        return MockResponse().setResponseCode(200).setBody("""{"libraryItemId":"book","time":252,"title":"$title"}""")
+                    }
+                }
+            assertEquals(BookmarkSyncResult.DONE, sync())
+            // the first answer was for the old title, so the row wasn't settled by it: the next pass sent the rename
+            assertEquals(listOf("Chapter 1 · 4:12", "Renamed mid-flight"), titles)
+            assertEquals(BookmarkSyncState.SYNCED, row()?.syncState)
+            assertEquals("Renamed mid-flight", row()?.title)
         }
 
     @Test
