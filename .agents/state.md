@@ -272,9 +272,10 @@ Two independent reviews of the unpushed work; what they found that held up was f
   prerelease; backups exclude the database; Kover floors per module (milestone 07).
 - Removed unused API: three download use cases, their repository methods and the
   personalized-shelf endpoint.
-- Left as decisions: a separate database for the progress and bookmark queues (today a schema
-  reset also drops unsent changes), passing catalog availability without a CompositionLocal,
-  and asking before every chapter or bookmark tap in Now Playing (kept, as asked).
+- Decided: no separate database for the progress and bookmark queues; migrations start at the
+  final release (milestone 07), and until then a schema reset can drop unsent changes. Left as
+  is: catalog availability through a CompositionLocal, and asking before every chapter or
+  bookmark tap in Now Playing (kept, as asked).
 
 ## Current Product Fit
 

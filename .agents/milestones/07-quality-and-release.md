@@ -32,6 +32,30 @@ Prepare Abstrak for broader release with stronger reliability, testing, observab
 - CI gates: ktlint, Android Lint, unit tests + coverage verify, debug/release assemble; emulator tests are manual-dispatch only until a device suite exists.
 - Pre-release schema policy: Room stays at version 1 with a destructive fallback and no migrations (`best_practices.md`); proper migrations from the released schema are still required before release (see Exit Criteria).
 
+## Schema Migrations at Release
+
+Decision (November 2026): migrations start with the final release to Play Store and F-Droid,
+not before. Until then Room stays at version 1 and the database resets on a schema change; the
+known cost is that progress and bookmark changes not yet sent are lost if a schema-changing
+build is installed before they go out. A separate database for those queues was considered and
+declined for now.
+
+At release:
+
+- Export the release build's schema as the version 1 baseline (`exportSchema = true`, the
+  schema directory checked in).
+- Remove `fallbackToDestructiveMigration` (or keep it for downgrades only), so a missing
+  migration fails in tests instead of wiping users' data.
+- Narrow `ResettingOpenHelperFactory` to a file that can't be opened at all, or remove it; it
+  must never wipe the database over a migration problem.
+- From then on, every schema change ships a migration and a `MigrationTestHelper` test from the
+  released schema.
+- Signing: publish with a stable release key (Play App Signing for Play); the release workflow
+  publishes builds without signing secrets as debug-signed prereleases only.
+- F-Droid reads `versionCode` and `versionName` from the build files to detect updates, and
+  `versionCode` is computed from the commit count, so its metadata will need `UpdateCheckData`
+  (or release tags with a literal `versionCode`).
+
 ## Exit Criteria
 
 - Core user flows are covered by tests.
