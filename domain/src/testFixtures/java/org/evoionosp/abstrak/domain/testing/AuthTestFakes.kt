@@ -1,10 +1,21 @@
 package org.evoionosp.abstrak.domain.testing
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.evoionosp.abstrak.domain.audiobook.repository.PendingProgressStore
+import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSyncScheduler
+import org.evoionosp.abstrak.domain.audiobook.usecase.SchedulePendingProgressSyncUseCase
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.auth.repository.AuthRepository
+import org.evoionosp.abstrak.domain.bookmark.repository.BookmarkRepository
+import org.evoionosp.abstrak.domain.bookmark.sync.BookmarkSyncScheduler
+import org.evoionosp.abstrak.domain.bookmark.usecase.SchedulePendingBookmarkSyncUseCase
+import org.evoionosp.abstrak.domain.session.CoverArtCache
+import org.evoionosp.abstrak.domain.session.DownloadStore
+import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionStore
+import org.evoionosp.abstrak.domain.session.usecase.ClearAccountDataUseCase
+import org.evoionosp.abstrak.domain.session.usecase.SaveSessionUseCase
 
 class FakeSessionStore(
     initialSession: LoginSession?,
@@ -55,3 +66,19 @@ class FakeAuthRepository(
         return refreshResult
     }
 }
+
+/** A [SaveSessionUseCase] over fakes: removing an account's data runs [catalogCleaner] (succeeding by default). */
+fun testSaveSessionUseCase(
+    sessionStore: SessionStore,
+    catalogCleaner: LocalCatalogCleaner = LocalCatalogCleaner { },
+    pendingProgressStore: PendingProgressStore = FakePendingProgressStore(),
+    progressSyncScheduler: ProgressSyncScheduler = FakeProgressSyncScheduler(),
+    bookmarkRepository: BookmarkRepository = FakeBookmarkRepository(),
+    bookmarkSyncScheduler: BookmarkSyncScheduler = FakeBookmarkSyncScheduler(),
+): SaveSessionUseCase =
+    SaveSessionUseCase(
+        sessionStore = sessionStore,
+        clearAccountData = ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, catalogCleaner),
+        schedulePendingProgressSync = SchedulePendingProgressSyncUseCase(pendingProgressStore, progressSyncScheduler),
+        schedulePendingBookmarkSync = SchedulePendingBookmarkSyncUseCase(bookmarkRepository, bookmarkSyncScheduler),
+    )

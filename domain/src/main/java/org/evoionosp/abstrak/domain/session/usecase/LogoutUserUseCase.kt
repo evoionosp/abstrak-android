@@ -19,9 +19,14 @@ class LogoutUserUseCase
             runStep(LogoutStep.STOP_PLAYBACK, failedSteps) { playerLogoutHandler.onLogout() }
             runStep(LogoutStep.SEND_BOOKMARKS, failedSteps) { pendingBookmarksFlusher.flush() }
             runStep(LogoutStep.CLEAR_SESSION, failedSteps) { sessionStore.clearSession() }
-            failedSteps += clearAccountData()
-            // the account's data is gone, so the next sign-in starts clean whoever it is
-            runStep(LogoutStep.CLEAR_SESSION, failedSteps) { sessionStore.clearDataOwner() }
+            val notCleared = clearAccountData()
+            failedSteps += notCleared
+            // Only once the account's data is gone does the next sign-in start clean, whoever it is.
+            // Until then it stays the account's: another account's sign-in removes it first, or
+            // doesn't sign in.
+            if (notCleared.isEmpty()) {
+                runStep(LogoutStep.CLEAR_SESSION, failedSteps) { sessionStore.clearDataOwner() }
+            }
             return LogoutResult(failedSteps.distinct())
         }
     }

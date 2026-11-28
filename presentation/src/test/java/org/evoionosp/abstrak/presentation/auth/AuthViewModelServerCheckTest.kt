@@ -24,14 +24,11 @@ import org.evoionosp.abstrak.domain.server.model.ServerStatus
 import org.evoionosp.abstrak.domain.server.repository.ServerRepository
 import org.evoionosp.abstrak.domain.server.usecase.ServerHealthCheckUseCase
 import org.evoionosp.abstrak.domain.server.usecase.ServerPingUseCase
-import org.evoionosp.abstrak.domain.session.CoverArtCache
-import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionStore
-import org.evoionosp.abstrak.domain.session.usecase.ClearAccountDataUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveLastServerUrlUseCase
-import org.evoionosp.abstrak.domain.session.usecase.SaveSessionUseCase
+import org.evoionosp.abstrak.domain.testing.testSaveSessionUseCase
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
@@ -208,6 +205,32 @@ class AuthViewModelServerCheckTest {
         }
 
     @Test
+    fun `a sign-in over the last account's data that couldn't be removed stays on sign-in and says why`() =
+        runTest(dispatcher) {
+            val viewModel =
+                viewModel(
+                    pingResult = ServerCheckResult.Success(true),
+                    loginResult = LoginResult.Success(LoginData(accessToken = "token", refreshToken = null, userId = "u2")),
+                    catalogCleaner = { throw IllegalStateException("disk full") },
+                )
+            passServerCheck(viewModel)
+            val messages = mutableListOf<SnackbarMessage>()
+            val collection = launch { snackbar.messages.collect { messages.add(it) } }
+            viewModel.onUsernameChange("user")
+            viewModel.onPasswordChange("pass")
+            viewModel.login()
+            advanceUntilIdle()
+            collection.cancel()
+            advanceUntilIdle()
+            assertEquals(
+                listOf(SnackbarMessage(UiText.Resource(R.string.error_previous_account_data_not_cleared), SnackbarType.ERROR)),
+                messages,
+            )
+            assertEquals(false, viewModel.uiState.value.isLoggingIn)
+            assertEquals(true, viewModel.uiState.value.showLoginFields)
+        }
+
+    @Test
     fun `failed login restores the button and shows the error`() =
         runTest(dispatcher) {
             val viewModel =
@@ -234,7 +257,13 @@ class AuthViewModelServerCheckTest {
     private fun viewModel(
         pingResult: ServerCheckResult<Boolean>,
         loginResult: LoginResult = LoginResult.Failure(AuthError.UNEXPECTED),
-    ): AuthViewModel = viewModel(ServerCheckFakeServerRepository(pingResult, healthResult = ServerCheckResult.Success(true)), loginResult)
+        catalogCleaner: LocalCatalogCleaner = LocalCatalogCleaner { },
+    ): AuthViewModel =
+        viewModel(
+            ServerCheckFakeServerRepository(pingResult, healthResult = ServerCheckResult.Success(true)),
+            loginResult,
+            catalogCleaner = catalogCleaner,
+        )
 
     private fun TestScope.passServerCheck(viewModel: AuthViewModel) {
         advanceUntilIdle()
@@ -294,6 +323,7 @@ class AuthViewModelServerCheckTest {
         serverRepository: ServerRepository,
         loginResult: LoginResult = LoginResult.Failure(AuthError.UNEXPECTED),
         authRepository: AuthRepository = ServerCheckFakeAuthRepository(loginResult),
+        catalogCleaner: LocalCatalogCleaner = LocalCatalogCleaner { },
     ): AuthViewModel {
         val sessionStore = ServerCheckFakeSessionStore()
         return AuthViewModel(
@@ -301,15 +331,7 @@ class AuthViewModelServerCheckTest {
             serverHealthCheckUseCase = ServerHealthCheckUseCase(serverRepository),
             loginUseCase = LoginUseCase(authRepository),
             saveSessionUseCase =
-                SaveSessionUseCase(
-                    sessionStore,
-                    ClearAccountDataUseCase(
-                        DownloadStore {
-                        },
-                        CoverArtCache { },
-                        LocalCatalogCleaner { },
-                    ),
-                ),
+                testSaveSessionUseCase(sessionStore, catalogCleaner),
             observeLastServerUrlUseCase = ObserveLastServerUrlUseCase(sessionStore),
             serverUrlValidator = ServerUrlValidator { it in VALID_URLS },
             snackbar = snackbar,

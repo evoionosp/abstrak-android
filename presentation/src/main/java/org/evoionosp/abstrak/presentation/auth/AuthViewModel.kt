@@ -198,15 +198,18 @@ class AuthViewModel
                             setLoginError(R.string.error_login_failed)
                             return@launch
                         }
-                        saveSessionUseCase(
-                            LoginSession(
-                                accessToken = accessToken,
-                                refreshToken = result.data.refreshToken?.trim(),
-                                userId = result.data.userId?.trim(),
-                                username = currentState.username.trim(),
-                                baseUrl = baseUrl,
-                            ),
-                        )
+                        val saved =
+                            saveSessionUseCase(
+                                LoginSession(
+                                    accessToken = accessToken,
+                                    refreshToken = result.data.refreshToken?.trim(),
+                                    userId = result.data.userId?.trim(),
+                                    username = currentState.username.trim(),
+                                    baseUrl = baseUrl,
+                                ),
+                            )
+                        // the last account's data is still on the device: this one can't open over it
+                        if (saved == null) setLoginError(R.string.error_previous_account_data_not_cleared)
                     }
 
                     is LoginResult.Failure -> {
