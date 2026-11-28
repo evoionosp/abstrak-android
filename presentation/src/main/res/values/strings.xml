@@ -371,6 +371,10 @@
         <item quantity="one">Deleted %d download</item>
         <item quantity="other">Deleted %d downloads</item>
     </plurals>
+    <plurals name="downloads_delete_partly_failed">
+        <item quantity="one">Couldn\'t delete %1$d download. Deleted %2$d.</item>
+        <item quantity="other">Couldn\'t delete %1$d downloads. Deleted %2$d.</item>
+    </plurals>
     <plurals name="downloads_delete_failed">
         <item quantity="one">Couldn\'t delete %d download</item>
         <item quantity="other">Couldn\'t delete %d downloads</item>

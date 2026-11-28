@@ -99,11 +99,21 @@ class DownloadsViewModel
                     }
                 val succeeded = deletions.awaitAll().count { it }
                 val failed = ids.size - succeeded
-                if (succeeded > 0) {
-                    snackbar.success(UiText.Plural(R.plurals.downloads_deleted, succeeded))
-                }
-                if (failed > 0) {
-                    snackbar.error(UiText.Plural(R.plurals.downloads_delete_failed, failed))
+                // one message: a second one right after would replace the first before it could be read
+                when {
+                    failed == 0 -> {
+                        snackbar.success(UiText.Plural(R.plurals.downloads_deleted, succeeded))
+                    }
+
+                    succeeded == 0 -> {
+                        snackbar.error(UiText.Plural(R.plurals.downloads_delete_failed, failed))
+                    }
+
+                    else -> {
+                        snackbar.error(
+                            UiText.Plural(R.plurals.downloads_delete_partly_failed, failed, listOf(failed, succeeded)),
+                        )
+                    }
                 }
             }
         }
