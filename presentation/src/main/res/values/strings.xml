@@ -227,7 +227,6 @@
     <string name="now_playing_speed">Speed</string>
     <string name="now_playing_speed_sheet_title">Playback Speed</string>
     <string name="now_playing_chapters">Chapters</string>
-    <string name="now_playing_chapters_empty">No chapters available for this audiobook.</string>
     <string name="now_playing_play">Play</string>
     <string name="now_playing_pause">Pause</string>
     <string name="now_playing_loading">Loading</string>
@@ -247,6 +246,12 @@
     <string name="bookmark_not_saved">Couldn\'t save the bookmark change on this device</string>
     <string name="bookmark_deleted">Bookmark deleted</string>
     <string name="bookmark_undo">Undo</string>
+    <!-- Neutral labels shared by several screens, so each translation fits everywhere it shows -->
+    <string name="undo">Undo</string>
+    <string name="navigate_back">Back</string>
+    <string name="chapters">Chapters</string>
+    <string name="chapters_empty">This book has no chapters.</string>
+    <string name="bookmarks">Bookmarks</string>
     <string name="bookmark_rename">Rename</string>
     <string name="bookmark_delete">Delete</string>
     <string name="bookmark_rename_title">Rename bookmark</string>

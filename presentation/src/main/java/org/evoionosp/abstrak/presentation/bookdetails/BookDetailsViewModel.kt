@@ -376,7 +376,7 @@ class BookDetailsViewModel
                         text = UiText.Resource(message),
                         duration = SnackbarDuration.Long,
                         action =
-                            SnackbarAction(UiText.Resource(R.string.bookmark_undo)) {
+                            SnackbarAction(UiText.Resource(R.string.undo)) {
                                 showPlace(previous)
                                 placeEditor.move(libraryId, audiobookId, previous, totalSeconds)
                             },

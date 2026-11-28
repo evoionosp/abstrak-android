@@ -54,7 +54,7 @@ fun ChaptersSheet(
 ) {
     SurfaceBottomSheet(
         onDismiss = onDismiss,
-        title = stringResource(R.string.now_playing_chapters),
+        title = stringResource(R.string.chapters),
         contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
         titlePadding = PaddingValues(horizontal = SheetHorizontalPadding),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -62,7 +62,7 @@ fun ChaptersSheet(
     ) {
         if (chapters.isEmpty()) {
             Text(
-                text = stringResource(R.string.now_playing_chapters_empty),
+                text = stringResource(R.string.chapters_empty),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = SheetHorizontalPadding),

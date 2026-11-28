@@ -885,7 +885,7 @@ class BookDetailsViewModelTest {
                 harness.snackbar.messages.test {
                     val message = awaitItem()
                     assertEquals(UiText.Resource(R.string.book_details_marked_finished), message.text)
-                    assertEquals(UiText.Resource(R.string.bookmark_undo), message.action?.label)
+                    assertEquals(UiText.Resource(R.string.undo), message.action?.label)
                     message.action?.onAction?.invoke()
                 }
                 coVerify { harness.setBookPosition("lib-1", "book-1", 150.0, 300.0, null) }

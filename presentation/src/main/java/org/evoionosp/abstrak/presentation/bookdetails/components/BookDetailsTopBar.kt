@@ -74,7 +74,7 @@ internal fun BookDetailsTopBar(
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = stringResource(R.string.preferences_back),
+                contentDescription = stringResource(R.string.navigate_back),
             )
         }
         Spacer(modifier = Modifier.width(8.dp))

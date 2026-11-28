@@ -58,7 +58,7 @@ fun BookmarksSheet(
 ) {
     SurfaceBottomSheet(
         onDismiss = onDismiss,
-        title = stringResource(R.string.now_playing_bookmarks),
+        title = stringResource(R.string.bookmarks),
         contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
         titlePadding = PaddingValues(horizontal = SheetHorizontalPadding),
         verticalArrangement = Arrangement.spacedBy(12.dp),

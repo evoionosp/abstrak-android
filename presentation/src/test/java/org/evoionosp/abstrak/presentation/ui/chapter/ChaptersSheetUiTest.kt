@@ -106,6 +106,6 @@ class ChaptersSheetUiTest {
     @Test
     fun `a book without chapters says so`() {
         show(chapterList = emptyList(), downloads = emptyList())
-        composeRule.onNodeWithText(string(R.string.now_playing_chapters_empty)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.chapters_empty)).assertIsDisplayed()
     }
 }
