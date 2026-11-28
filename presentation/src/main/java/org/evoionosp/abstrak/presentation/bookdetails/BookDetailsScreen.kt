@@ -15,6 +15,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -166,4 +168,23 @@ private fun BookDetailsLoadingIndicator(modifier: Modifier = Modifier) {
 internal object BookDetailsDefaults {
     /** Four times the pull to refresh indicator, 192dp, for a whole page that is loading. */
     val LoadingIndicatorSize = LoadingIndicatorDefaults.ContainerWidth * 4
+
+    private const val COVER_WIDTH_FRACTION = 0.68f
+    private const val COVER_HEIGHT_FRACTION = 0.42f
+    private val CoverMaxSize = 320.dp
+
+    /**
+     * The header's cover: most of a phone's width, held down by the window's height in landscape
+     * and capped on big screens.
+     */
+    fun coverSize(
+        windowWidth: Dp,
+        windowHeight: Dp,
+    ): Dp = minOf(windowWidth * COVER_WIDTH_FRACTION, windowHeight * COVER_HEIGHT_FRACTION, CoverMaxSize)
+
+    @Composable
+    fun coverSize(): Dp {
+        val window = LocalWindowInfo.current.containerSize
+        return with(LocalDensity.current) { coverSize(window.width.toDp(), window.height.toDp()) }
+    }
 }

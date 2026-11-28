@@ -48,7 +48,6 @@ import org.evoionosp.abstrak.presentation.bookdetails.components.BookProgressSum
 import org.evoionosp.abstrak.presentation.bookdetails.components.bookBookmarkItems
 import org.evoionosp.abstrak.presentation.bookdetails.components.bookChapterItems
 import org.evoionosp.abstrak.presentation.ui.book.BookCoverBackdrop
-import org.evoionosp.abstrak.presentation.ui.book.BookCoverDefaults
 
 private val ListHorizontalPadding = 20.dp
 private val HeadlineTopSpacing = 24.dp
@@ -72,7 +71,7 @@ internal fun BookDetailsPortrait(
     val density = LocalDensity.current
     var selected by rememberSaveable { mutableStateOf(BookList.CHAPTERS) }
     val shown = if (state.bookmarks.isEmpty()) BookList.CHAPTERS else selected
-    val coverSize = BookCoverDefaults.restingSize()
+    val coverSize = BookDetailsDefaults.coverSize()
     var headlineHeightPx by remember { mutableIntStateOf(0) }
     val barBottomPx =
         with(density) {

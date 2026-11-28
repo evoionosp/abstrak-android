@@ -40,7 +40,7 @@ import org.evoionosp.abstrak.presentation.ui.book.BookProgressBar
 /** Up to this many narrators are named; more are counted. */
 private const val NAMED_NARRATORS = 2
 
-/** The cover, at the size Now Playing shows it paused, lifted off the glow behind it. */
+/** The cover, lifted off the glow behind it. */
 @Composable
 internal fun BookHeroCover(
     audiobook: Audiobook,

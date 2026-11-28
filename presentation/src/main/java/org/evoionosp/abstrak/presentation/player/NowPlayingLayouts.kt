@@ -16,7 +16,6 @@ import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.presentation.player.sheets.PlayerSheet
 import org.evoionosp.abstrak.presentation.player.transport.PlayerTransport
 import org.evoionosp.abstrak.presentation.ui.book.BookArtworkPanel
-import org.evoionosp.abstrak.presentation.ui.book.BookCoverDefaults
 
 @Composable
 internal fun NowPlayingPortrait(
@@ -45,8 +44,6 @@ internal fun NowPlayingPortrait(
                     .fillMaxWidth()
                     .padding(top = 8.dp),
             titleSpacing = 12.dp,
-            isPlaying = state.playback.isPlaying,
-            restingCoverSize = BookCoverDefaults.restingSize(),
             onTitleClick = onOpenBookDetails,
         )
         Spacer(modifier = Modifier.height(12.dp))
@@ -109,8 +106,6 @@ internal fun NowPlayingLandscape(
                     author = audiobook.author,
                     progress = state.bookProgress,
                     showProgress = state.preferences.showBookProgress,
-                    isPlaying = state.playback.isPlaying,
-                    restingCoverSize = BookCoverDefaults.restingSize(),
                     onTitleClick = onOpenBookDetails,
                 )
             }

@@ -44,7 +44,6 @@ import org.evoionosp.abstrak.presentation.bookdetails.components.BookProgressSum
 import org.evoionosp.abstrak.presentation.bookdetails.components.bookBookmarkItems
 import org.evoionosp.abstrak.presentation.bookdetails.components.bookChapterItems
 import org.evoionosp.abstrak.presentation.ui.book.BookCoverBackdrop
-import org.evoionosp.abstrak.presentation.ui.book.BookCoverDefaults
 
 private val PaneHorizontalPadding = 24.dp
 
@@ -80,7 +79,7 @@ internal fun BookDetailsLandscape(
                         .padding(horizontal = PaneHorizontalPadding),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                BookHeroCover(audiobook = audiobook, size = BookCoverDefaults.restingSize())
+                BookHeroCover(audiobook = audiobook, size = BookDetailsDefaults.coverSize())
                 Spacer(modifier = Modifier.height(20.dp))
                 BookHeadline(audiobook = audiobook, info = state.info)
                 if (state.hasProgress || state.isFinished) {
