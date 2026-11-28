@@ -161,9 +161,9 @@ class BookmarkRepositoryImpl
                 val service = serviceFactory.create(baseUrl)
                 val authorization = "Bearer $accessToken"
                 // a change made while a pass runs goes out in the next one
-                repeat(MAX_SEND_PASSES) {
+                for (pass in 1..MAX_SEND_PASSES) {
                     val pending = bookmarkDao.getPending()
-                    if (pending.isEmpty()) return@repeat
+                    if (pending.isEmpty()) break
                     for (row in pending) {
                         when (send(service, authorization, row)) {
                             SendOutcome.SETTLED -> Unit
