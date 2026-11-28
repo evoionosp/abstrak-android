@@ -1136,6 +1136,48 @@ class PlaybackConnectionTest {
             assertEquals(101.0, graph.connection.playbackState.value.currentBookPositionSeconds, 0.001)
         }
 
+    @Test
+    fun `a pause from outside the app saves the place`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            every { graph.controller.currentPosition } returns 42_000L
+            graph.connection.PlayerListener().onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+            runCurrent()
+            coVerify(exactly = 1) { graph.saveProgress(any(), any(), "lib-1", "book-1", 42.0, 300.0, any()) }
+        }
+
+    @Test
+    fun `a pause seen by both the app and the player saves once`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            every { graph.controller.currentPosition } returns 42_000L
+            // the real controller tells its listeners about its own pause while pausing
+            val listener = graph.connection.PlayerListener()
+            every { graph.controller.pause() } answers {
+                listener.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            }
+            graph.connection.pause()
+            runCurrent()
+            coVerify(exactly = 1) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `a seek from outside the app saves the place`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            every { graph.controller.currentPosition } returns 90_000L
+            val position = mockk<Player.PositionInfo>(relaxed = true)
+            graph.connection.PlayerListener().onPositionDiscontinuity(position, position, Player.DISCONTINUITY_REASON_SEEK)
+            runCurrent()
+            coVerify(exactly = 1) { graph.saveProgress(any(), any(), "lib-1", "book-1", 90.0, 300.0, any()) }
+        }
+
     private data class Graph(
         val connection: PlaybackConnection,
         val controller: Player,

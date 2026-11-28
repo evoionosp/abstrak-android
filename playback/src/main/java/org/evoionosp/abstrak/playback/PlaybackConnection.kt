@@ -118,6 +118,9 @@ class PlaybackConnection
          * compared with it the way ProgressMerge compares records.
          */
         private var positionUpdatedAtMs: Long = 0L
+
+        /** True while this class pauses the player itself and saves for that pause on its own. */
+        private var pausingHere = false
         private val finishedChapters = mutableSetOf<Int>()
         private var autoDeleteFinishedDownloads: Boolean = false
 
@@ -203,7 +206,7 @@ class PlaybackConnection
             startPositionSeconds: Double?,
         ): Boolean {
             val controller = mediaController ?: return couldNotPlay(PlaybackFailure.UNKNOWN)
-            controller.pause()
+            pauseHere(controller)
             saveCurrentProgressNow()
             cancelSleepTimer()
             val session = getValidSessionUseCase() ?: return false
@@ -428,8 +431,18 @@ class PlaybackConnection
         }
 
         fun pause() {
-            mediaController?.pause()
+            mediaController?.let(::pauseHere)
             saveCurrentProgressAsync()
+        }
+
+        /** Pauses for a caller that saves the place itself, so the player's own pause event doesn't save it again. */
+        private fun pauseHere(controller: Player) {
+            pausingHere = true
+            try {
+                controller.pause()
+            } finally {
+                pausingHere = false
+            }
         }
 
         fun stopPlayback() {
@@ -647,6 +660,26 @@ class PlaybackConnection
         internal inner class PlayerListener : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _playbackState.update { it.copy(isPlaying = isPlaying) }
+            }
+
+            // A pause from anywhere saves the place: the app, the notification or lock screen, a
+            // headset button, a call taking audio focus, or the headphones coming out.
+            override fun onPlayWhenReadyChanged(
+                playWhenReady: Boolean,
+                reason: Int,
+            ) {
+                if (!playWhenReady && !pausingHere) saveCurrentProgressAsync()
+            }
+
+            // so is a seek from outside the app's own controls
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+                markPositionUpdated()
+                saveCurrentProgressAsync()
             }
 
             override fun onPlayerError(error: PlaybackException) {
