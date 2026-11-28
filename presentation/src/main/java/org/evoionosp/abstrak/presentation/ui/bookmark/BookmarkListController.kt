@@ -2,11 +2,11 @@ package org.evoionosp.abstrak.presentation.ui.bookmark
 
 import androidx.compose.material3.SnackbarDuration
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.presentation.R
@@ -33,10 +33,13 @@ class BookmarkListController(
     private val undoScope: CoroutineScope = scope,
 ) {
     private val renaming = MutableStateFlow<Bookmark?>(null)
-    private val feedback = Channel<SnackbarMessage>(Channel.BUFFERED)
+    private val feedback = MutableSharedFlow<SnackbarMessage>(extraBufferCapacity = 8)
 
-    /** What the bookmark changes say ("Bookmark deleted · Undo"), for [ShowBookmarkMessages]. */
-    val messages: Flow<SnackbarMessage> = feedback.receiveAsFlow()
+    /**
+     * What the bookmark changes say ("Bookmark deleted · Undo"), for [ShowBookmarkMessages]. A
+     * message no one is showing then is dropped rather than shown later, out of context.
+     */
+    val messages: Flow<SnackbarMessage> = feedback.asSharedFlow()
 
     /** [bookmarks] with the one being renamed, while it's still one of them: one deleted meanwhile has nothing to rename. */
     fun withRenaming(bookmarks: Flow<List<Bookmark>>): Flow<BookmarkListState> =
@@ -76,7 +79,7 @@ class BookmarkListController(
 
     /** Shows [message] where the bookmark messages go. */
     fun show(message: SnackbarMessage) {
-        feedback.trySend(message)
+        feedback.tryEmit(message)
     }
 
     /** Sends bookmark changes and reads ones made elsewhere; offline, the background sync takes over. */

@@ -206,11 +206,12 @@ class NowPlayingViewModelTest {
             val viewModel = viewModel(connection, observe, snackbar = snackbar, bookmarkRepository = bookmarks)
             backgroundScope.launch { viewModel.uiState.collect {} }
             advanceUntilIdle()
-            viewModel.addBookmark()
-            advanceUntilIdle()
             val added = Bookmark("book-1", 252.0, "Chapter 1 · 4:12", NOW_MILLIS)
-            assertEquals(listOf(added), viewModel.uiState.value.bookmarks)
+            // messages go to whoever is showing them then, so listen first
             viewModel.bookmarkMessages.test {
+                viewModel.addBookmark()
+                advanceUntilIdle()
+                assertEquals(listOf(added), viewModel.uiState.value.bookmarks)
                 val message = awaitItem()
                 assertEquals(UiText.Resource(R.string.bookmark_added), message.text)
                 assertEquals(SnackbarType.SUCCESS, message.type)
@@ -230,10 +231,10 @@ class NowPlayingViewModelTest {
             val snackbar = SnackbarController()
             val viewModel = viewModel(connection, observe, snackbar = snackbar, bookmarkRepository = bookmarks)
             advanceUntilIdle()
-            viewModel.addBookmark()
-            advanceUntilIdle()
-            assertEquals(listOf(existing), bookmarks.bookmarks.value)
             viewModel.bookmarkMessages.test {
+                viewModel.addBookmark()
+                advanceUntilIdle()
+                assertEquals(listOf(existing), bookmarks.bookmarks.value)
                 assertEquals(SnackbarMessage(UiText.Resource(R.string.bookmark_already_here), SnackbarType.INFO), awaitItem())
             }
         }
@@ -295,10 +296,10 @@ class NowPlayingViewModelTest {
             val snackbar = SnackbarController()
             val viewModel = viewModel(connection, observe, snackbar = snackbar, bookmarkRepository = bookmarks)
             advanceUntilIdle()
-            viewModel.deleteBookmark(mine)
-            advanceUntilIdle()
-            assertEquals(emptyList<Bookmark>(), bookmarks.bookmarks.value)
             viewModel.bookmarkMessages.test {
+                viewModel.deleteBookmark(mine)
+                advanceUntilIdle()
+                assertEquals(emptyList<Bookmark>(), bookmarks.bookmarks.value)
                 val message = awaitItem()
                 assertEquals(UiText.Resource(R.string.bookmark_deleted), message.text)
                 assertEquals(UiText.Resource(R.string.bookmark_undo), message.action?.label)

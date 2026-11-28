@@ -970,15 +970,14 @@ class BookDetailsViewModelTest {
                 awaitSatisfying { it.bookmarkToRename == mark }
                 harness.viewModel.renameBookmark(mark, "Melange")
                 awaitSatisfying { it.bookmarkToRename == null && it.bookmarks.single().title == "Melange" }
-                harness.viewModel.deleteBookmark(repository.bookmarks.value.single())
-                awaitSatisfying { it.bookmarks.isEmpty() }
                 // in the bookmarks sheet while it's open, so through the screen's bookmark messages
                 harness.viewModel.bookmarkMessages.test {
+                    harness.viewModel.deleteBookmark(repository.bookmarks.value.single())
                     val message = awaitItem()
                     assertEquals(UiText.Resource(R.string.bookmark_deleted), message.text)
                     message.action?.onAction?.invoke()
                 }
-                awaitSatisfying { it.bookmarks.single().title == "Melange" }
+                awaitSatisfying { it.bookmarks.singleOrNull()?.title == "Melange" }
                 cancelAndIgnoreRemainingEvents()
             }
         }

@@ -6,6 +6,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalResources
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import org.evoionosp.abstrak.presentation.ui.message.LocalSnackbarController
@@ -26,9 +29,13 @@ fun ShowBookmarkMessages(
     val appSnackbar = LocalSnackbarController.current
     val resources = LocalResources.current
     val inSheet by rememberUpdatedState(sheetOpen)
-    LaunchedEffect(messages) {
-        messages.collectLatest { message ->
-            if (inSheet) sheetSnackbar.showMessage(message, resources) else appSnackbar.show(message)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(messages, lifecycle) {
+        // only while the screen is showing: a message isn't spent unseen in the background
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            messages.collectLatest { message ->
+                if (inSheet) sheetSnackbar.showMessage(message, resources) else appSnackbar.show(message)
+            }
         }
     }
 }
