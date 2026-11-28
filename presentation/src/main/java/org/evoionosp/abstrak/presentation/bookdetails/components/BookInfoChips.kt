@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Sell
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
@@ -34,9 +35,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsUiState
+import org.evoionosp.abstrak.presentation.ui.format.formatStorageSize
 
 /**
- * Facts about the book as a row of chips: length, chapters (which jumps to the chapter list),
+ * Facts about the book as a row of chips: length, chapters (which jumps to the chapter list), size,
  * year, series, genres and language. Only the chapters chip does anything.
  */
 @Composable
@@ -75,6 +77,7 @@ internal fun BookInfoChips(
                 onClick = onChaptersClick,
             )
         }
+        info.sizeBytes?.let { InfoChip(icon = Icons.Rounded.Storage, label = formatStorageSize(it)) }
         info.publishedYear?.let { InfoChip(icon = Icons.Rounded.CalendarToday, label = it) }
         info.seriesName?.let { series ->
             InfoChip(

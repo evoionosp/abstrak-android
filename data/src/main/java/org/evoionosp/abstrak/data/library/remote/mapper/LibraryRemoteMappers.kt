@@ -111,6 +111,8 @@ internal fun LibraryItemDto.toDetailEntity(
                 ?.language
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() },
+        // the audio files' size; the whole item's (cover, ebook files) only when the server leaves it out
+        sizeBytes = (media?.size ?: size)?.takeIf { it > 0L },
     )
 }
 

@@ -43,6 +43,7 @@ class StringListConvertersTest {
                     genres = listOf("Children's Fiction", "Satire"),
                     publishedYear = "1912",
                     language = "English",
+                    sizeBytes = 16_186_868L,
                 )
             database.audiobookDetailDao().upsertDetail(detail)
             assertEquals(detail, database.audiobookDetailDao().observeDetail("lib-1", "book-1").first())

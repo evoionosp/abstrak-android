@@ -48,6 +48,7 @@ class AudiobookEntityMappersTest {
                 genres = listOf("Science Fiction"),
                 publishedYear = "1965",
                 language = "English",
+                sizeBytes = 512_000_000L,
             ).toDomain(
                 chapters =
                     listOf(
@@ -85,5 +86,6 @@ class AudiobookEntityMappersTest {
         assertEquals("Dune Saga" to "1", detail.seriesName to detail.seriesSequence)
         assertEquals(listOf("Science Fiction"), detail.genres)
         assertEquals("1965" to "English", detail.publishedYear to detail.language)
+        assertEquals(512_000_000L, detail.sizeBytes)
     }
 }

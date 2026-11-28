@@ -24,4 +24,5 @@ data class AudiobookDetailEntity(
     val genres: List<String> = emptyList(),
     val publishedYear: String? = null,
     val language: String? = null,
+    val sizeBytes: Long? = null,
 )

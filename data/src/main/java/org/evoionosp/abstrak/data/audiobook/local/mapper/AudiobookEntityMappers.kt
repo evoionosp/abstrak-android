@@ -65,4 +65,5 @@ internal fun AudiobookDetailEntity.toDomain(
         genres = genres,
         publishedYear = publishedYear,
         language = language,
+        sizeBytes = sizeBytes,
     )

@@ -19,6 +19,9 @@ data class LibraryItemDto(
     val progressLastUpdateMillis: Long? = null,
     @SerializedName("userMediaProgress")
     val userMediaProgress: UserMediaProgressDto? = null,
+    /** Every file of the item together, in bytes. */
+    @SerializedName("size")
+    val size: Long? = null,
 )
 
 data class UserMediaProgressDto(
@@ -41,6 +44,9 @@ data class LibraryItemMediaDto(
     val tracks: List<AudioTrackDto>? = null,
     @SerializedName("metadata")
     val metadata: LibraryItemMetadataDto? = null,
+    /** The book's audio files together, in bytes. */
+    @SerializedName("size")
+    val size: Long? = null,
 )
 
 data class LibraryItemMetadataDto(

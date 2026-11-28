@@ -16,4 +16,6 @@ data class AudiobookDetail(
     val genres: List<String> = emptyList(),
     val publishedYear: String? = null,
     val language: String? = null,
+    /** The book's audio files together, in bytes. */
+    val sizeBytes: Long? = null,
 )

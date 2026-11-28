@@ -679,6 +679,7 @@ class BookDetailsViewModelTest {
                             genres = listOf("Science Fiction"),
                             publishedYear = "1965",
                             language = "English",
+                            sizeBytes = 512_000_000L,
                         ),
                 )
             harness.viewModel.uiState.test {
@@ -692,6 +693,7 @@ class BookDetailsViewModelTest {
                         genres = listOf("Science Fiction"),
                         publishedYear = "1965",
                         language = "English",
+                        sizeBytes = 512_000_000L,
                     ),
                     loaded.info,
                 )

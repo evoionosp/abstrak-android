@@ -236,6 +236,23 @@ class LibraryRemoteMappersTest {
     }
 
     @Test
+    fun `the book's size is its audio files', else the whole item's`() {
+        val audio =
+            bookItem()
+                .let { item -> item.copy(size = 20_000_000L, media = item.media!!.copy(size = 16_186_868L)) }
+                .toDetailEntity(baseUrl = "https://host", fallbackLibraryId = "lib1", refreshedAtMillis = 1L)!!
+        assertEquals(16_186_868L, audio.sizeBytes)
+        val whole =
+            bookItem()
+                .copy(size = 20_000_000L)
+                .toDetailEntity(baseUrl = "https://host", fallbackLibraryId = "lib1", refreshedAtMillis = 1L)!!
+        assertEquals(20_000_000L, whole.sizeBytes)
+        val none =
+            bookItem().copy(size = 0L).toDetailEntity(baseUrl = "https://host", fallbackLibraryId = "lib1", refreshedAtMillis = 1L)!!
+        assertNull(none.sizeBytes)
+    }
+
+    @Test
     fun `item toChapterEntities sorts by start and reindexes with title fallback`() {
         val chapters =
             bookItem(

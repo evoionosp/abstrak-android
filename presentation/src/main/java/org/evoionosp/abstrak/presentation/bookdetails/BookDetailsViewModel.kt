@@ -76,6 +76,8 @@ data class BookInfo(
     val genres: List<String> = emptyList(),
     val publishedYear: String? = null,
     val language: String? = null,
+    /** The book's audio files together, in bytes. */
+    val sizeBytes: Long? = null,
 )
 
 data class BookDetailsUiState(
@@ -591,6 +593,7 @@ class BookDetailsViewModel
                                             genres = detail.genres,
                                             publishedYear = detail.publishedYear,
                                             language = detail.language,
+                                            sizeBytes = detail.sizeBytes,
                                         )
                                     chapters.value = detail.chapters
                                     tracks.value = detail.tracks

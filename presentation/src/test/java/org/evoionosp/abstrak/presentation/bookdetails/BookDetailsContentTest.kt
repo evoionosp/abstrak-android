@@ -26,6 +26,7 @@ import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakTheme
 import org.evoionosp.abstrak.presentation.designsystem.theme.ThemePreference
 import org.evoionosp.abstrak.presentation.ui.download.DownloadButtonStatus
 import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
+import org.evoionosp.abstrak.presentation.ui.format.formatStorageSize
 import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -163,12 +164,16 @@ class BookDetailsContentTest {
                         seriesSequence = "7",
                         genres = listOf("Satire"),
                         publishedYear = "1912",
+                        sizeBytes = 16_186_868L,
                     ),
             ),
         )
         composeRule.onNodeWithText(string(R.string.book_details_read_by, "Kim Braun, Marian Brown +2")).assertIsDisplayed()
         composeRule.onNode(hasText("1912") and hasClickAction()).assertDoesNotExist()
         composeRule.onNode(hasText("Aesop's Fables #7")).assertExists()
+        // its unit picked for its size: about 15.4 megabytes
+        composeRule.onNode(hasText(formatStorageSize(16_186_868L)) and hasClickAction()).assertDoesNotExist()
+        composeRule.onNode(hasText("15.4 MB")).assertExists()
         composeRule.onNode(hasText("3 chapters") and hasClickAction()).assertExists()
     }
 
