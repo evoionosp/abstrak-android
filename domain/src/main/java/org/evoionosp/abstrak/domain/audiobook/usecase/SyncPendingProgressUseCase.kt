@@ -74,7 +74,22 @@ class SyncPendingProgressUseCase
                 }
                 return ProgressSyncResult.DONE
             }
-            return when (
+            // Audiobookshelf puts a finished book back at its start when it's un-finished, dropping the
+            // position sent with it: a first send un-finishes it, so the second one's place sticks.
+            if (server?.isFinished == true && !pending.progress.isFinished &&
+                pending.progress.currentTimeSeconds > 0.0
+            ) {
+                send(session, pending)?.let { return it }
+            }
+            return send(session, pending) ?: ProgressSyncResult.DONE.also { pendingProgressStore.remove(pending) }
+        }
+
+        /** Sends [pending]: null once the server has it, else what the sync comes to. */
+        private suspend fun send(
+            session: LoginSession,
+            pending: PendingProgress,
+        ): ProgressSyncResult? =
+            when (
                 val result =
                     audiobookRepository.saveProgress(
                         session.baseUrl,
@@ -84,8 +99,7 @@ class SyncPendingProgressUseCase
                     )
             ) {
                 is DomainResult.Success -> {
-                    pendingProgressStore.remove(pending)
-                    ProgressSyncResult.DONE
+                    null
                 }
 
                 is DomainResult.Failure -> {
@@ -97,7 +111,6 @@ class SyncPendingProgressUseCase
                     }
                 }
             }
-        }
 
         private fun CatalogError.toSyncResult(): ProgressSyncResult =
             if (this == CatalogError.AUTH) ProgressSyncResult.SIGNED_OUT else ProgressSyncResult.RETRY

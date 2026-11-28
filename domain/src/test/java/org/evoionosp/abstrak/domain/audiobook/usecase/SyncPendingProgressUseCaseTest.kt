@@ -113,6 +113,17 @@ class SyncPendingProgressUseCaseTest {
         }
 
     @Test
+    fun `listening again to a book finished on the server un-finishes it first, so the place sticks`() =
+        runTest {
+            store.put("lib-1", "book-1", at(120.0, lastUpdateMillis = 5L))
+            repository.fetchProgressResult = DomainResult.Success(at(300.0, lastUpdateMillis = 4L).copy(isFinished = true))
+            assertEquals(ProgressSyncResult.DONE, sync()())
+            // the first send un-finishes it (the server drops its position), the second puts it at 2:00
+            assertEquals(listOf(120.0, 120.0), repository.savedProgress.map { it.currentTimeSeconds })
+            assertTrue(store.queued.isEmpty())
+        }
+
+    @Test
     fun `keeps the queue while the server can't be reached`() =
         runTest {
             store.put("lib-1", "book-1", at(600.0))
