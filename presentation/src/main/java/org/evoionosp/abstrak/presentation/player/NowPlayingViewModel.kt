@@ -40,6 +40,7 @@ import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkInteractions
 import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkListController
 import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkListState
 import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadAction
+import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadBook
 import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloads
 import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadTarget
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarAction
@@ -265,15 +266,10 @@ class NowPlayingViewModel
         fun onChapterDownload(action: ChapterDownloadAction) {
             val audiobook = playbackState.value.audiobook ?: return
             val state = uiState.value
+            val book = ChapterDownloadBook(state.chapters, tracks.value, state.totalSeconds, state.chapterDownloads)
             chapterDownloads
-                .onAction(
-                    viewModelScope,
-                    audiobook.libraryId,
-                    audiobook.id,
-                    action,
-                    state.chapters,
-                    state.chapterDownloads,
-                )?.let { pendingChapterDelete.value = it }
+                .onAction(viewModelScope, audiobook.libraryId, audiobook.id, action, book)
+                ?.let { pendingChapterDelete.value = it }
         }
 
         fun confirmChapterDelete() {

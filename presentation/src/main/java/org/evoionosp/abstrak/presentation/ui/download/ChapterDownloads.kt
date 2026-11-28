@@ -23,6 +23,10 @@ sealed interface DeleteDownloadTarget {
         val index: Int,
         override val name: String,
         override val bytes: Long,
+        /** Other chapters in the same audio files, whose downloads go too. */
+        val sharedWith: Int = 0,
+        /** The chapter's file is the whole book's, so deleting it deletes the book's download. */
+        val removesWholeBook: Boolean = false,
     ) : DeleteDownloadTarget
 
     data class Book(
@@ -30,6 +34,14 @@ sealed interface DeleteDownloadTarget {
         override val bytes: Long,
     ) : DeleteDownloadTarget
 }
+
+/** What a chapter download action needs to know about the book: its chapters, tracks, length and download states. */
+data class ChapterDownloadBook(
+    val chapters: List<AudiobookChapter>,
+    val tracks: List<AudiobookTrack>,
+    val totalSeconds: Double,
+    val states: List<DownloadUiState>,
+)
 
 /**
  * Downloading a book's chapters one at a time, the same on Book Details and in Now Playing: each
@@ -64,8 +76,7 @@ class ChapterDownloads
             libraryId: String,
             audiobookId: String,
             action: ChapterDownloadAction,
-            chapters: List<AudiobookChapter>,
-            states: List<DownloadUiState>,
+            book: ChapterDownloadBook,
         ): DeleteDownloadTarget.Chapter? {
             when (action) {
                 is ChapterDownloadAction.Download -> {
@@ -89,13 +100,31 @@ class ChapterDownloads
                 }
 
                 is ChapterDownloadAction.Delete -> {
-                    val chapter = chapters.getOrNull(action.index) ?: return null
-                    val bytes = states.getOrNull(action.index)?.downloadedBytes ?: 0L
-                    return DeleteDownloadTarget.Chapter(action.index, chapter.title, bytes)
+                    val chapter = book.chapters.getOrNull(action.index) ?: return null
+                    val bytes = book.states.getOrNull(action.index)?.downloadedBytes ?: 0L
+                    val files = trackIndexes(action.index, book)
+                    // deleting removes whole files, and every chapter in them loses its download too
+                    val sharing =
+                        book.chapters.indices.count {
+                            it != action.index &&
+                                trackIndexes(it, book).any(files::contains)
+                        }
+                    return DeleteDownloadTarget.Chapter(
+                        index = action.index,
+                        name = chapter.title,
+                        bytes = bytes,
+                        sharedWith = sharing,
+                        removesWholeBook = sharing > 0 && sharing == book.chapters.size - 1,
+                    )
                 }
             }
             return null
         }
+
+        private fun trackIndexes(
+            chapterIndex: Int,
+            book: ChapterDownloadBook,
+        ): List<Int> = scopeCalculator.chapterTrackIndexes(chapterIndex, book.chapters, book.tracks, book.totalSeconds)
 
         /** Deletes the chapter's downloaded files, once the listener has confirmed. */
         suspend fun delete(

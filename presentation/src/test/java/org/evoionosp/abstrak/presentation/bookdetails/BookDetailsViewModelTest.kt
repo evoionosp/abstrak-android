@@ -621,7 +621,8 @@ class BookDetailsViewModelTest {
                 awaitSatisfying { it.audiobook != null && it.chapterDownloads.any { s -> s.downloadedBytes > 0 } }
                 harness.viewModel.onChapterDownload(ChapterDownloadAction.Delete(0))
                 assertEquals(
-                    DeleteDownloadTarget.Chapter(0, "Ch 1", 120L),
+                    // chapter 1 shares the second file, so its download goes too
+                    DeleteDownloadTarget.Chapter(0, "Ch 1", 120L, sharedWith = 1),
                     awaitItem().pendingDelete,
                 )
                 harness.viewModel.confirmDelete()

@@ -338,6 +338,11 @@
         <item quantity="one">Delete %d download?</item>
         <item quantity="other">Delete %d downloads?</item>
     </plurals>
+    <string name="delete_chapter_download_whole_book">%1$s is in the same audio file as the rest of the book, so this deletes the whole book\'s download.\nIt will free %2$s on this device. You can still listen while you\'re online.</string>
+    <plurals name="delete_chapter_download_shared">
+        <item quantity="one">%1$s shares its audio file with %2$d other chapter, so its download goes too.\nIt will free %3$s on this device. You can still listen while you\'re online.</item>
+        <item quantity="other">%1$s shares its audio files with %2$d other chapters, so their downloads go too.\nIt will free %3$s on this device. You can still listen while you\'re online.</item>
+    </plurals>
     <string name="delete_downloads_message">It will free %1$s on this device. You can still listen while you\'re online.</string>
     <string name="delete_action">Delete</string>
     <string name="downloads_title">Downloads</string>

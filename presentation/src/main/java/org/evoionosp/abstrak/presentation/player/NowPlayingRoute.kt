@@ -16,7 +16,7 @@ import org.evoionosp.abstrak.presentation.player.sheets.PlayerSheets
 import org.evoionosp.abstrak.presentation.ui.book.PlayFromDialog
 import org.evoionosp.abstrak.presentation.ui.bookmark.RenameBookmarkDialog
 import org.evoionosp.abstrak.presentation.ui.bookmark.ShowBookmarkMessages
-import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadDialog
+import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadTargetDialog
 
 @Composable
 internal fun NowPlayingRoute(
@@ -56,9 +56,8 @@ internal fun NowPlayingRoute(
         onDismiss = { openSheet = PlayerSheet.NONE },
     )
     uiState.pendingChapterDelete?.let { target ->
-        DeleteDownloadDialog(
-            itemNames = listOf(target.name),
-            freedBytes = target.bytes,
+        DeleteDownloadTargetDialog(
+            target = target,
             onConfirm = viewModel::confirmChapterDelete,
             onDismiss = viewModel::dismissChapterDelete,
         )

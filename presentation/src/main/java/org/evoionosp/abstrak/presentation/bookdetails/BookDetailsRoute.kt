@@ -14,7 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.evoionosp.abstrak.presentation.ui.book.PlayFromDialog
 import org.evoionosp.abstrak.presentation.ui.bookmark.RenameBookmarkDialog
 import org.evoionosp.abstrak.presentation.ui.bookmark.ShowBookmarkMessages
-import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadDialog
+import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadTargetDialog
 import org.evoionosp.abstrak.presentation.ui.event.ObserveAsEvents
 
 @Composable
@@ -113,9 +113,8 @@ private fun BookDetailsDialogs(
     viewModel: BookDetailsViewModel,
 ) {
     uiState.pendingDelete?.let { target ->
-        DeleteDownloadDialog(
-            itemNames = listOf(target.name),
-            freedBytes = target.bytes,
+        DeleteDownloadTargetDialog(
+            target = target,
             onConfirm = viewModel::confirmDelete,
             onDismiss = viewModel::dismissDelete,
         )

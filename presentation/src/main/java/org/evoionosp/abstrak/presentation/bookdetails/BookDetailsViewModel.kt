@@ -45,6 +45,7 @@ import org.evoionosp.abstrak.presentation.ui.book.PlayFromConfirmation
 import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkInteractions
 import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkListController
 import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadAction
+import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadBook
 import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloads
 import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadTarget
 import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
@@ -445,8 +446,9 @@ class BookDetailsViewModel
         fun onChapterDownload(action: ChapterDownloadAction) {
             val book = book.value ?: return
             val state = uiState.value
+            val detail = ChapterDownloadBook(state.chapters, tracks.value, state.totalSeconds, state.chapterDownloads)
             chapterDownloads
-                .onAction(viewModelScope, libraryId, book.id, action, state.chapters, state.chapterDownloads)
+                .onAction(viewModelScope, libraryId, book.id, action, detail)
                 ?.let { pendingDelete.value = it }
         }
 
