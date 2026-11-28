@@ -806,10 +806,15 @@ class PlaybackConnectionTest {
             val graph = graph()
             loadBook(graph)
             listenPastSaveWait(graph)
+            // the player is where it was sought to, as a real one is
+            every { graph.controller.seekTo(2, 50_000L) } answers {
+                every { graph.controller.currentMediaItemIndex } returns 2
+                every { graph.controller.currentPosition } returns 50_000L
+            }
             graph.connection.seekToBookSeconds(250.0)
             runCurrent()
             verify { graph.controller.seekTo(2, 50_000L) }
-            coVerify { graph.saveProgress("https://example.com", "access-1", "lib-1", "book-1", 0.0, 300.0, any()) }
+            coVerify { graph.saveProgress("https://example.com", "access-1", "lib-1", "book-1", 250.0, 300.0, any()) }
         }
 
     @Test
