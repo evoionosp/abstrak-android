@@ -37,6 +37,10 @@ work = "2.12.0"
 turbine = "1.2.1"
 mockk = "1.14.11"
 robolectric = "4.17"
+# The Android 14 (SDK 34) framework jar Robolectric 4.17 runs the tests on. Gradle downloads it
+# and the tests run Robolectric offline against it (root build.gradle.kts), so a Robolectric
+# upgrade or another test SDK needs this version updated too; the tests say which jar is missing.
+robolectricAndroidAll = "14-robolectric-10818077-i7"
 archCoreTesting = "2.2.0"
 androidxTestCore = "1.7.0"
 [libraries]
@@ -91,6 +95,7 @@ coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coi
 turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine" }
 mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+robolectric-android-all = { group = "org.robolectric", name = "android-all-instrumented", version.ref = "robolectricAndroidAll" }
 androidx-arch-core-testing = { group = "androidx.arch.core", name = "core-testing", version.ref = "archCoreTesting" }
 androidx-test-core-ktx = { group = "androidx.test", name = "core-ktx", version.ref = "androidxTestCore" }
 okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
