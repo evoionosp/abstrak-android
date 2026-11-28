@@ -10,6 +10,15 @@ data class LoginSession(
 ) {
     fun isValid(): Boolean = accessToken.isNotBlank() && username.isNotBlank() && baseUrl.isNotBlank()
 
+    /**
+     * Which account this is, apart from its tokens: the server and the user. It stays the same
+     * across token refreshes and changes with a sign-in to another account or server.
+     */
+    val accountKey: String
+        get() = "${baseUrl.trim().trimEnd(
+            '/',
+        ).lowercase()}|${userId?.trim()?.takeIf { it.isNotEmpty() } ?: username.trim().lowercase()}"
+
     fun isAccessTokenExpired(
         nowEpochSeconds: Long,
         skewSeconds: Long = DEFAULT_EXPIRY_SKEW_SECONDS,

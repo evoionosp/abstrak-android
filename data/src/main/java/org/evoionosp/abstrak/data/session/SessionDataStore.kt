@@ -4,6 +4,8 @@ import androidx.core.content.edit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.evoionosp.abstrak.data.auth.JwtExpiry
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionStore
@@ -35,7 +37,31 @@ class SessionDataStore(
     override val session: Flow<LoginSession?> = sessionState.asStateFlow()
     override val lastServerUrl: Flow<String?> = lastServerUrlState.asStateFlow()
 
-    override suspend fun saveSession(session: LoginSession): LoginSession {
+    /** Every write takes this, so a compare-and-write ([replaceSessionIfCurrent]) is one step. */
+    private val writeLock = Mutex()
+
+    override suspend fun saveSession(session: LoginSession): LoginSession = writeLock.withLock { write(session) }
+
+    override suspend fun clearSession() = writeLock.withLock { erase() }
+
+    override suspend fun replaceSessionIfCurrent(
+        expected: LoginSession,
+        session: LoginSession,
+    ): Boolean =
+        writeLock.withLock {
+            if (sessionState.value != expected) return@withLock false
+            write(session)
+            true
+        }
+
+    override suspend fun clearSessionIfCurrent(expected: LoginSession): Boolean =
+        writeLock.withLock {
+            if (sessionState.value != expected) return@withLock false
+            erase()
+            true
+        }
+
+    private fun write(session: LoginSession): LoginSession {
         val stored =
             session.copy(
                 accessTokenExpiresAtEpochSeconds =
@@ -57,7 +83,7 @@ class SessionDataStore(
         return stored
     }
 
-    override suspend fun clearSession() {
+    private fun erase() {
         preferences.edit(commit = true) {
             sessionKeys.forEach(::remove)
         }

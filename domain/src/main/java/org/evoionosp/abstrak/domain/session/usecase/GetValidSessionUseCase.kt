@@ -22,8 +22,13 @@ class GetValidSessionUseCase
                     )
             ) {
                 is TokenRefreshResult.Refreshed -> result.session
+
                 TokenRefreshResult.LoggedOut -> null
+
                 TokenRefreshResult.Retryable -> session
+
+                // another sign-in replaced it meanwhile: that one is the valid session now
+                TokenRefreshResult.Superseded -> sessionStore.session.first()
             }
         }
 

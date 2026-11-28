@@ -18,6 +18,12 @@ sealed interface TokenRefreshResult {
     data object LoggedOut : TokenRefreshResult
 
     data object Retryable : TokenRefreshResult
+
+    /**
+     * The session the request belonged to was replaced by a sign-in to another account (or a
+     * logout and sign-in) while it was out: it must not be retried with the current session.
+     */
+    data object Superseded : TokenRefreshResult
 }
 
 @Singleton
@@ -29,17 +35,27 @@ class SessionRefreshCoordinator
     ) {
         private val mutex = Mutex()
 
+        /** Access tokens this coordinator replaced, with the account they belonged to (the latest few). */
+        private val rotatedFrom = LinkedHashMap<String, String>()
+
         suspend fun refresh(staleAccessToken: String? = null): TokenRefreshResult =
             mutex.withLock {
                 val current =
                     sessionStore.session.first()
                         ?: return@withLock TokenRefreshResult.LoggedOut
                 if (staleAccessToken != null && current.accessToken != staleAccessToken) {
-                    return@withLock TokenRefreshResult.Refreshed(current)
+                    // Another request already refreshed this account's token: retry with the new one.
+                    // A token this account never had belongs to a session since replaced, whose
+                    // request must not go out again as someone else.
+                    return@withLock if (rotatedFrom[staleAccessToken] == current.accountKey) {
+                        TokenRefreshResult.Refreshed(current)
+                    } else {
+                        TokenRefreshResult.Superseded
+                    }
                 }
                 val refreshToken =
                     current.refreshToken?.takeIf { it.isNotBlank() }
-                        ?: return@withLock logOut()
+                        ?: return@withLock logOut(current)
                 when (val result = authRepository.refreshSession(current.baseUrl, refreshToken)) {
                     is LoginResult.Success -> {
                         persistRotatedSession(current, result)
@@ -47,7 +63,7 @@ class SessionRefreshCoordinator
 
                     is LoginResult.Failure -> {
                         if (isUnrecoverable(result)) {
-                            logOut()
+                            logOut(current)
                         } else {
                             TokenRefreshResult.Retryable
                         }
@@ -70,7 +86,7 @@ class SessionRefreshCoordinator
                 result.data.accessToken
                     ?.trim()
                     .orEmpty()
-            if (accessToken.isBlank()) return logOut()
+            if (accessToken.isBlank()) return logOut(current)
             val rotated =
                 current.copy(
                     accessToken = accessToken,
@@ -82,15 +98,22 @@ class SessionRefreshCoordinator
                     userId = result.data.userId?.trim() ?: current.userId,
                     accessTokenExpiresAtEpochSeconds = null,
                 )
-            return TokenRefreshResult.Refreshed(sessionStore.saveSession(rotated))
+            // A logout or another sign-in while the request was out wins over this answer.
+            if (!sessionStore.replaceSessionIfCurrent(expected = current, session = rotated)) return replaced()
+            rotatedFrom[current.accessToken] = current.accountKey
+            while (rotatedFrom.size > MAX_REMEMBERED_TOKENS) rotatedFrom.remove(rotatedFrom.keys.first())
+            return TokenRefreshResult.Refreshed(sessionStore.session.first() ?: rotated)
         }
 
-        private suspend fun logOut(): TokenRefreshResult {
-            sessionStore.clearSession()
-            return TokenRefreshResult.LoggedOut
-        }
+        /** Signs [current] out, unless a logout or another sign-in already replaced it. */
+        private suspend fun logOut(current: LoginSession): TokenRefreshResult =
+            if (sessionStore.clearSessionIfCurrent(current)) TokenRefreshResult.LoggedOut else replaced()
+
+        private suspend fun replaced(): TokenRefreshResult =
+            if (sessionStore.session.first() == null) TokenRefreshResult.LoggedOut else TokenRefreshResult.Superseded
 
         private companion object {
             val UNRECOVERABLE_HTTP_CODES = setOf(400, 401, 403, 404)
+            const val MAX_REMEMBERED_TOKENS = 16
         }
     }

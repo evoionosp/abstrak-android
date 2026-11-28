@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import app.cash.turbine.test
 import java.util.Base64
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.junit.After
@@ -104,6 +105,19 @@ class SessionDataStoreTest {
             newStore().session.test {
                 assertNull(awaitItem())
             }
+        }
+
+    @Test
+    fun `replacing the session only happens while the expected one is still stored`() =
+        runTest {
+            val store = newStore()
+            val first = store.saveSession(session())
+            val other = session().copy(userId = "user2", accessToken = "other")
+            store.saveSession(other)
+            assertEquals(false, store.replaceSessionIfCurrent(expected = first, session = first.copy(accessToken = "late")))
+            assertEquals("other", newStore().session.first()?.accessToken)
+            assertEquals(false, store.clearSessionIfCurrent(first))
+            assertEquals("other", store.session.first()?.accessToken)
         }
 
     private fun session(): LoginSession =
