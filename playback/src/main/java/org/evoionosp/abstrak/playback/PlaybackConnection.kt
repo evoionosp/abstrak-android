@@ -156,6 +156,12 @@ class PlaybackConnection
          * a stop, switching books) would only echo it stamped now.
          */
         private var atPulledPlace = false
+
+        /**
+         * A place picked in the book still preparing (a chapter or bookmark of the book shown), and
+         * that book: where it starts once loaded, instead of where it was left.
+         */
+        private var pickedStart: Pair<String, Double>? = null
         private val finishedChapters = mutableSetOf<Int>()
         private var autoDeleteFinishedDownloads: Boolean = false
 
@@ -257,9 +263,11 @@ class PlaybackConnection
                 )
             }
             prepareJob?.cancel()
+            pickedStart = null
             prepareJob =
                 connectionScope.launch {
                     if (!load(audiobook, startPositionSeconds)) {
+                        pickedStart = null
                         _playbackState.update { it.copy(audiobook = loadedAudiobook, isPreparing = false) }
                         updateState()
                     }
@@ -294,9 +302,13 @@ class PlaybackConnection
                 detail.tracks.map { track ->
                     mediaItem(audiobook, track, detail.chapters, localTracks[track.index])
                 }
-            val startSeconds =
+            val resumeSeconds =
                 startPositionSeconds
                     ?: resolveResumePosition(session.baseUrl, session.accessToken, audiobook)
+            // a chapter or bookmark picked while it prepared is where the listener asked to go; read
+            // after the last wait, so a pick made during any of it counts
+            val startSeconds = pickedStart?.takeIf { it.first == audiobook.id }?.second ?: resumeSeconds
+            pickedStart = null
             val start = calculator.resolveSeekPosition(startSeconds, detail.tracks)
             val startTrack = detail.tracks.getOrNull(start.trackIndex)
             if (startTrack != null && startTrack.index !in localTracks && !connectivityObserver.isConnected()) {
@@ -605,6 +617,7 @@ class PlaybackConnection
             currentTotalDurationSeconds = 0.0
             positionUpdatedAtMs = 0L
             atPulledPlace = false
+            pickedStart = null
             finishedChapters.clear()
             secondsSinceServerSave = 0
             secondsPlayedSinceLoad = 0
@@ -658,12 +671,22 @@ class PlaybackConnection
 
         /**
          * Goes to [absoluteSeconds] in the loaded book; with [expectedAudiobookId], only while that's
-         * the book loaded (a chapter or bookmark picked for it). Nothing happens while a book prepares.
+         * the book loaded (a chapter or bookmark picked for it). While a book prepares the player still
+         * holds the last one, so nothing seeks: a place picked in the preparing book itself is where
+         * it starts once loaded, and anything else is ignored.
          */
         fun seekToBookSeconds(
             absoluteSeconds: Double,
             expectedAudiobookId: String? = null,
         ) {
+            val state = _playbackState.value
+            if (state.isPreparing) {
+                val preparing = state.audiobook ?: return
+                if (expectedAudiobookId != preparing.id) return
+                pickedStart = preparing.id to absoluteSeconds.coerceAtLeast(0.0)
+                _playbackState.update { it.copy(currentBookPositionSeconds = absoluteSeconds.coerceAtLeast(0.0)) }
+                return
+            }
             val controller = controllerForSeek() ?: return
             if (expectedAudiobookId != null && expectedAudiobookId != currentAudiobookId) return
             if (currentTracks.isEmpty()) {

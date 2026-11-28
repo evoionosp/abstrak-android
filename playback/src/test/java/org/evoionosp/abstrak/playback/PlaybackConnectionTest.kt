@@ -21,6 +21,7 @@ import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
 import io.mockk.verifyOrder
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -964,6 +965,46 @@ class PlaybackConnectionTest {
             graph.connection.seekTo(10_000L)
             runCurrent()
             coVerify(exactly = 4) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `a chapter picked in the book still preparing is where it starts`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            val detail = CompletableDeferred<PlaybackPreparation>()
+            coEvery { graph.prepare(any(), any(), any(), "book-2") } coAnswers { detail.await() }
+            coEvery { graph.resolveResume(any(), any(), any()) } returns 120.0
+            graph.connection.playAudiobook(testAudiobook().copy(id = "book-2"))
+            runCurrent()
+            clearMocks(graph.saveProgress, graph.controller, answers = false)
+            // its chapters show while it prepares, and the listener picks the third
+            graph.connection.seekToBookSeconds(250.0, expectedAudiobookId = "book-2")
+            assertEquals(250.0, graph.connection.playbackState.value.currentBookPositionSeconds, 0.0)
+            detail.complete(PlaybackPreparation.Ready(testDetail().copy(audiobook = testAudiobook().copy(id = "book-2"))))
+            graph.connection.playbackState.first { !it.isPreparing }
+            // the book before is neither moved nor saved there, and the new one starts at the pick
+            verify(exactly = 0) { graph.controller.seekTo(any<Int>(), any<Long>()) }
+            verify { graph.controller.setMediaItems(any(), 2, 50_000L) }
+            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), "book-1", 250.0, any(), any(), any()) }
+        }
+
+    @Test
+    fun `asking for the book again replaces a place picked while it prepared`() =
+        runTest {
+            val graph = graph()
+            var requests = 0
+            coEvery { graph.prepare(any(), any(), any(), "book-1") } coAnswers {
+                if (requests++ == 0) awaitCancellation() else PlaybackPreparation.Ready(testDetail())
+            }
+            graph.connection.playAudiobook(testAudiobook())
+            runCurrent()
+            graph.connection.seekToBookSeconds(250.0, expectedAudiobookId = "book-1")
+            // then Continue on Book Details asks for the book again, from where it was left
+            graph.connection.playAudiobook(testAudiobook(), startPositionSeconds = 120.0)
+            graph.connection.playbackState.first { it.audiobook != null && !it.isPreparing }
+            verify { graph.controller.setMediaItems(any(), 1, 20_000L) }
         }
 
     @Test
