@@ -144,7 +144,84 @@ private fun LibraryItemMetadataDto.readableDescription(): String? =
 
 private val LINE_BREAK_TAGS = Regex("""(?i)<br\s*/?>|</(p|div|li|h[1-6])>""")
 private val LIST_ITEM_TAG = Regex("""(?i)<li[^>]*>""")
-private val ANY_TAG = Regex("""<[^>]+>""")
+
+// a tag starts with a letter (or /letter) right after '<', so "a < b" in the text stays text
+private val ANY_TAG = Regex("""</?[a-zA-Z][^>]*>|<!--.*?-->""", RegexOption.DOT_MATCHES_ALL)
+private val ENTITY = Regex("""&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);""")
+private val NAMED_ENTITIES =
+    mapOf(
+        "nbsp" to " ",
+        "quot" to "\"",
+        "apos" to "'",
+        "lt" to "<",
+        "gt" to ">",
+        "amp" to "&",
+        "rsquo" to "\u2019",
+        "lsquo" to "\u2018",
+        "rdquo" to "\u201D",
+        "ldquo" to "\u201C",
+        "sbquo" to "\u201A",
+        "bdquo" to "\u201E",
+        "mdash" to "\u2014",
+        "ndash" to "\u2013",
+        "hellip" to "\u2026",
+        "bull" to "\u2022",
+        "middot" to "\u00B7",
+        "laquo" to "\u00AB",
+        "raquo" to "\u00BB",
+        "copy" to "\u00A9",
+        "reg" to "\u00AE",
+        "trade" to "\u2122",
+        "deg" to "\u00B0",
+        "euro" to "\u20AC",
+        "pound" to "\u00A3",
+        "times" to "\u00D7",
+        "aacute" to "\u00E1",
+        "agrave" to "\u00E0",
+        "acirc" to "\u00E2",
+        "auml" to "\u00E4",
+        "aring" to "\u00E5",
+        "ccedil" to "\u00E7",
+        "eacute" to "\u00E9",
+        "egrave" to "\u00E8",
+        "ecirc" to "\u00EA",
+        "euml" to "\u00EB",
+        "iacute" to "\u00ED",
+        "igrave" to "\u00EC",
+        "icirc" to "\u00EE",
+        "iuml" to "\u00EF",
+        "ntilde" to "\u00F1",
+        "oacute" to "\u00F3",
+        "ograve" to "\u00F2",
+        "ocirc" to "\u00F4",
+        "ouml" to "\u00F6",
+        "oslash" to "\u00F8",
+        "uacute" to "\u00FA",
+        "ugrave" to "\u00F9",
+        "ucirc" to "\u00FB",
+        "uuml" to "\u00FC",
+        "szlig" to "\u00DF",
+        "Eacute" to "\u00C9",
+        "Auml" to "\u00C4",
+        "Ouml" to "\u00D6",
+        "Uuml" to "\u00DC",
+        "Ntilde" to "\u00D1",
+    )
+
+/** Decodes character references in one pass, so "&amp;lt;" becomes "&lt;", not "<"; unknown ones stay as written. */
+private fun decodeEntities(text: String): String =
+    ENTITY.replace(text) { match ->
+        val name = match.groupValues[1]
+        when {
+            name.startsWith("#x") || name.startsWith("#X") -> name.drop(2).toIntOrNull(16)?.let(::codePointText)
+            name.startsWith("#") -> name.drop(1).toIntOrNull()?.let(::codePointText)
+            else -> NAMED_ENTITIES[name]
+        } ?: match.value
+    }
+
+private fun codePointText(codePoint: Int): String? =
+    if (Character.isValidCodePoint(codePoint) && codePoint != 0) String(Character.toChars(codePoint)) else null
+
 private val EXTRA_BLANK_LINES = Regex("""\n{3,}""")
 private val SPACES = Regex("""[ \t\u00A0]+""")
 
@@ -153,13 +230,7 @@ internal fun htmlToText(html: String): String =
         .replace(LINE_BREAK_TAGS, "\n")
         .replace(LIST_ITEM_TAG, "• ")
         .replace(ANY_TAG, "")
-        .replace("&nbsp;", " ")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
+        .let(::decodeEntities)
         .lines()
         .joinToString("\n") { it.replace(SPACES, " ").trim() }
         .replace(EXTRA_BLANK_LINES, "\n\n")

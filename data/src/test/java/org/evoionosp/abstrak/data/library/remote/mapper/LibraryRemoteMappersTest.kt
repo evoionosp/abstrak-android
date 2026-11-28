@@ -236,6 +236,17 @@ class LibraryRemoteMappersTest {
     }
 
     @Test
+    fun `named and numeric entities read as their characters, and a stray less-than stays text`() {
+        assertEquals(
+            "It\u2019s 1\u20132 \u2014 caf\u00E9\u2026 \u2019 \u2014",
+            htmlToText("It&rsquo;s 1&ndash;2 &mdash; caf&eacute;&hellip; &#8217; &#x2014;"),
+        )
+        assertEquals("a < b and c > d", htmlToText("a < b and c > d"))
+        // decoded once: an escaped entity stays an entity
+        assertEquals("&lt; and &unknown;", htmlToText("&amp;lt; and &unknown;"))
+    }
+
+    @Test
     fun `the book's size is its audio files', else the whole item's`() {
         val audio =
             bookItem()
