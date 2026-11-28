@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.playback
 import android.os.Bundle
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
@@ -16,6 +17,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,7 +35,12 @@ class PlaybackService : MediaLibraryService() {
     @Inject
     lateinit var playbackBookmarks: PlaybackBookmarks
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // an error in one of its jobs is logged, not a crash that takes playback down with it
+    private val serviceScope =
+        CoroutineScope(
+            SupervisorJob() + Dispatchers.Main.immediate +
+                CoroutineExceptionHandler { _, error -> Log.w(TAG, "Playback service work failed", error) },
+        )
     private var mediaLibrarySession: MediaLibrarySession? = null
 
     @OptIn(UnstableApi::class)
@@ -102,5 +109,9 @@ class PlaybackService : MediaLibraryService() {
             serviceScope.launch { playbackBookmarks.addAtPlaybackPosition() }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
+    }
+
+    private companion object {
+        const val TAG = "PlaybackService"
     }
 }
