@@ -244,6 +244,7 @@
     <string name="bookmarks_empty_body_elsewhere">Bookmark a moment while you listen, in Now Playing.</string>
     <string name="bookmark_added">Bookmark added</string>
     <string name="bookmark_already_here">This moment is already bookmarked</string>
+    <string name="bookmark_not_saved">Couldn\'t save the bookmark change on this device</string>
     <string name="bookmark_deleted">Bookmark deleted</string>
     <string name="bookmark_undo">Undo</string>
     <string name="bookmark_rename">Rename</string>

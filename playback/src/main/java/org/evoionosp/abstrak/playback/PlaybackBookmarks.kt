@@ -53,6 +53,10 @@ class PlaybackBookmarks
                     is AddBookmarkResult.AlreadyBookmarked -> {
                         context.getString(R.string.playback_bookmark_already_here)
                     }
+
+                    is AddBookmarkResult.Failed -> {
+                        context.getString(R.string.playback_bookmark_not_saved)
+                    }
                 }
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             return result

@@ -3,6 +3,7 @@ package org.evoionosp.abstrak.domain.bookmark.usecase
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.floor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withTimeoutOrNull
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
@@ -33,6 +34,11 @@ sealed interface AddBookmarkResult {
     data class AlreadyBookmarked(
         override val bookmark: Bookmark,
     ) : AddBookmarkResult
+
+    /** The device couldn't store it (a full disk, say); nothing was added. */
+    data class Failed(
+        override val bookmark: Bookmark,
+    ) : AddBookmarkResult
 }
 
 /**
@@ -61,7 +67,15 @@ class AddBookmarkUseCase
                     title = BookmarkTitles.default(timeSeconds, chapters, bookTitle),
                     createdAtMillis = clock.nowMillis(),
                 )
-            if (!repository.addBookmark(bookmark)) {
+            val added =
+                try {
+                    repository.addBookmark(bookmark)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    return AddBookmarkResult.Failed(bookmark)
+                }
+            if (!added) {
                 return AddBookmarkResult.AlreadyBookmarked(repository.getBookmark(audiobookId, timeSeconds) ?: bookmark)
             }
             scheduler.schedule()

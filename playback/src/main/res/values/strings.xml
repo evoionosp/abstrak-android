@@ -3,4 +3,5 @@
     <string name="playback_add_bookmark">Add bookmark</string>
     <string name="playback_bookmark_added">Bookmarked: %1$s</string>
     <string name="playback_bookmark_already_here">This moment is already bookmarked</string>
+    <string name="playback_bookmark_not_saved">Couldn\'t save the bookmark on this device</string>
 </resources>

@@ -239,6 +239,12 @@ class NowPlayingViewModel
                     is AddBookmarkResult.AlreadyBookmarked -> {
                         bookmarkList.show(SnackbarMessage(UiText.Resource(R.string.bookmark_already_here)))
                     }
+
+                    is AddBookmarkResult.Failed -> {
+                        bookmarkList.show(
+                            SnackbarMessage(UiText.Resource(R.string.bookmark_not_saved), SnackbarType.ERROR),
+                        )
+                    }
                 }
             }
         }

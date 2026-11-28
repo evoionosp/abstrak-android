@@ -1,6 +1,7 @@
 package org.evoionosp.abstrak.presentation.ui.bookmark
 
 import androidx.compose.material3.SnackbarDuration
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarAction
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 import org.evoionosp.abstrak.presentation.ui.message.UiText
@@ -57,13 +59,13 @@ class BookmarkListController(
         title: String,
     ) {
         renaming.value = null
-        scope.launch { interactions.rename(bookmark, title) }
+        scope.launch { reportingFailure { interactions.rename(bookmark, title) } }
     }
 
     /** Deletes [bookmark], with Undo on the snackbar. */
     fun delete(bookmark: Bookmark) {
         scope.launch {
-            interactions.delete(bookmark)
+            if (!reportingFailure { interactions.delete(bookmark) }) return@launch
             show(
                 SnackbarMessage(
                     text = UiText.Resource(R.string.bookmark_deleted),
@@ -71,11 +73,23 @@ class BookmarkListController(
                     action =
                         SnackbarAction(
                             UiText.Resource(R.string.bookmark_undo),
-                        ) { undoScope.launch { interactions.restore(bookmark) } },
+                        ) { undoScope.launch { reportingFailure { interactions.restore(bookmark) } } },
                 ),
             )
         }
     }
+
+    /** Runs a local bookmark change, saying so if the device couldn't store it rather than crashing; true when it went through. */
+    private suspend fun reportingFailure(change: suspend () -> Unit): Boolean =
+        try {
+            change()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            show(SnackbarMessage(UiText.Resource(R.string.bookmark_not_saved), SnackbarType.ERROR))
+            false
+        }
 
     /** Shows [message] where the bookmark messages go. */
     fun show(message: SnackbarMessage) {
