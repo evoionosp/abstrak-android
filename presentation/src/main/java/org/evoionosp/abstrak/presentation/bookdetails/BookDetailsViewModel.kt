@@ -149,6 +149,9 @@ class BookDetailsViewModel
         private val isFinished = MutableStateFlow(false)
         private val finishedAt = MutableStateFlow<Long?>(null)
         private val pendingDelete = MutableStateFlow<DeleteDownloadTarget?>(null)
+
+        /** Counts the page's own changes to where the book is, so a fetch sent before one can't undo it. */
+        private var localEdits = 0
         private val playFrom = PlayFromConfirmation()
         private val info = MutableStateFlow(BookInfo())
         private val bookmarkList = BookmarkListController(bookmarkInteractions, viewModelScope, undoScope = appScope)
@@ -385,6 +388,8 @@ class BookDetailsViewModel
             }
 
         private fun showPlace(place: BookPlace) {
+            // a fetch already on its way left before this change, so what it brings back is older
+            localEdits++
             // the date first, so a book showing finished never shows it without its date
             finishedAt.value = place.finishedAtMillis
             savedProgress.value = place.positionSeconds
@@ -511,12 +516,15 @@ class BookDetailsViewModel
                         libraryId = libraryId,
                         audiobookId = audiobookId,
                     )
+                    val editsBeforeFetch = localEdits
                     val progress =
                         fetchPlaybackProgress(
                             baseUrl = session.baseUrl,
                             accessToken = session.accessToken,
                             audiobookId = audiobookId,
                         )
+                    // the book was marked finished or reset while the fetch was out: it's older
+                    if (localEdits != editsBeforeFetch) return@launch
                     val resume = progress?.resumeSeconds
                     if (progress != null && resume != null) {
                         savedProgress.update { resume }

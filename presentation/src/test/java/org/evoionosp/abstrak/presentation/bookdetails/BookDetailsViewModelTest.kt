@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -166,6 +167,7 @@ class BookDetailsViewModelTest {
         serverProgress: PlaybackProgress? = null,
         detail: AudiobookDetail? = null,
         bookmarks: FakeBookmarkRepository = FakeBookmarkRepository(),
+        fetchProgress: FetchPlaybackProgressUseCase? = null,
         setBookPosition: SetBookPositionUseCase? = null,
     ): Harness {
         val playbackConnection = mockk<PlaybackConnection>(relaxUnitFun = true)
@@ -185,8 +187,10 @@ class BookDetailsViewModelTest {
             )
         val observeContinueListening = mockk<ObserveContinueListeningUseCase>()
         every { observeContinueListening("lib-1") } returns flowOf(cachedShelf)
-        val fetchPlaybackProgress = mockk<FetchPlaybackProgressUseCase>()
-        coEvery { fetchPlaybackProgress(any(), any(), any()) } returns serverProgress
+        val fetchPlaybackProgress =
+            fetchProgress ?: mockk<FetchPlaybackProgressUseCase>().also {
+                coEvery { it(any(), any(), any()) } returns serverProgress
+            }
         val getValidSession = mockk<GetValidSessionUseCase>()
         coEvery { getValidSession() } returns session
         val observeBookDownloads = mockk<ObserveBookDownloadsUseCase>()
@@ -790,6 +794,25 @@ class BookDetailsViewModelTest {
                     .first()
                     .text,
             )
+        }
+
+    @Test
+    fun `a progress fetch sent before Mark finished can't undo it when it comes back`() =
+        runTest {
+            val answer = CompletableDeferred<PlaybackProgress?>()
+            val fetch = mockk<FetchPlaybackProgressUseCase>()
+            coEvery { fetch(any(), any(), any()) } coAnswers { answer.await() }
+            val harness = createHarness(session = session, refreshAudiobookDetail = succeedingRefresh(), fetchProgress = fetch)
+            harness.viewModel.uiState.test {
+                awaitSatisfying { it.audiobook != null && it.totalSeconds > 0 }
+                harness.viewModel.markFinished()
+                awaitSatisfying { it.isFinished }
+                // the record from before Mark finished: in progress at 2:00
+                answer.complete(PlaybackProgress(120.0, 300.0, isFinished = false, lastUpdateMillis = 1L))
+                advanceUntilIdle()
+                assertTrue(harness.viewModel.uiState.value.isFinished)
+                cancelAndIgnoreRemainingEvents()
+            }
         }
 
     @Test
