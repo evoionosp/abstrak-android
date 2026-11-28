@@ -65,6 +65,31 @@ class PlayerColorsTest {
     }
 
     @Test
+    fun `text stays readable on the tinted card whatever the cover, at every contrast level`() {
+        val covers = listOf(Color.White, Color.Black, Color(0xFFE53935), Color(0xFF1E88E5), Color(0xFFFFEB3B))
+        for (isDark in listOf(true, false)) {
+            for (level in listOf(ContrastLevel.STANDARD, ContrastLevel.HIGH)) {
+                for (dominant in covers) {
+                    val scheme = coverColorScheme(ArtColors(dominant = dominant, seed = Color(0xFFE53935)), isDark, level)
+                    val card = playerCardColor(scheme.surface, dominant, 0.38f)
+                    val minimum = if (level == ContrastLevel.HIGH) 7.0 else 4.5
+                    val label = "dominant=$dominant dark=$isDark level=$level"
+                    assertTrue("onSurface $label", contrastRatio(scheme.onSurface, card) >= minimum)
+                    assertTrue("onSurfaceVariant $label", contrastRatio(scheme.onSurfaceVariant, card) >= 4.5)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a colorful cover still tints the card`() {
+        val surface = Color(0xFF141218)
+        val card = playerCardColor(surface, Color(0xFFE53935), 0.38f)
+        assertTrue(Hct.fromInt(card.toArgb()).chroma > 10.0)
+        assertEquals(Hct.fromInt(surface.toArgb()).tone, Hct.fromInt(card.toArgb()).tone, 1.0)
+    }
+
+    @Test
     fun `gray art yields honest gray accents`() {
         val scheme = coverColorScheme(ArtColors(dominant = Color(0xFF808080), seed = null), isDark = true, ContrastLevel.STANDARD)
         listOf(scheme.primary, scheme.secondaryContainer, scheme.tertiary).forEach { color ->
@@ -97,12 +122,11 @@ class PlayerColorsTest {
     }
 
     @Test
-    fun `the card tints the app surface toward the cover's dominant color`() {
+    fun `the card takes the cover's dominant hue at the app surface's own tone`() {
         val surface = Color(0xFF1B1B1B)
-        val card = playerCardColor(surface, yellow, 0.38f)
-        assertEquals(surface.red * 0.62f + yellow.red * 0.38f, card.red, 0.002f)
-        assertEquals(surface.green * 0.62f + yellow.green * 0.38f, card.green, 0.002f)
-        assertEquals(surface.blue * 0.62f + yellow.blue * 0.38f, card.blue, 0.002f)
+        val card = Hct.fromInt(playerCardColor(surface, yellow, 0.38f).toArgb())
+        assertEquals(Hct.fromInt(surface.toArgb()).tone, card.tone, 1.0)
+        assertEquals(Hct.fromInt(yellow.toArgb()).hue, card.hue, 15.0)
     }
 
     @Test
