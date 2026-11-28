@@ -5,6 +5,8 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -60,6 +62,38 @@ class HomeViewModelTest {
         val state = viewModel.uiState.value
         assertEquals(listOf("dune", "emma"), state.audiobooks.map { it.id })
         assertEquals(listOf("manual"), state.ebooks.map { it.id })
+    }
+
+    @Test
+    fun `a library switch shows the new library's name only with its own books, shelf and sync status`() {
+        val shelf = AudiobookLibrary(id = "lib-1", name = "Shelf", isSelected = true)
+        val attic = AudiobookLibrary(id = "lib-2", name = "Attic", isSelected = true)
+        val selected = MutableStateFlow(shelf)
+        val atticBooks = MutableSharedFlow<List<Audiobook>>()
+        val viewModel =
+            homeViewModel(
+                books = listOf(book("dune")),
+                selectedLibrary = selected,
+                booksOf = { id -> if (id == "lib-2") atticBooks else flowOf(listOf(book("dune"))) },
+                continueListeningOf = { id -> flowOf(listOf(book(if (id == "lib-2") "emma" else "dune"))) },
+                syncStatusOf = { id -> flowOf(if (id == "lib-2") SyncStatus.Syncing(null) else SyncStatus.Idle) },
+            )
+        selected.value = attic
+        // the new library's books haven't come yet: everything still shows the last library
+        viewModel.uiState.value.let { state ->
+            assertEquals("Shelf", state.selectedLibraryName)
+            assertEquals(listOf("dune"), state.audiobooks.map { it.id })
+            assertEquals(listOf("dune"), state.continueListening.map { it.id })
+            assertEquals(SyncStatus.Idle, state.syncStatus)
+        }
+        kotlinx.coroutines.runBlocking { atticBooks.emit(listOf(book("emma", libraryId = "lib-2"))) }
+        viewModel.uiState.value.let { state ->
+            assertEquals("Attic", state.selectedLibraryName)
+            assertEquals("lib-2", state.selectedLibraryId)
+            assertEquals(listOf("emma"), state.audiobooks.map { it.id })
+            assertEquals(listOf("emma"), state.continueListening.map { it.id })
+            assertEquals(SyncStatus.Syncing(null), state.syncStatus)
+        }
     }
 
     @Test
@@ -171,6 +205,10 @@ class HomeViewModelTest {
         refresh: RefreshHomeCatalogUseCase = mockk(),
         selectLibrary: SelectLibraryUseCase = mockk(),
         settings: FakeAppSettingsStore = FakeAppSettingsStore(),
+        selectedLibrary: Flow<AudiobookLibrary?> = flowOf(AudiobookLibrary(id = "lib-1", name = "Shelf", isSelected = true)),
+        booksOf: (String) -> Flow<List<Audiobook>> = { flowOf(books) },
+        continueListeningOf: (String) -> Flow<List<Audiobook>> = { flowOf(emptyList()) },
+        syncStatusOf: (String) -> Flow<SyncStatus> = { flowOf(SyncStatus.Idle) },
     ): HomeViewModel {
         val library = AudiobookLibrary(id = "lib-1", name = "Shelf", isSelected = true)
         val observeSession = mockk<ObserveSessionUseCase>()
@@ -178,13 +216,13 @@ class HomeViewModelTest {
         val observeLibraries = mockk<ObserveLibrariesUseCase>()
         every { observeLibraries() } returns flowOf(listOf(library))
         val observeSelectedLibrary = mockk<ObserveSelectedLibraryUseCase>()
-        every { observeSelectedLibrary() } returns flowOf(library)
+        every { observeSelectedLibrary() } returns selectedLibrary
         val observeHomeAudiobooks = mockk<ObserveHomeAudiobooksUseCase>()
-        every { observeHomeAudiobooks("lib-1") } returns flowOf(books)
+        every { observeHomeAudiobooks(any()) } answers { booksOf(firstArg()) }
         val observeContinueListening = mockk<ObserveContinueListeningUseCase>()
-        every { observeContinueListening("lib-1") } returns flowOf(emptyList())
+        every { observeContinueListening(any()) } answers { continueListeningOf(firstArg()) }
         val observeSyncStatus = mockk<ObserveLibrarySyncStatusUseCase>()
-        every { observeSyncStatus("lib-1") } returns flowOf(SyncStatus.Idle)
+        every { observeSyncStatus(any()) } answers { syncStatusOf(firstArg()) }
         val playbackConnection = mockk<PlaybackConnection>(relaxUnitFun = true)
         every { playbackConnection.playbackState } returns MutableStateFlow(PlaybackState())
         return HomeViewModel(
@@ -205,9 +243,10 @@ class HomeViewModelTest {
     private fun book(
         id: String,
         hasAudio: Boolean = true,
+        libraryId: String = "lib-1",
     ) = Audiobook(
         id = id,
-        libraryId = "lib-1",
+        libraryId = libraryId,
         title = id,
         author = "Author $id",
         coverUrl = "",
