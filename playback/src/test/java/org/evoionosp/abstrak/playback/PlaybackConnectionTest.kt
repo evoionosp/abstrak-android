@@ -1137,6 +1137,37 @@ class PlaybackConnectionTest {
         }
 
     @Test
+    fun `a failed connection to the playback service is tried again when a book plays`() =
+        runTest {
+            val graph = graph(connectFailures = 1)
+            assertEquals(1, graph.connector.connects)
+            loadBook(graph)
+            assertEquals(2, graph.connector.connects)
+            assertEquals(
+                "book-1",
+                graph.connection.playbackState.value.audiobook
+                    ?.id,
+            )
+        }
+
+    @Test
+    fun `losing the playback service unloads the book, and the next book connects again`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            graph.connector.onDisconnected()
+            runCurrent()
+            assertNull(graph.connection.playbackState.value.audiobook)
+            loadBook(graph)
+            assertEquals(2, graph.connector.connects)
+            assertEquals(
+                "book-1",
+                graph.connection.playbackState.value.audiobook
+                    ?.id,
+            )
+        }
+
+    @Test
     fun `a pause from outside the app saves the place`() =
         runTest {
             val graph = graph()
@@ -1191,12 +1222,14 @@ class PlaybackConnectionTest {
         val downloads: MutableStateFlow<List<TrackDownload>>,
         val pulledProgress: PulledProgressEvents,
         val connectivity: ConnectivityObserver,
+        val connector: FakeConnector,
     )
 
     private fun TestScope.graph(
         connected: Boolean = true,
         clock: PlaybackClock = PlaybackClock(System::currentTimeMillis),
         autoDeleteEnabled: Boolean = false,
+        connectFailures: Int = 0,
     ): Graph {
         val controller = mockk<Player>()
         every { controller.addListener(any()) } just Runs
@@ -1243,6 +1276,7 @@ class PlaybackConnectionTest {
         val pulledProgress = PulledProgressEvents()
         val connectivity = mockk<ConnectivityObserver>()
         every { connectivity.isConnected() } returns true
+        val connector = FakeConnector(if (connected) controller else null, failuresLeft = connectFailures)
         val connection =
             PlaybackConnection(
                 getValidSessionUseCase = getValidSession,
@@ -1250,7 +1284,7 @@ class PlaybackConnectionTest {
                 preparePlayback = prepare,
                 resolveResumePosition = resolveResume,
                 savePlaybackProgress = saveProgress,
-                controllerConnector = FakeConnector(if (connected) controller else null),
+                controllerConnector = connector,
                 connectionScope = scope,
                 observeSessionUseCase = observeSession,
                 clock = clock,
@@ -1275,6 +1309,7 @@ class PlaybackConnectionTest {
             downloads,
             pulledProgress,
             connectivity,
+            connector,
         )
     }
 
@@ -1298,8 +1333,22 @@ class PlaybackConnectionTest {
 
     private class FakeConnector(
         private val controller: Player?,
+        var failuresLeft: Int = 0,
     ) : MediaControllerConnector {
-        override suspend fun connect(): Player? = controller
+        var connects = 0
+            private set
+        var onDisconnected: () -> Unit = {}
+            private set
+
+        override suspend fun connect(onDisconnected: () -> Unit): Player? {
+            connects++
+            this.onDisconnected = onDisconnected
+            if (failuresLeft > 0) {
+                failuresLeft--
+                throw IllegalStateException("the playback service isn't there")
+            }
+            return controller
+        }
     }
 
     private class ManualClock : PlaybackClock {

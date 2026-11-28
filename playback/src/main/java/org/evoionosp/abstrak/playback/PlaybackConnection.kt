@@ -15,7 +15,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +30,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookTrack
@@ -52,7 +53,11 @@ import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 
 interface MediaControllerConnector {
-    suspend fun connect(): Player?
+    /**
+     * Connects to the playback service. Throws when it can't; [onDisconnected] runs if the
+     * connection is lost later (the service stopped or crashed), after which a new one is needed.
+     */
+    suspend fun connect(onDisconnected: () -> Unit = {}): Player?
 }
 
 class SessionMediaControllerConnector
@@ -60,13 +65,21 @@ class SessionMediaControllerConnector
     constructor(
         @ApplicationContext private val context: Context,
     ) : MediaControllerConnector {
-        override suspend fun connect(): Player? =
+        override suspend fun connect(onDisconnected: () -> Unit): Player? =
             suspendCancellableCoroutine { continuation ->
                 val sessionToken =
                     SessionToken(context, ComponentName(context, PlaybackService::class.java))
-                val controllerFuture = MediaController.Builder(context, sessionToken).buildAsync()
+                val controllerFuture =
+                    MediaController
+                        .Builder(context, sessionToken)
+                        .setListener(
+                            object : MediaController.Listener {
+                                override fun onDisconnected(controller: MediaController) = onDisconnected()
+                            },
+                        ).buildAsync()
                 controllerFuture.addListener({
-                    continuation.resume(controllerFuture.get())
+                    // a failed connection fails the call instead of leaving it waiting forever
+                    continuation.resumeWith(runCatching { controllerFuture.get() })
                 }, MoreExecutors.directExecutor())
                 continuation.invokeOnCancellation { controllerFuture.cancel(true) }
             }
@@ -124,14 +137,10 @@ class PlaybackConnection
         private val finishedChapters = mutableSetOf<Int>()
         private var autoDeleteFinishedDownloads: Boolean = false
 
+        private val connectMutex = Mutex()
+
         init {
-            connectionScope.launch {
-                controllerConnector.connect()?.let { controller ->
-                    mediaController = controller
-                    controller.addListener(PlayerListener())
-                    updateState()
-                }
-            }
+            connectionScope.launch { controller() }
             startProgressUpdateLoop()
             stopWhenSignedOut()
             observeAutoDeleteSetting()
@@ -177,6 +186,37 @@ class PlaybackConnection
             }
         }
 
+        /**
+         * The connected controller, connecting first when there's none: at start, after a failed
+         * attempt, or after the service went away. Null when it can't connect now.
+         */
+        private suspend fun controller(): Player? {
+            mediaController?.let { return it }
+            return connectMutex.withLock {
+                mediaController ?: try {
+                    controllerConnector
+                        .connect(
+                            onDisconnected = { connectionScope.launch { onControllerLost() } },
+                        )?.also { controller ->
+                            mediaController = controller
+                            controller.addListener(PlayerListener())
+                            updateState()
+                        }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Connecting to the playback service failed", e)
+                    null
+                }
+            }
+        }
+
+        /** The service stopped or crashed, and the book with it: nothing is loaded until the next play. */
+        private fun onControllerLost() {
+            mediaController = null
+            stopNow()
+        }
+
         fun playAudiobook(
             audiobook: Audiobook,
             startPositionSeconds: Double? = null,
@@ -205,7 +245,7 @@ class PlaybackConnection
             audiobook: Audiobook,
             startPositionSeconds: Double?,
         ): Boolean {
-            val controller = mediaController ?: return couldNotPlay(PlaybackFailure.UNKNOWN)
+            val controller = controller() ?: return couldNotPlay(PlaybackFailure.UNKNOWN)
             pauseHere(controller)
             saveCurrentProgressNow()
             cancelSleepTimer()
