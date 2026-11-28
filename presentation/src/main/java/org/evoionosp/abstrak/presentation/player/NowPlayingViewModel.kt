@@ -334,15 +334,7 @@ class NowPlayingViewModel
             totalSeconds.value = audiobook.durationInSeconds?.toDouble() ?: 0.0
             detailJob =
                 viewModelScope.launch {
-                    val session = getValidSessionUseCase()
-                    if (session != null) {
-                        refreshAudiobookDetail(
-                            baseUrl = session.baseUrl,
-                            accessToken = session.accessToken,
-                            libraryId = audiobook.libraryId,
-                            audiobookId = audiobook.id,
-                        )
-                    }
+                    // the cached detail first, so chapters and downloads show without waiting on the network
                     launch {
                         observeAudiobookDetail(audiobook.libraryId, audiobook.id)
                             .collect { detail ->
@@ -362,6 +354,15 @@ class NowPlayingViewModel
                                     }
                                 }
                             }
+                    }
+                    val session = getValidSessionUseCase()
+                    if (session != null) {
+                        refreshAudiobookDetail(
+                            baseUrl = session.baseUrl,
+                            accessToken = session.accessToken,
+                            libraryId = audiobook.libraryId,
+                            audiobookId = audiobook.id,
+                        )
                     }
                 }
         }
