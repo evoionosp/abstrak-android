@@ -2,6 +2,7 @@ package org.evoionosp.abstrak.data.library.local.db
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
+import android.database.sqlite.SQLiteFullException
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
@@ -110,6 +111,30 @@ class ResettingOpenHelperFactoryTest {
         helper.close()
     }
 
+    @Test
+    fun `a full disk while opening fails the open instead of throwing the data away`() {
+        FrameworkSQLiteOpenHelperFactory()
+            .create(SupportSQLiteOpenHelper.Configuration(context, NAME, FakeCallback(version = 1, createTable = "old")))
+            .apply { writableDatabase }
+            .close()
+        val full =
+            ResettingOpenHelperFactory().create(
+                SupportSQLiteOpenHelper.Configuration(
+                    context,
+                    NAME,
+                    FakeCallback(version = 2, createTable = "fresh") { _, _ -> SQLiteFullException("database or disk is full") },
+                ),
+            )
+        assertThrows(SQLiteFullException::class.java) { full.writableDatabase }
+        full.close()
+        val reopened =
+            FrameworkSQLiteOpenHelperFactory()
+                .create(SupportSQLiteOpenHelper.Configuration(context, NAME, FakeCallback(version = 1, createTable = "old")))
+        val tables = reopened.readableDatabase.query("SELECT name FROM sqlite_master WHERE type = 'table'").use { it.names() }
+        assertTrue("old" in tables)
+        reopened.close()
+    }
+
     private fun abstrakDatabase(
         factory: SupportSQLiteOpenHelper.Factory? = ResettingOpenHelperFactory(),
         destructiveFallback: Boolean = true,
@@ -148,6 +173,7 @@ class ResettingOpenHelperFactoryTest {
     private class FakeCallback(
         version: Int,
         private val createTable: String,
+        private val upgradeFailure: (Int, Int) -> Exception = { from, to -> SQLiteException("broken migration from $from to $to") },
     ) : SupportSQLiteOpenHelper.Callback(version) {
         override fun onCreate(db: SupportSQLiteDatabase) {
             db.execSQL("CREATE TABLE $createTable (id INTEGER PRIMARY KEY)")
@@ -157,7 +183,7 @@ class ResettingOpenHelperFactoryTest {
             db: SupportSQLiteDatabase,
             oldVersion: Int,
             newVersion: Int,
-        ): Unit = throw SQLiteException("broken migration from $oldVersion to $newVersion")
+        ): Unit = throw upgradeFailure(oldVersion, newVersion)
     }
 
     private fun library() = LibraryEntity(id = "lib-2", name = "More", displayOrder = 1, isSelected = false)
