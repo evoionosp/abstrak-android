@@ -112,9 +112,7 @@ private fun NowPlayingViewModel.onPlayerAction(action: PlayerAction) {
         PlayerAction.AddBookmark -> addBookmark()
         is PlayerAction.OpenBookmark -> openBookmark(action.bookmark)
         is PlayerAction.RequestRenameBookmark -> requestRenameBookmark(action.bookmark)
-        is PlayerAction.RenameBookmark -> renameBookmark(action.bookmark, action.title)
         is PlayerAction.DeleteBookmark -> deleteBookmark(action.bookmark)
-        PlayerAction.RefreshBookmarks -> refreshBookmarks()
         is PlayerAction.ChapterDownload -> onChapterDownload(action.audiobookId, action.action)
     }
 }

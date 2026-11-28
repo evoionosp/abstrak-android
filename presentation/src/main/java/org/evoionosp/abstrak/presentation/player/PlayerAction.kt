@@ -53,17 +53,9 @@ sealed interface PlayerAction {
         val bookmark: Bookmark?,
     ) : PlayerAction
 
-    data class RenameBookmark(
-        val bookmark: Bookmark,
-        val title: String,
-    ) : PlayerAction
-
     data class DeleteBookmark(
         val bookmark: Bookmark,
     ) : PlayerAction
-
-    /** Reads bookmarks made on other devices (the bookmarks sheet opening). */
-    data object RefreshBookmarks : PlayerAction
 
     /** A chapter's download button in the chapters sheet showing [audiobookId]'s chapters. */
     data class ChapterDownload(
