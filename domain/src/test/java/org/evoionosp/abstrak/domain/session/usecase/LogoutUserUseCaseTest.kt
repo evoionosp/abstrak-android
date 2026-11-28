@@ -72,10 +72,8 @@ class LogoutUserUseCaseTest {
         LogoutUserUseCase(
             playerLogoutHandler = playerLogoutHandler,
             sessionStore = sessionStore,
-            downloadStore = downloadStore,
-            coverArtCache = coverArtCache,
-            localCatalogCleaner = localCatalogCleaner,
             pendingBookmarksFlusher = pendingBookmarksFlusher,
+            clearAccountData = ClearAccountDataUseCase(downloadStore, coverArtCache, localCatalogCleaner),
         )
 
     @Test

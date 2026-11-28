@@ -21,6 +21,9 @@ class SessionDataStore(
         const val USERNAME = "username"
         const val BASE_URL = "base_url"
         const val LAST_SERVER_URL = "last_server_url"
+
+        /** Kept through clearSession, like the last server: see SessionStore.dataOwner. */
+        const val DATA_OWNER = "data_owner"
     }
 
     private val sessionKeys =
@@ -54,6 +57,14 @@ class SessionDataStore(
             true
         }
 
+    // A session saved before the owner was recorded owns the data already there.
+    override suspend fun dataOwner(): String? =
+        preferences.getString(Keys.DATA_OWNER, null) ?: sessionState.value?.accountKey
+
+    override suspend fun clearDataOwner() {
+        writeLock.withLock { preferences.edit(commit = true) { remove(Keys.DATA_OWNER) } }
+    }
+
     override suspend fun clearSessionIfCurrent(expected: LoginSession): Boolean =
         writeLock.withLock {
             if (sessionState.value != expected) return@withLock false
@@ -77,6 +88,7 @@ class SessionDataStore(
             putOptional(Keys.USER_ID, stored.userId)
             putOptional(Keys.ACCESS_TOKEN_EXPIRES_AT, stored.accessTokenExpiresAtEpochSeconds)
             putOptional(Keys.LAST_SERVER_URL, stored.baseUrl)
+            putString(Keys.DATA_OWNER, stored.accountKey)
         }
         sessionState.value = stored
         lastServerUrlState.value = stored.baseUrl.takeIf { it.isNotBlank() }

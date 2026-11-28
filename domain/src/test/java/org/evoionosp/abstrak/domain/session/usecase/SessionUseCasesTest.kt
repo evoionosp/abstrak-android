@@ -25,10 +25,41 @@ class SessionUseCasesTest {
         )
 
     @Test
+    fun `signing in as another account clears the last one's data first`() =
+        runTest {
+            val store = FakeSessionStore(session)
+            var cleared = 0
+            val clear = ClearAccountDataUseCase(DownloadStore { cleared++ }, CoverArtCache { }, LocalCatalogCleaner { })
+            store.clearSession() // the server ended it
+            SaveSessionUseCase(store, clear)(session.copy(userId = "someone-else", accessToken = "t2"))
+            assertEquals(1, cleared)
+        }
+
+    @Test
+    fun `the same account signing back in after its session expired keeps its data`() =
+        runTest {
+            val store = FakeSessionStore(session)
+            var cleared = 0
+            val clear = ClearAccountDataUseCase(DownloadStore { cleared++ }, CoverArtCache { }, LocalCatalogCleaner { })
+            store.clearSession()
+            SaveSessionUseCase(store, clear)(session.copy(accessToken = "fresh-token", refreshToken = "fresh-refresh"))
+            assertEquals(0, cleared)
+        }
+
+    @Test
+    fun `after a logout the next sign-in starts clean, whoever it is`() =
+        runTest {
+            val store = FakeSessionStore(session)
+            logoutUseCase(store)()
+            assertEquals(null, store.dataOwner())
+        }
+
+    @Test
     fun `save and observe round-trip the stored session`() =
         runTest {
             val store = FakeSessionStore(null)
-            val stored = SaveSessionUseCase(store)(session)
+            val stored =
+                SaveSessionUseCase(store, ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, LocalCatalogCleaner { }))(session)
             assertEquals(session, stored)
             ObserveSessionUseCase(store)().test {
                 assertEquals(session, awaitItem())
@@ -66,9 +97,7 @@ class SessionUseCasesTest {
         LogoutUserUseCase(
             playerLogoutHandler = PlayerLogoutHandler { },
             sessionStore = sessionStore,
-            downloadStore = DownloadStore { },
-            coverArtCache = CoverArtCache { },
-            localCatalogCleaner = LocalCatalogCleaner { },
             pendingBookmarksFlusher = PendingBookmarksFlusher { },
+            clearAccountData = ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, LocalCatalogCleaner { }),
         )
 }

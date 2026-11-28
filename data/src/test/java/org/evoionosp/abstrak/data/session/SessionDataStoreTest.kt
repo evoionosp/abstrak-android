@@ -120,6 +120,17 @@ class SessionDataStoreTest {
             assertEquals("other", store.session.first()?.accessToken)
         }
 
+    @Test
+    fun `the data owner outlasts an expired session and goes with a logout`() =
+        runTest {
+            val store = newStore()
+            store.saveSession(session())
+            store.clearSession()
+            assertEquals(session().accountKey, newStore().dataOwner())
+            store.clearDataOwner()
+            assertNull(newStore().dataOwner())
+        }
+
     private fun session(): LoginSession =
         LoginSession(
             accessToken = "opaque-token",

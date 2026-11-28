@@ -17,6 +17,7 @@ import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.PlayerLogoutHandler
 import org.evoionosp.abstrak.domain.session.SessionStore
+import org.evoionosp.abstrak.domain.session.usecase.ClearAccountDataUseCase
 import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
@@ -119,10 +120,8 @@ class ProfileViewModelTest {
             LogoutUserUseCase(
                 playerLogoutHandler = playerLogoutHandler,
                 sessionStore = sessionStore,
-                downloadStore = DownloadStore { },
-                coverArtCache = CoverArtCache { },
-                localCatalogCleaner = LocalCatalogCleaner { },
                 pendingBookmarksFlusher = PendingBookmarksFlusher { },
+                clearAccountData = ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, LocalCatalogCleaner { }),
             ),
     )
 

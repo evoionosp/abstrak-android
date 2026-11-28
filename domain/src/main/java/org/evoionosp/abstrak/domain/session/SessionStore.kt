@@ -24,6 +24,16 @@ interface SessionStore {
         return true
     }
 
+    /**
+     * The account the device's local data (catalog, progress, bookmarks, downloads) belongs to: the
+     * last one signed in. It outlasts a session that expired, so the same account finds its unsent
+     * changes when it signs back in, and a different one doesn't. Null once a logout removed it.
+     */
+    suspend fun dataOwner(): String? = session.first()?.accountKey
+
+    /** Forgets [dataOwner], once its data is gone. */
+    suspend fun clearDataOwner() {}
+
     /** Clears the session only while [expected] is still the stored one; see [replaceSessionIfCurrent]. */
     suspend fun clearSessionIfCurrent(expected: LoginSession): Boolean {
         if (session.first() != expected) return false

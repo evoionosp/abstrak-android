@@ -14,14 +14,24 @@ class FakeSessionStore(
     override val session: Flow<LoginSession?> = backing
     override val lastServerUrl: Flow<String?> = lastServer
 
+    /** Like the real store: the last account saved, kept through clearSession. */
+    var owner: String? = initialSession?.accountKey
+
     override suspend fun saveSession(session: LoginSession): LoginSession {
         backing.value = session
         lastServer.value = session.baseUrl
+        owner = session.accountKey
         return session
     }
 
     override suspend fun clearSession() {
         backing.value = null
+    }
+
+    override suspend fun dataOwner(): String? = owner
+
+    override suspend fun clearDataOwner() {
+        owner = null
     }
 }
 

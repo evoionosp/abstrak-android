@@ -22,8 +22,12 @@ import org.evoionosp.abstrak.domain.server.model.ServerStatus
 import org.evoionosp.abstrak.domain.server.repository.ServerRepository
 import org.evoionosp.abstrak.domain.server.usecase.ServerHealthCheckUseCase
 import org.evoionosp.abstrak.domain.server.usecase.ServerPingUseCase
+import org.evoionosp.abstrak.domain.session.CoverArtCache
+import org.evoionosp.abstrak.domain.session.DownloadStore
+import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionStore
+import org.evoionosp.abstrak.domain.session.usecase.ClearAccountDataUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveLastServerUrlUseCase
 import org.evoionosp.abstrak.domain.session.usecase.SaveSessionUseCase
 import org.evoionosp.abstrak.presentation.R
@@ -240,7 +244,16 @@ class AuthViewModelServerCheckTest {
             serverPingUseCase = ServerPingUseCase(serverRepository),
             serverHealthCheckUseCase = ServerHealthCheckUseCase(serverRepository),
             loginUseCase = LoginUseCase(authRepository),
-            saveSessionUseCase = SaveSessionUseCase(sessionStore),
+            saveSessionUseCase =
+                SaveSessionUseCase(
+                    sessionStore,
+                    ClearAccountDataUseCase(
+                        DownloadStore {
+                        },
+                        CoverArtCache { },
+                        LocalCatalogCleaner { },
+                    ),
+                ),
             observeLastServerUrlUseCase = ObserveLastServerUrlUseCase(sessionStore),
             serverUrlValidator = ServerUrlValidator { it in VALID_URLS },
             snackbar = snackbar,
