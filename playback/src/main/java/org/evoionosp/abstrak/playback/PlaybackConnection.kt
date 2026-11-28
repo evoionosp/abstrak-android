@@ -389,12 +389,13 @@ class PlaybackConnection
             if (currentTracks.isEmpty()) return null
             if (controller.currentMediaItemIndex == C.INDEX_UNSET) return null
             if (!force && secondsPlayedSinceLoad < ProgressSyncPolicy.INTERVAL_SECONDS) return null
+            val absoluteSeconds = currentAbsoluteSeconds(controller)
             val takenAtMs = clock.nowMs()
             markPositionUpdated(takenAtMs)
             return ProgressSnapshot(
                 libraryId = libraryId,
                 audiobookId = audiobookId,
-                absoluteSeconds = currentAbsoluteSeconds(controller),
+                absoluteSeconds = absoluteSeconds,
                 totalSeconds = currentTotalDurationSeconds.takeIf { it > 0 },
                 takenAtMs = takenAtMs,
             )

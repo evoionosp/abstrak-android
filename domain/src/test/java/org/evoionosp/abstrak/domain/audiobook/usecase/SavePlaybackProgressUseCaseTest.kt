@@ -1,7 +1,11 @@
 package org.evoionosp.abstrak.domain.audiobook.usecase
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
+import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.audiobook.sync.PulledProgressEvents
 import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
 import org.evoionosp.abstrak.domain.auth.model.LoginData
@@ -49,6 +53,49 @@ class SavePlaybackProgressUseCaseTest {
         runTest {
             save(absoluteSeconds = 297.0, totalSeconds = null)
             assertFalse(repository.savedProgress.single().isFinished)
+        }
+
+    @Test
+    fun `a save read before the newest one is dropped, so a late playback save can't undo a reset`() =
+        runTest {
+            val saves = useCase()
+            saves(BASE_URL, TOKEN, "lib-1", "book-1", 0.0, 300.0, 2_000L)
+            saves(BASE_URL, TOKEN, "lib-1", "book-1", 120.0, 300.0, 1_000L)
+            assertEquals(listOf(0.0), repository.savedProgress.map { it.currentTimeSeconds })
+        }
+
+    @Test
+    fun `a save waiting on the server holds the next one back until it's done`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val gate = CompletableDeferred<Unit>()
+            val slow =
+                object : AudiobookRepository by repository {
+                    override suspend fun saveProgress(
+                        baseUrl: String,
+                        accessToken: String,
+                        audiobookId: String,
+                        progress: PlaybackProgress,
+                    ): DomainResult<Unit> {
+                        if (progress.currentTimeSeconds > 0.0) gate.await()
+                        return repository.saveProgress(baseUrl, accessToken, audiobookId, progress)
+                    }
+                }
+            val saves = useCase(slow)
+            val playback = async { saves(BASE_URL, TOKEN, "lib-1", "book-1", 120.0, 300.0, 1_000L) }
+            val reset = async { saves(BASE_URL, TOKEN, "lib-1", "book-1", 0.0, 300.0, 2_000L) }
+            gate.complete(Unit)
+            playback.await()
+            reset.await()
+            assertEquals(listOf(120.0, 0.0), repository.savedProgress.map { it.currentTimeSeconds })
+        }
+
+    @Test
+    fun `each book keeps its own newest save`() =
+        runTest {
+            val saves = useCase()
+            saves(BASE_URL, TOKEN, "lib-1", "book-1", 10.0, 300.0, 2_000L)
+            saves(BASE_URL, TOKEN, "lib-1", "book-2", 20.0, 300.0, 1_000L)
+            assertEquals(listOf("book-1", "book-2"), repository.savedProgressBooks)
         }
 
     @Test
@@ -183,11 +230,11 @@ class SavePlaybackProgressUseCaseTest {
         audiobookId: String = "book-1",
     ): DomainResult<Unit> = useCase()(BASE_URL, TOKEN, "lib-1", audiobookId, absoluteSeconds, totalSeconds, SAVED_AT)
 
-    private fun useCase(): SavePlaybackProgressUseCase {
+    private fun useCase(audiobookRepository: AudiobookRepository = repository): SavePlaybackProgressUseCase {
         val sessionStore = FakeSessionStore(testSession())
         val auth = FakeAuthRepository(LoginResult.Success(LoginData("new-access", "refresh-2", "user-1")))
         return SavePlaybackProgressUseCase(
-            audiobookRepository = repository,
+            audiobookRepository = audiobookRepository,
             pendingProgressStore = store,
             syncPendingProgress =
                 SyncPendingProgressUseCase(

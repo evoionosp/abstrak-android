@@ -99,6 +99,16 @@ class PendingProgressStoreImplTest {
         }
 
     @Test
+    fun `a save arriving after a newer one is already queued doesn't replace it`() =
+        runTest(testDispatcher) {
+            store.put("lib-1", "book-1", at(0.0, savedAt = 2_000L))
+            store.put("lib-1", "book-1", at(75.0, savedAt = 1_000L))
+            assertEquals(at(0.0, savedAt = 2_000L), store.get("book-1")!!.progress)
+            store.put("lib-1", "book-1", at(80.0, savedAt = 3_000L))
+            assertEquals(at(80.0, savedAt = 3_000L), store.get("book-1")!!.progress)
+        }
+
+    @Test
     fun `a queued finish keeps when the book was finished`() =
         runTest(testDispatcher) {
             val finished = PlaybackProgress(300.0, 300.0, isFinished = true, lastUpdateMillis = 5_000L, finishedAtMillis = 1_000L)
@@ -110,7 +120,8 @@ class PendingProgressStoreImplTest {
     fun `a failing database loses the save instead of throwing`() =
         runTest(testDispatcher) {
             val fullDisk = mockk<PendingProgressDao>()
-            coEvery { fullDisk.upsert(any()) } throws SQLiteFullException("disk full")
+            coEvery { fullDisk.upsertUnlessNewerQueued(any(), any(), any(), any(), any(), any(), any()) } throws
+                SQLiteFullException("disk full")
             coEvery { fullDisk.getAll() } throws SQLiteFullException("disk full")
             val failing = PendingProgressStoreImpl(fullDisk, testDispatcher)
             failing.put("lib-1", "book-1", at(60.0))

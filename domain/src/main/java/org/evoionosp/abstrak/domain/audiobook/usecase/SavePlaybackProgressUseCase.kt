@@ -1,5 +1,8 @@
 package org.evoionosp.abstrak.domain.audiobook.usecase
 import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
@@ -8,6 +11,13 @@ import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSyncScheduler
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 
+/**
+ * Saves where a book is, on the device first and to the server, queued when it can't be reached.
+ * One save runs at a time, and a save read before the newest one already made for its book (a
+ * playback save that was still waiting when the book was reset or marked finished) is dropped, so
+ * an older place can never overwrite a newer one, here or on the server.
+ */
+@Singleton
 class SavePlaybackProgressUseCase
     @Inject
     constructor(
@@ -17,6 +27,11 @@ class SavePlaybackProgressUseCase
         private val progressSyncScheduler: ProgressSyncScheduler,
         private val calculator: PlaybackPositionCalculator,
     ) {
+        private val mutex = Mutex()
+
+        /** When each book's newest save in this process was read. */
+        private val newestSaveAt = HashMap<String, Long>()
+
         /**
          * [updatedAtMillis] is when [absoluteSeconds] was read, in Unix epoch milliseconds on this
          * device's clock. It goes to the server as the progress lastUpdate and stays on a queued
@@ -33,6 +48,35 @@ class SavePlaybackProgressUseCase
             totalSeconds: Double?,
             updatedAtMillis: Long,
             finishedAtMillis: Long? = null,
+        ): DomainResult<Unit> =
+            mutex.withLock {
+                if (updatedAtMillis <
+                    (newestSaveAt[audiobookId] ?: Long.MIN_VALUE)
+                ) {
+                    return@withLock DomainResult.Success(Unit)
+                }
+                newestSaveAt[audiobookId] = updatedAtMillis
+                save(
+                    baseUrl,
+                    accessToken,
+                    libraryId,
+                    audiobookId,
+                    absoluteSeconds,
+                    totalSeconds,
+                    updatedAtMillis,
+                    finishedAtMillis,
+                )
+            }
+
+        private suspend fun save(
+            baseUrl: String,
+            accessToken: String,
+            libraryId: String,
+            audiobookId: String,
+            absoluteSeconds: Double,
+            totalSeconds: Double?,
+            updatedAtMillis: Long,
+            finishedAtMillis: Long?,
         ): DomainResult<Unit> {
             val isFinished = calculator.isFinished(absoluteSeconds, totalSeconds)
             audiobookRepository.recordListeningProgress(
