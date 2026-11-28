@@ -1,6 +1,5 @@
 package org.evoionosp.abstrak.data.bookmark.repository
 
-import androidx.room.withTransaction
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Named
@@ -21,10 +20,12 @@ import org.evoionosp.abstrak.data.bookmark.remote.dto.BookmarkRequestDto
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryApiService
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
+import org.evoionosp.abstrak.data.session.withTransactionIfOwned
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.bookmark.repository.BookmarkRepository
 import org.evoionosp.abstrak.domain.bookmark.repository.BookmarkSyncResult
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
+import org.evoionosp.abstrak.domain.session.SessionOwnership
 import org.evoionosp.abstrak.domain.time.WallClock
 import retrofit2.HttpException
 
@@ -38,6 +39,7 @@ class BookmarkRepositoryImpl
         private val connectivityObserver: ConnectivityObserver,
         private val clock: WallClock,
         @param:Named("io") private val ioDispatcher: CoroutineDispatcher,
+        private val sessionOwnership: SessionOwnership = SessionOwnership { true },
     ) : BookmarkRepository {
         /** Local changes read and then write a row; one at a time keeps two from losing each other. */
         private val localChanges = Mutex()
@@ -173,7 +175,7 @@ class BookmarkRepositoryImpl
                     }
                 }
                 when {
-                    pull -> pullFromServer(service, authorization)
+                    pull -> pullFromServer(service, accessToken)
                     bookmarkDao.hasPending() -> BookmarkSyncResult.RETRY
                     else -> BookmarkSyncResult.DONE
                 }
@@ -181,12 +183,12 @@ class BookmarkRepositoryImpl
 
         private suspend fun pullFromServer(
             service: AudiobookshelfLibraryApiService,
-            authorization: String,
+            accessToken: String,
         ): BookmarkSyncResult {
             val server =
                 try {
                     service
-                        .meBookmarks(authorization)
+                        .meBookmarks("Bearer $accessToken")
                         .bookmarks
                         .orEmpty()
                         .mapNotNull { it.toServerBookmark() }
@@ -199,13 +201,15 @@ class BookmarkRepositoryImpl
                 } catch (_: RuntimeException) {
                     return BookmarkSyncResult.RETRY
                 }
+            // the user's bookmarks as of a session that has since ended (signed out, or someone else
+            // signed in) stay out of the database
             localChanges.withLock {
-                database.withTransaction {
+                database.withTransactionIfOwned(sessionOwnership, accessToken) {
                     val merge = BookmarkMerge.merge(bookmarkDao.getAll(), server, clock.nowMillis())
                     if (merge.deletes.isNotEmpty()) bookmarkDao.deleteAll(merge.deletes)
                     if (merge.upserts.isNotEmpty()) bookmarkDao.upsertAll(merge.upserts)
                 }
-            }
+            } ?: return BookmarkSyncResult.SIGNED_OUT
             return BookmarkSyncResult.DONE
         }
 

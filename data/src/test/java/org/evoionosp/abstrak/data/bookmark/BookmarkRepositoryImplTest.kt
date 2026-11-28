@@ -17,6 +17,7 @@ import org.evoionosp.abstrak.data.test.TestDatabase
 import org.evoionosp.abstrak.data.test.testManagedClients
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.bookmark.repository.BookmarkSyncResult
+import org.evoionosp.abstrak.domain.session.SessionOwnership
 import org.evoionosp.abstrak.domain.time.WallClock
 import org.json.JSONObject
 import org.junit.After
@@ -231,6 +232,24 @@ class BookmarkRepositoryImplTest {
             assertEquals("GET" to "/api/me", request.method to request.path)
             assertEquals(listOf(Bookmark("book", 42.0, "From the web", 7L)), repository.observeBookmarks("book").first())
             assertEquals(listOf(Bookmark("other", 1.5, "Another book", 8L)), repository.observeBookmarks("other").first())
+        }
+
+    @Test
+    fun `bookmarks read after the session ended stay out of the database`() =
+        runTest(testDispatcher) {
+            val signedOut =
+                BookmarkRepositoryImpl(
+                    database = database,
+                    bookmarkDao = database.bookmarkDao(),
+                    serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
+                    connectivityObserver = connectivity,
+                    clock = WallClock { now++ },
+                    ioDispatcher = testDispatcher,
+                    sessionOwnership = SessionOwnership { false },
+                )
+            serverRule.enqueueJson(200, """{"bookmarks":[{"libraryItemId":"book","time":42,"title":"Theirs","createdAt":9}]}""")
+            assertEquals(BookmarkSyncResult.SIGNED_OUT, signedOut.sync(serverRule.baseUrl(), "token", pull = true))
+            assertNull(row(42.0))
         }
 
     @Test
