@@ -10,6 +10,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -18,10 +20,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookDetailsTopBar
+import org.evoionosp.abstrak.presentation.designsystem.theme.LocalAbstrakExtendedColors
+import org.evoionosp.abstrak.presentation.designsystem.theme.abstrakExtendedColors
+import org.evoionosp.abstrak.presentation.designsystem.theme.colorMode
 import org.evoionosp.abstrak.presentation.ui.cover.rememberCoverColorScheme
 import org.evoionosp.abstrak.presentation.ui.image.CoverArt
 
@@ -95,25 +101,52 @@ internal fun BookDetailsScreen(
     }
     val colorScheme =
         rememberCoverColorScheme(CoverArt(url = audiobook.coverUrl, title = audiobook.title, author = audiobook.author))
+    val isDark = MaterialTheme.colorMode.isDark
+    // success and warning harmonized with the cover's colors, like the rest of the page
+    val extendedColors =
+        remember(colorScheme.primary, isDark) { abstrakExtendedColors(colorScheme.primary, isLight = !isDark) }
     MaterialTheme(colorScheme = colorScheme) {
-        Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            if (isLandscape) {
-                BookDetailsLandscape(
-                    audiobook = audiobook,
-                    state = state,
-                    onAction = onAction,
-                    onBackClick = onBackClick,
-                    miniTrailPadding = miniTrailPadding,
-                )
-            } else {
-                BookDetailsPortrait(
-                    audiobook = audiobook,
-                    state = state,
-                    onAction = onAction,
-                    onBackClick = onBackClick,
-                    miniTrailPadding = miniTrailPadding,
-                )
-            }
+        CompositionLocalProvider(LocalAbstrakExtendedColors provides extendedColors) {
+            BookDetailsContent(
+                audiobook = audiobook,
+                state = state,
+                isLandscape = isLandscape,
+                onBackClick = onBackClick,
+                onAction = onAction,
+                modifier = modifier,
+                miniTrailPadding = miniTrailPadding,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BookDetailsContent(
+    audiobook: Audiobook,
+    state: BookDetailsUiState,
+    isLandscape: Boolean,
+    onBackClick: () -> Unit,
+    onAction: (BookDetailsAction) -> Unit,
+    modifier: Modifier = Modifier,
+    miniTrailPadding: Dp = 0.dp,
+) {
+    Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        if (isLandscape) {
+            BookDetailsLandscape(
+                audiobook = audiobook,
+                state = state,
+                onAction = onAction,
+                onBackClick = onBackClick,
+                miniTrailPadding = miniTrailPadding,
+            )
+        } else {
+            BookDetailsPortrait(
+                audiobook = audiobook,
+                state = state,
+                onAction = onAction,
+                onBackClick = onBackClick,
+                miniTrailPadding = miniTrailPadding,
+            )
         }
     }
 }

@@ -21,6 +21,8 @@ class SavePlaybackProgressUseCase
          * [updatedAtMillis] is when [absoluteSeconds] was read, in Unix epoch milliseconds on this
          * device's clock. It goes to the server as the progress lastUpdate and stays on a queued
          * row, so later merges compare when the listening happened rather than when it was sent.
+         * [finishedAtMillis] says when a finishing save finished the book, if not then (an Undo
+         * putting back an earlier finish).
          */
         suspend operator fun invoke(
             baseUrl: String,
@@ -30,6 +32,7 @@ class SavePlaybackProgressUseCase
             absoluteSeconds: Double,
             totalSeconds: Double?,
             updatedAtMillis: Long,
+            finishedAtMillis: Long? = null,
         ): DomainResult<Unit> {
             val isFinished = calculator.isFinished(absoluteSeconds, totalSeconds)
             audiobookRepository.recordListeningProgress(
@@ -44,6 +47,7 @@ class SavePlaybackProgressUseCase
                     durationSeconds = totalSeconds,
                     isFinished = isFinished,
                     lastUpdateMillis = updatedAtMillis,
+                    finishedAtMillis = if (isFinished) finishedAtMillis ?: updatedAtMillis else null,
                 )
             if (pendingProgressStore.get(audiobookId) != null) {
                 queue(libraryId, audiobookId, progress)

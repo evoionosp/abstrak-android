@@ -153,7 +153,9 @@ class BookDetailsViewModelTest {
         bookmarks: FakeBookmarkRepository = FakeBookmarkRepository(),
     ): Harness {
         val playbackConnection = mockk<PlaybackConnection>(relaxUnitFun = true)
-        every { playbackConnection.playbackState } returns MutableStateFlow(playback)
+        val playbackState = MutableStateFlow(playback)
+        every { playbackConnection.playbackState } returns playbackState
+        every { playbackConnection.stopWithoutSaving() } answers { playbackState.value = PlaybackState() }
         val observeAudiobookDetail = mockk<ObserveAudiobookDetailUseCase>()
         every { observeAudiobookDetail(any(), any()) } returns
             flowOf(
@@ -186,7 +188,7 @@ class BookDetailsViewModelTest {
         val deleteChapterDownload = mockk<DeleteChapterDownloadUseCase>()
         coEvery { deleteChapterDownload(any(), any(), any()) } returns DeleteChapterDownloadResult.Deleted(1)
         val setBookPosition = mockk<SetBookPositionUseCase>()
-        coEvery { setBookPosition(any(), any(), any(), any()) } returns true
+        coEvery { setBookPosition(any(), any(), any(), any(), any()) } returns true
         val snackbar = SnackbarController()
         val scheduler = FakeBookmarkSyncScheduler()
         val viewModel =
@@ -227,6 +229,7 @@ class BookDetailsViewModelTest {
                             ),
                     ),
                 snackbar = snackbar,
+                clock = WallClock { NOW_MILLIS },
             )
         return Harness(
             viewModel = viewModel,
@@ -703,11 +706,12 @@ class BookDetailsViewModelTest {
                 createHarness(
                     session = session,
                     refreshAudiobookDetail = succeedingRefresh(),
-                    serverProgress = PlaybackProgress(300.0, 300.0, isFinished = true, lastUpdateMillis = 5L),
+                    serverProgress = PlaybackProgress(300.0, 300.0, isFinished = true, lastUpdateMillis = 5L, finishedAtMillis = 4L),
                 )
             harness.viewModel.uiState.test {
                 val loaded = awaitSatisfying { it.audiobook != null && it.isFinished }
                 assertEquals(1f, loaded.bookProgress)
+                assertEquals(4L, loaded.finishedAtMillis)
                 assertFalse(loaded.hasProgress)
                 assertNull(loaded.secondsLeft)
                 harness.viewModel.playBook()
@@ -725,17 +729,17 @@ class BookDetailsViewModelTest {
                 )
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.audiobook != null && it.totalSeconds > 0 }
-                every { harness.playbackConnection.playbackState } returns MutableStateFlow(PlaybackState(audiobook = book))
                 harness.viewModel.markFinished()
                 verify { harness.playbackConnection.stopWithoutSaving() }
-                coVerify { harness.setBookPosition("lib-1", "book-1", 300.0, 300.0) }
+                coVerify { harness.setBookPosition("lib-1", "book-1", 300.0, 300.0, NOW_MILLIS) }
+                assertEquals(NOW_MILLIS, awaitSatisfying { it.isFinished }.finishedAtMillis)
                 harness.snackbar.messages.test {
                     val message = awaitItem()
                     assertEquals(UiText.Resource(R.string.book_details_marked_finished), message.text)
                     assertEquals(UiText.Resource(R.string.bookmark_undo), message.action?.label)
                     message.action?.onAction?.invoke()
                 }
-                coVerify { harness.setBookPosition("lib-1", "book-1", 150.0, 300.0) }
+                coVerify { harness.setBookPosition("lib-1", "book-1", 150.0, 300.0, null) }
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -755,10 +759,32 @@ class BookDetailsViewModelTest {
                 val reset = awaitSatisfying { !it.isFinished }
                 assertEquals(0.0, reset.progressSeconds, 0.0)
                 verify(exactly = 0) { harness.playbackConnection.stopWithoutSaving() }
-                coVerify { harness.setBookPosition("lib-1", "book-1", 0.0, 300.0) }
+                coVerify { harness.setBookPosition("lib-1", "book-1", 0.0, 300.0, null) }
+                assertNull(reset.finishedAtMillis)
                 harness.snackbar.messages.test {
                     assertEquals(UiText.Resource(R.string.book_details_marked_not_finished), awaitItem().text)
                 }
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `undoing a mark not finished puts back when it was finished`() =
+        runTest {
+            val harness =
+                createHarness(
+                    session = session,
+                    refreshAudiobookDetail = succeedingRefresh(),
+                    serverProgress = PlaybackProgress(300.0, 300.0, isFinished = true, lastUpdateMillis = 5L, finishedAtMillis = 4L),
+                )
+            harness.viewModel.uiState.test {
+                awaitSatisfying { it.audiobook != null && it.isFinished }
+                harness.viewModel.resetProgress()
+                awaitSatisfying { !it.isFinished }
+                harness.snackbar.messages.test { awaitItem().action?.onAction?.invoke() }
+                val restored = awaitSatisfying { it.isFinished }
+                assertEquals(4L, restored.finishedAtMillis)
+                coVerify { harness.setBookPosition("lib-1", "book-1", 300.0, 300.0, 4L) }
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -806,4 +832,8 @@ class BookDetailsViewModelTest {
                 cancelAndIgnoreRemainingEvents()
             }
         }
+
+    private companion object {
+        const val NOW_MILLIS = 1_795_000_000_000L
+    }
 }

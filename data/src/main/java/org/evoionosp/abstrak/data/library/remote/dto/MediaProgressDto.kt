@@ -12,6 +12,8 @@ data class MediaProgressDto(
     val isFinished: Boolean? = null,
     @SerializedName("lastUpdate")
     val lastUpdate: Long? = null,
+    @SerializedName("finishedAt")
+    val finishedAt: Long? = null,
 )
 
 data class UpdateProgressRequestDto(
@@ -30,4 +32,11 @@ data class UpdateProgressRequestDto(
      */
     @SerializedName("lastUpdate")
     val lastUpdate: Long? = null,
+    /**
+     * When the book was finished, for a save that finishes it: Audiobookshelf keeps it as the
+     * progress finishedAt instead of the time the request arrives, so a book finished offline
+     * keeps when it was. Null (omitted) lets the server stamp its own time.
+     */
+    @SerializedName("finishedAt")
+    val finishedAt: Long? = null,
 )

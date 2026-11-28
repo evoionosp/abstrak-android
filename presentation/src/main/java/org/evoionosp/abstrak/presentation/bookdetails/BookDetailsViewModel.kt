@@ -38,6 +38,7 @@ import org.evoionosp.abstrak.domain.download.usecase.DownloadBookUseCase
 import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
+import org.evoionosp.abstrak.domain.time.WallClock
 import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.navigation.BOOK_DETAILS_ARG_AUDIOBOOK_ID
@@ -84,6 +85,8 @@ data class BookDetailsUiState(
     val bookmarks: List<Bookmark> = emptyList(),
     val progressSeconds: Double = 0.0,
     val isFinished: Boolean = false,
+    /** When the book was finished, Unix epoch milliseconds, if it is and that's known. */
+    val finishedAtMillis: Long? = null,
     /** Whether this book is the one loaded in the player. */
     val isPlayingBook: Boolean = false,
     val currentChapterIndex: Int = -1,
@@ -139,6 +142,7 @@ class BookDetailsViewModel
         private val setBookPosition: SetBookPositionUseCase,
         private val bookmarkInteractions: BookmarkInteractions,
         private val snackbar: SnackbarController,
+        private val clock: WallClock,
         private val positionCalculator: PlaybackPositionCalculator = PlaybackPositionCalculator(),
     ) : ViewModel() {
         private val libraryId: String = checkNotNull(savedStateHandle[BOOK_DETAILS_ARG_LIBRARY_ID])
@@ -150,6 +154,7 @@ class BookDetailsViewModel
         private val savedProgress = MutableStateFlow(0.0)
         private val totalSeconds = MutableStateFlow(0.0)
         private val isFinished = MutableStateFlow(false)
+        private val finishedAt = MutableStateFlow<Long?>(null)
         private val pendingDelete = MutableStateFlow<DeleteDownloadTarget?>(null)
         private val pendingChapterSwitch = MutableStateFlow<AudiobookChapter?>(null)
         private val info = MutableStateFlow(BookInfo())
@@ -162,21 +167,29 @@ class BookDetailsViewModel
             val pendingChapterSwitch: AudiobookChapter?,
             val pendingBookmarkJump: Bookmark?,
             val bookmarkToRename: Bookmark?,
+            val finishedAtMillis: Long?,
         )
+
+        private val jumps =
+            combine(pendingChapterSwitch, pendingBookmarkJump) { chapter, bookmark ->
+                chapter to
+                    bookmark
+            }
 
         private val extras =
             combine(
                 info,
                 bookmarkInteractions.observe(audiobookId),
-                pendingChapterSwitch,
-                pendingBookmarkJump,
+                jumps,
                 bookmarkToRename,
-            ) { bookInfo, bookmarkList, chapterSwitch, bookmarkJump, renaming ->
+                finishedAt,
+            ) { bookInfo, bookmarkList, (chapterSwitch, bookmarkJump), renaming, finishedAtMillis ->
                 Extras(
                     info = bookInfo,
                     bookmarks = bookmarkList,
                     pendingChapterSwitch = chapterSwitch,
                     pendingBookmarkJump = bookmarkJump,
+                    finishedAtMillis = finishedAtMillis,
                     // a bookmark deleted meanwhile, here or elsewhere, has nothing left to rename
                     bookmarkToRename =
                         renaming?.takeIf { target ->
@@ -263,6 +276,7 @@ class BookDetailsViewModel
                     pendingChapterSwitch = extra.pendingChapterSwitch,
                     pendingBookmarkJump = extra.pendingBookmarkJump,
                     bookmarkToRename = extra.bookmarkToRename,
+                    finishedAtMillis = extra.finishedAtMillis.takeIf { state.isFinished },
                 )
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BookDetailsUiState())
 
@@ -362,10 +376,17 @@ class BookDetailsViewModel
             val book = book.value ?: return
             val total = totalSeconds.value.takeIf { it > 0 } ?: return
             val previous = currentPlace()
+            val now = clock.nowMillis()
             stopIfLoaded(book.id)
-            showPlace(Place(positionSeconds = 0.0, isFinished = true))
+            showPlace(Place(positionSeconds = 0.0, isFinished = true, finishedAtMillis = now))
             viewModelScope.launch {
-                setBookPosition(libraryId, book.id, positionSeconds = total, totalSeconds = total)
+                setBookPosition(
+                    libraryId,
+                    book.id,
+                    positionSeconds = total,
+                    totalSeconds = total,
+                    finishedAtMillis = now,
+                )
                 offerUndo(R.string.book_details_marked_finished, previous)
             }
         }
@@ -378,7 +399,7 @@ class BookDetailsViewModel
             val book = book.value ?: return
             val previous = currentPlace()
             stopIfLoaded(book.id)
-            showPlace(Place(positionSeconds = 0.0, isFinished = false))
+            showPlace(Place(positionSeconds = 0.0, isFinished = false, finishedAtMillis = null))
             val total = totalSeconds.value.takeIf { it > 0 }
             val message =
                 if (previous.isFinished) {
@@ -395,14 +416,21 @@ class BookDetailsViewModel
         private data class Place(
             val positionSeconds: Double,
             val isFinished: Boolean,
+            val finishedAtMillis: Long?,
         )
 
         private fun currentPlace(): Place =
             uiState.value.let {
-                Place(positionSeconds = if (it.isFinished) 0.0 else it.progressSeconds, isFinished = it.isFinished)
+                Place(
+                    positionSeconds = if (it.isFinished) 0.0 else it.progressSeconds,
+                    isFinished = it.isFinished,
+                    finishedAtMillis = it.finishedAtMillis,
+                )
             }
 
         private fun showPlace(place: Place) {
+            // the date first, so a book showing finished never shows it without its date
+            finishedAt.value = place.finishedAtMillis
             savedProgress.value = place.positionSeconds
             isFinished.value = place.isFinished
         }
@@ -435,7 +463,13 @@ class BookDetailsViewModel
             showPlace(place)
             viewModelScope.launch {
                 val position = if (place.isFinished && total != null) total else place.positionSeconds
-                setBookPosition(libraryId, book.id, positionSeconds = position, totalSeconds = total)
+                setBookPosition(
+                    libraryId,
+                    book.id,
+                    positionSeconds = position,
+                    totalSeconds = total,
+                    finishedAtMillis = place.finishedAtMillis.takeIf { place.isFinished },
+                )
             }
         }
 
@@ -594,12 +628,14 @@ class BookDetailsViewModel
                     if (progress != null && resume != null) {
                         savedProgress.update { resume }
                         isFinished.update { progress.isFinished }
+                        finishedAt.update { null }
                         if (totalSeconds.value <= 0) {
                             totalSeconds.update { progress.durationSeconds ?: 0.0 }
                         }
                     } else if (progress != null) {
                         savedProgress.update { 0.0 }
                         isFinished.update { progress.isFinished }
+                        finishedAt.update { progress.finishedAtMillis.takeIf { progress.isFinished } }
                     }
                 }
         }

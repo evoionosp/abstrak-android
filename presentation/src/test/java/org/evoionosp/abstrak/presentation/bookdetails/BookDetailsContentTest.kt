@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.presentation.bookdetails
 
+import android.text.format.DateUtils
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -122,9 +123,16 @@ class BookDetailsContentTest {
     }
 
     @Test
-    fun `a finished book plays again and can be marked not finished`() {
-        show(state(isFinished = true))
-        composeRule.onNodeWithText(string(R.string.book_details_finished)).assertIsDisplayed()
+    fun `a finished book says when, plays again and can be marked not finished`() {
+        val finishedAt = 1_795_000_000_000L
+        show(state(isFinished = true).copy(finishedAtMillis = finishedAt))
+        val finishedText =
+            DateUtils.formatDateTime(
+                composeRule.activity,
+                finishedAt,
+                DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_TIME,
+            )
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.book_details_finished_on, finishedText)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.book_details_listen_again)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.book_details_mark_not_finished)).performClick()
         assertEquals(listOf(BookDetailsAction.ResetProgress), actions)

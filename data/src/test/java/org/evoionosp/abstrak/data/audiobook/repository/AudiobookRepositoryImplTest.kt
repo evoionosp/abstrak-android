@@ -523,6 +523,50 @@ class AudiobookRepositoryImplTest {
         }
 
     @Test
+    fun `progress keeps when the book was finished, and a finishing save sends it`() =
+        runTest(testDispatcher) {
+            serverRule.enqueueJson(
+                200,
+                """{"currentTime": 600.0, "duration": 600.0, "isFinished": true, "lastUpdate": 1700000000500, "finishedAt": 1700000000000}""",
+            )
+            val fetched =
+                repository.fetchProgress(baseUrl = serverRule.baseUrl(), accessToken = "token", audiobookId = "item1")
+            assertEquals(1_700_000_000_000L, (fetched as DomainResult.Success).data?.finishedAtMillis)
+            serverRule.takeRequest()
+            serverRule.enqueueJson(200, "{}")
+            serverRule.enqueueJson(200, "{}")
+            serverRule.enqueueJson(200, "{}")
+            repository.saveProgress(
+                baseUrl = serverRule.baseUrl(),
+                accessToken = "token",
+                audiobookId = "item1",
+                progress = PlaybackProgress(600.0, 600.0, true, lastUpdateMillis = 1_800_000_000_000L),
+            )
+            assertEquals(1_800_000_000_000L, JSONObject(serverRule.takeRequest().body.readUtf8()).getLong("finishedAt"))
+            repository.saveProgress(
+                baseUrl = serverRule.baseUrl(),
+                accessToken = "token",
+                audiobookId = "item1",
+                progress =
+                    PlaybackProgress(
+                        600.0,
+                        600.0,
+                        true,
+                        lastUpdateMillis = 1_800_000_000_000L,
+                        finishedAtMillis = 1_700_000_000_000L,
+                    ),
+            )
+            assertEquals(1_700_000_000_000L, JSONObject(serverRule.takeRequest().body.readUtf8()).getLong("finishedAt"))
+            repository.saveProgress(
+                baseUrl = serverRule.baseUrl(),
+                accessToken = "token",
+                audiobookId = "item1",
+                progress = PlaybackProgress(300.0, 600.0, false, lastUpdateMillis = 1_800_000_000_000L),
+            )
+            assertFalse(JSONObject(serverRule.takeRequest().body.readUtf8()).has("finishedAt"))
+        }
+
+    @Test
     fun `saveProgress posts derived ratio and honors offline`() =
         runTest(testDispatcher) {
             serverRule.enqueueJson(200, "{}")

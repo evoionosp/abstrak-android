@@ -18,12 +18,16 @@ class SetBookPositionUseCase
         private val getValidSessionUseCase: GetValidSessionUseCase,
         private val clock: WallClock,
     ) {
-        /** False when no one is signed in, so nothing could be saved. */
+        /**
+         * False when no one is signed in, so nothing could be saved. [finishedAtMillis] keeps an
+         * earlier finish time when finishing it again (Undo); by default it finished now.
+         */
         suspend operator fun invoke(
             libraryId: String,
             audiobookId: String,
             positionSeconds: Double,
             totalSeconds: Double?,
+            finishedAtMillis: Long? = null,
         ): Boolean {
             val session = getValidSessionUseCase() ?: return false
             savePlaybackProgress(
@@ -34,6 +38,7 @@ class SetBookPositionUseCase
                 absoluteSeconds = positionSeconds.coerceAtLeast(0.0),
                 totalSeconds = totalSeconds,
                 updatedAtMillis = clock.nowMillis(),
+                finishedAtMillis = finishedAtMillis,
             )
             return true
         }

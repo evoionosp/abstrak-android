@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.presentation.bookdetails.components
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,10 +16,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -30,6 +33,7 @@ import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsUiState
 import org.evoionosp.abstrak.presentation.bookdetails.BookInfo
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakShapes
+import org.evoionosp.abstrak.presentation.designsystem.theme.extendedColors
 import org.evoionosp.abstrak.presentation.ui.book.BookCover
 import org.evoionosp.abstrak.presentation.ui.book.BookProgressBar
 
@@ -153,14 +157,16 @@ internal fun BookProgressSummary(
                     Icon(
                         imageVector = Icons.Rounded.TaskAlt,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.extendedColors.success,
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = stringResource(R.string.book_details_finished),
+                        text = finishedLabel(state.finishedAtMillis),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             } else {
@@ -184,6 +190,23 @@ internal fun BookProgressSummary(
             }
         }
     }
+}
+
+/** "Finished", and when if known: "Finished · Nov 26, 2026, 3:49 PM", in the device's 12 or 24 hour clock. */
+@Composable
+private fun finishedLabel(finishedAtMillis: Long?): String {
+    val finishedAt = finishedAtMillis ?: return stringResource(R.string.book_details_finished)
+    val context = LocalContext.current
+    val formatted =
+        remember(finishedAt, context) {
+            DateUtils.formatDateTime(
+                context,
+                finishedAt,
+                DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH or
+                    DateUtils.FORMAT_SHOW_TIME,
+            )
+        }
+    return stringResource(R.string.book_details_finished_on, formatted)
 }
 
 @Composable

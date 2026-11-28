@@ -35,7 +35,17 @@ class SetBookPositionUseCaseTest {
             assertTrue(saved.isFinished)
             assertEquals(300.0, saved.currentTimeSeconds, 0.0)
             assertEquals(NOW, saved.lastUpdateMillis)
+            assertEquals(NOW, saved.finishedAtMillis)
             assertEquals(RecordedListeningProgress("lib-1", "book-1", 300.0, true), repository.recordedProgress.single())
+        }
+
+    @Test
+    fun `finishing it again can keep when it was first finished`() =
+        runTest {
+            useCase()("lib-1", "book-1", positionSeconds = 300.0, totalSeconds = 300.0, finishedAtMillis = 42L)
+            val saved = repository.savedProgress.single()
+            assertEquals(NOW, saved.lastUpdateMillis)
+            assertEquals(42L, saved.finishedAtMillis)
         }
 
     @Test
@@ -45,6 +55,7 @@ class SetBookPositionUseCaseTest {
             val saved = repository.savedProgress.single()
             assertFalse(saved.isFinished)
             assertEquals(0.0, saved.currentTimeSeconds, 0.0)
+            assertEquals(null, saved.finishedAtMillis)
         }
 
     @Test

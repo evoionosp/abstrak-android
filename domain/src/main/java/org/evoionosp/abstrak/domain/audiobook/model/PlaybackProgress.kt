@@ -10,6 +10,8 @@ data class PlaybackProgress(
      * the server's lastUpdate for progress fetched from it. Zero means unknown.
      */
     val lastUpdateMillis: Long = 0L,
+    /** When the book was finished, in Unix epoch milliseconds, as the server keeps it; null if it isn't, or unknown. */
+    val finishedAtMillis: Long? = null,
 ) {
     val resumeSeconds: Double?
         get() = currentTimeSeconds.takeIf { !isFinished && it > 0 }

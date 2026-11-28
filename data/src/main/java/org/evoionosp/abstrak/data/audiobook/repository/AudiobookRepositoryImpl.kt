@@ -432,6 +432,7 @@ class AudiobookRepositoryImpl
                             durationSeconds = dto.duration,
                             isFinished = dto.isFinished ?: false,
                             lastUpdateMillis = dto.lastUpdate ?: 0L,
+                            finishedAtMillis = dto.finishedAt?.takeIf { dto.isFinished == true && it > 0L },
                         ),
                     )
                 } catch (exception: HttpException) {
@@ -512,6 +513,10 @@ class AudiobookRepositoryImpl
                                     progress = ratio,
                                     isFinished = progress.isFinished,
                                     lastUpdate = progress.lastUpdateMillis.takeIf { it > 0L },
+                                    // a finishing save finished it when recorded, unless it says otherwise
+                                    finishedAt =
+                                        (progress.finishedAtMillis ?: progress.lastUpdateMillis)
+                                            .takeIf { progress.isFinished && it > 0L },
                                 ),
                         )
                     if (response.isSuccessful) {
