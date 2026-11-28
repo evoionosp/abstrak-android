@@ -3,7 +3,6 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.download.DownloadScopeCalculator
-import org.evoionosp.abstrak.domain.download.model.DownloadStatus
 import org.evoionosp.abstrak.domain.download.repository.DownloadRepository
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 
@@ -36,13 +35,7 @@ class DownloadBookUseCase
                 audiobookRepository.observeAudiobookDetail(libraryId, audiobookId).first()
                     ?: return DownloadBookResult.NoPlayableTracks
             if (detail.tracks.isEmpty()) return DownloadBookResult.NoPlayableTracks
-            val completed =
-                downloadRepository
-                    .observeTrackDownloads(audiobookId)
-                    .first()
-                    .filter { it.status == DownloadStatus.COMPLETED }
-                    .map { it.trackIndex }
-                    .toSet()
+            val completed = downloadRepository.usableTrackIndexes(audiobookId)
             val indexes =
                 scopeCalculator.bookTrackIndexes(
                     chapters = detail.chapters,

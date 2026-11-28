@@ -90,13 +90,13 @@ class DownloadRepositoryImpl
             if (trackIndexes.isEmpty()) return
             withContext(ioDispatcher) {
                 val rows = trackDownloadDao.getForBook(audiobookId)
-                val completed =
-                    rows
-                        .filter { it.status == DownloadStatus.COMPLETED.name }
-                        .map { it.trackIndex }
-                        .toSet()
-                val fresh = trackIndexes.filter { it !in completed }
+                val usable = rows.filter { isUsable(it) }.map { it.trackIndex }.toSet()
+                val fresh = trackIndexes.filter { it !in usable }
                 if (fresh.isEmpty()) return@withContext
+                // a download that can't play any more (gone, unreadable, or replaced on the server) starts over
+                rows
+                    .filter { it.status == DownloadStatus.COMPLETED.name && it.trackIndex in fresh }
+                    .forEach { trackDownloadDao.deleteTrack(it.audiobookId, it.trackIndex) }
                 trackDownloadDao.insertIgnore(
                     fresh.map { queuedRow(audiobookId, it, wifiOnly, now()) },
                 )
@@ -192,18 +192,16 @@ class DownloadRepositoryImpl
         ): String? =
             withContext(ioDispatcher) {
                 val row = trackDownloadDao.getTrack(audiobookId, trackIndex) ?: return@withContext null
-                if (row.status != DownloadStatus.COMPLETED.name) return@withContext null
-                val path = row.localPath?.takeIf(::isPlayableDownload) ?: return@withContext null
-                if (isStaleIdentity(row)) return@withContext null
-                path
+                row.localPath?.takeIf { isUsable(row) }
             }
 
         override suspend fun reconcileStorage() {
             withContext(ioDispatcher) {
                 trackDownloadDao.requeueStaleDownloading(now() - STALE_DOWNLOADING_MILLIS, now())
                 val rows = trackDownloadDao.getAll()
+                // downloads that can't play any more stop showing as downloaded, so they can download again
                 rows
-                    .filter { it.status == DownloadStatus.COMPLETED.name && !isPlayableDownload(it.localPath) }
+                    .filter { it.status == DownloadStatus.COMPLETED.name && !isUsable(it) }
                     .forEach { trackDownloadDao.deleteTrack(it.audiobookId, it.trackIndex) }
                 val referenced =
                     buildSet {
@@ -266,6 +264,19 @@ class DownloadRepositoryImpl
                 wifiOnly = active.any { it.wifiOnly },
             )
         }
+
+        override suspend fun usableTrackIndexes(audiobookId: String): Set<Int> =
+            withContext(ioDispatcher) {
+                trackDownloadDao
+                    .getForBook(audiobookId)
+                    .filter { isUsable(it) }
+                    .map { it.trackIndex }
+                    .toSet()
+            }
+
+        /** The one rule for a download that plays: finished, still there and readable, and the server's version. */
+        private suspend fun isUsable(row: TrackDownloadEntity): Boolean =
+            row.status == DownloadStatus.COMPLETED.name && isPlayableDownload(row.localPath) && !isStaleIdentity(row)
 
         private suspend fun isStaleIdentity(row: TrackDownloadEntity): Boolean {
             val stored = row.trackIno ?: return false

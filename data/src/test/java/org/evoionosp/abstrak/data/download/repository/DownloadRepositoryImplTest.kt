@@ -105,10 +105,12 @@ class DownloadRepositoryImplTest {
         )
     }
 
+    private fun playableFile(trackIndex: Int): String = tempDir.newFile("track_$trackIndex.mp3").apply { writeText("audio") }.absolutePath
+
     @Test
     fun `enqueueTracks inserts queued rows and schedules fresh ones`() =
         runTest {
-            dao.upsert(testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.COMPLETED))
+            dao.upsert(testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.COMPLETED, localPath = playableFile(0)))
             repository.enqueueTracks("book-1", listOf(0, 1, 2), wifiOnly = false)
             assertEquals(
                 listOf("COMPLETED", "QUEUED", "QUEUED"),
@@ -156,9 +158,20 @@ class DownloadRepositoryImplTest {
         }
 
     @Test
+    fun `a download that can't play any more downloads again`() =
+        runTest {
+            // finished, but its file is gone
+            dao.upsert(testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.COMPLETED, localPath = "/gone/track_0.mp3"))
+            repository.enqueueTracks("book-1", listOf(0), wifiOnly = false)
+            assertEquals(listOf("QUEUED"), dao.getForBook("book-1").map { it.status })
+            assertEquals(listOf(FakeDownloadWorkScheduler.Scheduled("book-1", listOf(0), false)), scheduler.scheduled)
+            assertEquals(emptySet<Int>(), repository.usableTrackIndexes("book-1"))
+        }
+
+    @Test
     fun `enqueueTracks schedules nothing when all are complete`() =
         runTest {
-            dao.upsert(testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.COMPLETED))
+            dao.upsert(testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.COMPLETED, localPath = playableFile(0)))
             repository.enqueueTracks("book-1", listOf(0), wifiOnly = false)
             assertEquals(emptyList<FakeDownloadWorkScheduler.Scheduled>(), scheduler.scheduled)
         }
