@@ -1,6 +1,7 @@
 package org.evoionosp.abstrak.domain.testing
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
@@ -270,6 +271,9 @@ class FakeDownloadRepository : DownloadRepository {
     val localFiles = mutableMapOf<Pair<String, Int>, String>()
     var reconcileCount = 0
 
+    /** Finished downloads that can't play any more (their file gone, or the server's replaced): book to track. */
+    val unusable = mutableSetOf<Pair<String, Int>>()
+
     fun setTracks(
         audiobookId: String,
         downloads: List<TrackDownload>,
@@ -279,6 +283,13 @@ class FakeDownloadRepository : DownloadRepository {
 
     override fun observeTrackDownloads(audiobookId: String): Flow<List<TrackDownload>> =
         trackFlows.getOrPut(audiobookId) { MutableStateFlow(emptyList()) }
+
+    override suspend fun usableTrackIndexes(audiobookId: String): Set<Int> =
+        observeTrackDownloads(audiobookId)
+            .first()
+            .filter { it.status == DownloadStatus.COMPLETED && (audiobookId to it.trackIndex) !in unusable }
+            .map { it.trackIndex }
+            .toSet()
 
     override fun observeDownloadedBooks(): Flow<List<DownloadedBook>> = downloadedBooksFlow
 

@@ -1,7 +1,5 @@
 package org.evoionosp.abstrak.domain.download.repository
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
-import org.evoionosp.abstrak.domain.download.model.DownloadStatus
 import org.evoionosp.abstrak.domain.download.model.DownloadedBook
 import org.evoionosp.abstrak.domain.download.model.StorageUsage
 import org.evoionosp.abstrak.domain.download.model.TrackDownload
@@ -11,14 +9,10 @@ interface DownloadRepository {
 
     /**
      * The book's tracks that play from the device: downloaded, still there and readable, and still
-     * the version the server has. Downloading the book or a chapter fetches the rest again.
+     * the version the server has. Downloading the book or a chapter fetches the rest again. No
+     * default: a finished row alone doesn't say a track can play.
      */
-    suspend fun usableTrackIndexes(audiobookId: String): Set<Int> =
-        observeTrackDownloads(audiobookId)
-            .first()
-            .filter { it.status == DownloadStatus.COMPLETED }
-            .map { it.trackIndex }
-            .toSet()
+    suspend fun usableTrackIndexes(audiobookId: String): Set<Int>
 
     fun observeDownloadedBooks(): Flow<List<DownloadedBook>>
 
