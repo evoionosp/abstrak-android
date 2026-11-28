@@ -3,6 +3,7 @@ import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -20,6 +21,7 @@ import com.materialkolor.material3.ktx.animateColorScheme
 internal const val COLOR_SCHEME_ANIMATION_MILLIS = 300
 
 /** Whether this device can take the app's colors from the wallpaper, as Android 12 and later can. */
+@ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
 fun isDynamicColorSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
 /**
