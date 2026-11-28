@@ -106,6 +106,7 @@ class PlaybackService : MediaLibraryService() {
                 .build()
         }
 
+        @OptIn(UnstableApi::class)
         override fun onCustomCommand(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
