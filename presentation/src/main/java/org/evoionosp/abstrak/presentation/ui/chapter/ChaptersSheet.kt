@@ -109,7 +109,6 @@ private fun ChaptersList(
     ) {
         itemsIndexed(
             items = chapters,
-            key = { index, _ -> index },
             contentType = { _, _ -> "chapter" },
         ) { index, chapter ->
             val isCurrent = index == currentChapterIndex
