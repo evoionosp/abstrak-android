@@ -3,11 +3,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
@@ -33,8 +36,15 @@ class ProfileViewModel
 
         private val _isLoggingOut = MutableStateFlow(false)
         val isLoggingOut: StateFlow<Boolean> = _isLoggingOut.asStateFlow()
+        private val _loggedOut = Channel<Unit>(Channel.BUFFERED)
 
-        fun logout(onComplete: () -> Unit) {
+        /**
+         * Once the logout finished, for whichever screen shows it then: one rotated during the logout
+         * still hears it, where a callback would have run the old screen's.
+         */
+        val loggedOut: Flow<Unit> = _loggedOut.receiveAsFlow()
+
+        fun logout() {
             if (_isLoggingOut.value) return
             viewModelScope.launch {
                 _isLoggingOut.value = true
@@ -43,7 +53,7 @@ class ProfileViewModel
                 } finally {
                     _isLoggingOut.value = false
                 }
-                onComplete()
+                _loggedOut.send(Unit)
             }
         }
     }

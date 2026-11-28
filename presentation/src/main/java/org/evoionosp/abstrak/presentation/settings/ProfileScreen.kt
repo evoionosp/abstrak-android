@@ -20,6 +20,7 @@ import org.evoionosp.abstrak.presentation.designsystem.component.list.AbstrakLis
 import org.evoionosp.abstrak.presentation.designsystem.component.list.AbstrakListItemDefaults
 import org.evoionosp.abstrak.presentation.designsystem.component.list.ListGroup
 import org.evoionosp.abstrak.presentation.designsystem.component.list.NavigationListItem
+import org.evoionosp.abstrak.presentation.ui.event.ObserveAsEvents
 
 /** The Profile page, opened from the profile sheet's account row: who is signed in, where, and logging out. */
 @Composable
@@ -33,6 +34,10 @@ fun ProfileRoute(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isLoggingOut by viewModel.isLoggingOut.collectAsStateWithLifecycle()
     var showLogoutDialog by rememberSaveable { mutableStateOf(false) }
+    ObserveAsEvents(viewModel.loggedOut) {
+        showLogoutDialog = false
+        onLoggedOut()
+    }
     ProfileScreen(
         state = state,
         onBackClick = onBackClick,
@@ -45,12 +50,7 @@ fun ProfileRoute(
             title = stringResource(R.string.logout_confirm_title),
             message = stringResource(R.string.logout_confirm_message),
             confirmLabel = stringResource(R.string.preferences_logout),
-            onConfirm = {
-                viewModel.logout {
-                    showLogoutDialog = false
-                    onLoggedOut()
-                }
-            },
+            onConfirm = viewModel::logout,
             onDismiss = { showLogoutDialog = false },
             destructive = true,
             inProgress = isLoggingOut,

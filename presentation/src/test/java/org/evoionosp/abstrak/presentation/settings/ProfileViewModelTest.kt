@@ -24,7 +24,6 @@ import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -61,7 +60,7 @@ class ProfileViewModelTest {
             viewModel.uiState.test {
                 skipItems(1)
                 assertEquals("abstrak", awaitItem().username)
-                viewModel.logout {}
+                viewModel.logout()
                 advanceUntilIdle()
                 assertEquals(ProfileUiState(), awaitItem())
                 cancelAndIgnoreRemainingEvents()
@@ -73,17 +72,17 @@ class ProfileViewModelTest {
         runTest {
             val sessionStore = FakeSessionStore(signedInSession())
             val viewModel = viewModel(sessionStore)
-            var completed = false
             viewModel.isLoggingOut.test {
                 assertEquals(false, awaitItem())
-                viewModel.logout { completed = true }
+                viewModel.logout()
                 runCurrent()
                 assertEquals(true, awaitItem())
                 advanceUntilIdle()
                 assertEquals(false, awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }
-            assertTrue(completed)
+            // whichever screen shows the profile then hears it's done
+            viewModel.loggedOut.test { awaitItem() }
             assertNull(sessionStore.session.first())
         }
 
@@ -102,9 +101,9 @@ class ProfileViewModelTest {
                             gate.await()
                         },
                 )
-            viewModel.logout { }
+            viewModel.logout()
             runCurrent()
-            viewModel.logout { }
+            viewModel.logout()
             runCurrent()
             gate.complete(Unit)
             advanceUntilIdle()
