@@ -94,6 +94,15 @@ class PlaybackBookmarksTest {
         }
 
     @Test
+    fun `while the next book loads, it bookmarks nothing and says the book is still loading`() =
+        runTest {
+            val loading = PlaybackState(audiobook = book, isPreparing = true, currentBookPositionSeconds = 30.0)
+            assertNull(bookmarks(loading, playerPositionSeconds = null).addAtPlaybackPosition())
+            assertEquals(emptyList<Bookmark>(), repository.bookmarks.value)
+            assertEquals("The book is still loading. Bookmark it once it plays.", ShadowToast.getTextOfLatestToast())
+        }
+
+    @Test
     fun `with no book loaded, nothing happens`() =
         runTest {
             assertNull(bookmarks(PlaybackState(), playerPositionSeconds = null).addAtPlaybackPosition())

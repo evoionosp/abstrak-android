@@ -4,4 +4,6 @@
     <string name="playback_bookmark_added">Bookmarked: %1$s</string>
     <string name="playback_bookmark_already_here">This moment is already bookmarked</string>
     <string name="playback_bookmark_not_saved">Couldn\'t save the bookmark on this device</string>
+    <!-- The bookmark button was pressed while the next book was still loading: there's no place in it to bookmark yet. -->
+    <string name="playback_bookmark_book_loading">The book is still loading. Bookmark it once it plays.</string>
 </resources>

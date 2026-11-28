@@ -223,6 +223,27 @@ class NowPlayingViewModelTest {
         }
 
     @Test
+    fun `adding a bookmark while the book loads adds nothing and says it's still loading`() =
+        runTest {
+            val book = testAudiobook(id = "book-1").copy(title = "Dune")
+            val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
+            // the start it was asked to play from shows, but the player still holds the last book
+            every { connection.playbackState } returns
+                MutableStateFlow(PlaybackState(audiobook = book, isPreparing = true, currentBookPositionSeconds = 30.0))
+            val observe = mockk<ObserveAudiobookDetailUseCase>()
+            every { observe(any(), any()) } returns flowOf(null)
+            val bookmarks = FakeBookmarkRepository()
+            val viewModel = viewModel(connection, observe, bookmarkRepository = bookmarks)
+            advanceUntilIdle()
+            viewModel.bookmarkMessages.test {
+                viewModel.addBookmark()
+                advanceUntilIdle()
+                assertEquals(SnackbarMessage(UiText.Resource(R.string.bookmark_book_loading)), awaitItem())
+            }
+            assertEquals(emptyList<Bookmark>(), bookmarks.bookmarks.value)
+        }
+
+    @Test
     fun `adding where the second already has a bookmark says so and adds nothing`() =
         runTest {
             val (connection, observe) = playingBook(positionSeconds = 252.2)

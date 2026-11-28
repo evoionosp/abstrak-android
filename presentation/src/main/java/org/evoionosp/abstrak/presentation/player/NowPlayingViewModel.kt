@@ -224,10 +224,18 @@ class NowPlayingViewModel
             playbackConnection.cancelSleepTimer()
         }
 
-        /** Bookmarks where playback is now, offering to rename it right away. */
+        /**
+         * Bookmarks where playback is now, offering to rename it right away. While the book loads
+         * there's no place in it yet (the player still holds the last one), so it says so instead,
+         * as the notification's button does.
+         */
         fun addBookmark() {
             val playback = playbackState.value
             val audiobook = playback.audiobook ?: return
+            if (playback.isPreparing) {
+                bookmarkList.show(SnackbarMessage(UiText.Resource(R.string.bookmark_book_loading)))
+                return
+            }
             val positionSeconds = playback.currentBookPositionSeconds
             viewModelScope.launch {
                 when (val result = bookmarks.add(audiobook.id, audiobook.title, chapters.value, positionSeconds)) {

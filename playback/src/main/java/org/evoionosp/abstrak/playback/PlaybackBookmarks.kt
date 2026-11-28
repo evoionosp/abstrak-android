@@ -32,11 +32,15 @@ class PlaybackBookmarks
         private val observeAudiobookDetail: ObserveAudiobookDetailUseCase,
         private val addBookmark: AddBookmarkUseCase,
     ) {
-        /** Null when no book is loaded. */
+        /** Null when no book is loaded, or one is still loading (which says so). */
         suspend fun addAtPlaybackPosition(): AddBookmarkResult? {
             val state = playbackConnection.playbackState.value
-            // while a book loads the player still holds the last one, so there's no place to bookmark yet
-            if (state.isPreparing) return null
+            // while a book loads the player still holds the last one, so there's no place to bookmark
+            // yet: Now Playing says the same
+            if (state.isPreparing) {
+                Toast.makeText(context, R.string.playback_bookmark_book_loading, Toast.LENGTH_SHORT).show()
+                return null
+            }
             val audiobook = state.audiobook ?: return null
             val positionSeconds = playbackConnection.currentBookPositionSeconds() ?: state.currentBookPositionSeconds
             val chapters = observeAudiobookDetail(audiobook.libraryId, audiobook.id).first()?.chapters.orEmpty()
