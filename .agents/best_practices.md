@@ -17,7 +17,7 @@
 - Prefer explicit sealed models when state transitions matter.
 - Expose screen state as read-only `StateFlow` backed by private `MutableStateFlow`.
 - For one-off events (navigation, snackbars, transient UI actions), choose the delivery on purpose: a `Channel` exposed with `receiveAsFlow` when the event must wait for its collector (app snackbars, download and storage results), a `SharedFlow` without replay when it means nothing once no one shows it (bookmark messages, which would otherwise show later out of context). Collect either lifecycle-aware (`ObserveAsEvents`, `repeatOnLifecycle`).
-- Work that must outlive the screen that started it (an Undo, a progress change, a delete) runs on the application scope (`@Named("application_scope")`), never only in `viewModelScope`.
+- Work that must outlive the screen that started it (an Undo, a progress change, a delete) runs on the application scope (`@Named("application_scope")`), never only in `viewModelScope`. When a screen hears back from it, launch it there on the main dispatcher (`@Named("main")`, as `BookPlaceEditor` does), so the screen's state is only touched on the main thread. The scope logs a failed job instead of crashing.
 - Show every snackbar through the injected `SnackbarController` (`ui.message`; composables use `LocalSnackbarController`) with a type: `error` for failures, `warning` (orange) for things the user should know but didn't fail, `success` (green) for completed actions, `info` otherwise. Text is `UiText`, so ViewModels never hold a Context. The app shell shows them all in `AbstrakSnackbar`. Layers below presentation report events (e.g. `PlaybackConnection.notices`) and a ViewModel maps them to messages.
 - Do not expose `MutableStateFlow` or `MutableSharedFlow` publicly.
 
@@ -35,7 +35,7 @@
 - Local data belongs to one account (`SessionStore.dataOwner`): signing in as another account clears it first (`ClearAccountDataUseCase`) and installs nothing if that fails, an expired session never clears it, and a logout keeps the owner until its wipe succeeds.
 - Work that outlives the moment it was asked for (a delayed action, a worker, a queued send) carries the sign-in it was made for (`LoginSession.signInKey`) or its access token, and checks it at the boundary where it acts (`SessionOwnership.isCurrent`, `SetBookPositionUseCase(expectedSignInKey)`). Read queued work after the session that will send it is in hand.
 - Write data a server request brought back through `withTransactionIfOwned` with that request's access token, so an answer that arrives after a sign-out or another sign-in writes nothing.
-- Progress saves go through `SavePlaybackProgressUseCase`: one at a time, the newest winning per book, written to the queue before they're sent. Never write the queue around it. Local writes of where books are (the shelf and the queue) run under `AccountDataLock` with the ownership check inside it, and never hold it across a request.
+- Progress saves go through `SavePlaybackProgressUseCase`: one at a time, the newest winning per book, written to the queue before they're sent. Never write the queue around it. Which save is newest is the order positions were read in: take `ProgressReadOrder.next()` when you read the position, alongside its wall time, never compare wall-clock times for it. Progress reaches the server one book at a time, under the delivery lock a fresh save and the background sync share. Local writes of where books are (the shelf and the queue) run under `AccountDataLock` with the ownership check inside it, and never hold it across a request.
 - A 401 that survives the authenticator isn't the session's end while a session remains (its refresh failed for now): keep the change queued and retry. Only a reply no retry can change (a 404, or a 403 for one item) settles it for good.
 - Prefer offline-first reads backed by local storage where practical.
 - Use stale-while-revalidate behavior where it fits the product: show cached data quickly, then refresh in background.
@@ -61,7 +61,8 @@
 - User data the server also keeps (progress, bookmarks) changes on the device first and syncs through a queue: mark the row pending, deliver it from a unique WorkManager job, and treat a send as done only when the row didn't change meanwhile (see `BookmarkRepositoryImpl`).
 - Persist playback position and queue state centrally.
 - Treat local/offline media as first-class data, not a later patch. Whether a download can play is decided once, in `DownloadRepositoryImpl.isUsable`, and every reader (screens, enqueue, playback) gets that answer.
-- A playback command for a particular book names it (`seekToBookSeconds(expectedAudiobookId)`), and the player ignores seeks while a book prepares: the book shown then isn't the one loaded.
+- A playback command for a particular book names it (`seekToBookSeconds(expectedAudiobookId)`), and the player ignores seeks while a book prepares: the book shown then isn't the one loaded. A place picked in the preparing book itself is where it starts.
+- `PlaybackConnection` saves for the pauses and seeks it makes itself and its listener saves those from outside the app. A MediaController reports an app seek twice (while seeking, and when the session confirms it), so mark both as the app's (`seekHere` with where it lands), never only the first. Test listener-driven behavior over a real controller (`PlaybackConnectionControllerTest`), not only by calling `PlayerListener` by hand.
 
 ## ViewModels and Use Cases
 
@@ -130,7 +131,7 @@
 
 ## Coroutines
 
-- Inject dispatchers instead of hardcoding `Dispatchers.IO` or `Dispatchers.Default` inside classes.
+- Inject dispatchers instead of hardcoding `Dispatchers.IO` or `Dispatchers.Default` inside classes (`@Named("io")`, `"default"`, `"main"`). The exception: composables (`withContext(Dispatchers.Default)` for per-cover color work) and Android-owned components and their scopes (`PlaybackService`, the playback connection's scope) may name `Dispatchers` directly.
 - Never use `GlobalScope`.
 - Do not swallow `CancellationException` inside broad exception handlers.
 - Use structured concurrency for parallel work.

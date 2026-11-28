@@ -17,6 +17,12 @@ Expose Abstrak through Android Auto using the same underlying playback and brows
 - Android Auto should not introduce a second playback stack.
 - Browse content must be intentionally simplified.
 - Offline availability will be especially valuable in car usage.
+- Moving a book from outside the player (Mark finished, Reset progress, their Undo) stops the
+  player first and then saves. That lives in presentation today (`ui/book/BookPlaceEditor`), since
+  Book Details is its only caller; move it below presentation, behind a playback interface as
+  `PlayerLogoutHandler` is, when Auto needs it.
+- Bookmarking from the media notification confirms in a toast (`PlaybackBookmarks`), which isn't
+  seen while driving; the session command already answers with a result Auto can show instead.
 
 ## Exit Criteria
 
