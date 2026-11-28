@@ -21,8 +21,9 @@ sealed interface TokenRefreshResult {
     data object Retryable : TokenRefreshResult
 
     /**
-     * The session the request belonged to was replaced by a sign-in to another account (or a
-     * logout and sign-in) while it was out: it must not be retried with the current session.
+     * The session the request belonged to was replaced by another sign-in (another account, or a
+     * logout and sign-in, even to the same one) while it was out: it must not be retried with the
+     * current session.
      */
     data object Superseded : TokenRefreshResult
 }
@@ -36,7 +37,7 @@ class SessionRefreshCoordinator
     ) : SessionOwnership {
         private val mutex = Mutex()
 
-        /** Access tokens this coordinator replaced, with the account they belonged to (the latest few). */
+        /** Access tokens this coordinator replaced, with the sign-in they belonged to (the latest few). */
         private val rotatedFrom = LinkedHashMap<String, String>()
 
         suspend fun refresh(staleAccessToken: String? = null): TokenRefreshResult =
@@ -45,10 +46,10 @@ class SessionRefreshCoordinator
                     sessionStore.session.first()
                         ?: return@withLock TokenRefreshResult.LoggedOut
                 if (staleAccessToken != null && current.accessToken != staleAccessToken) {
-                    // Another request already refreshed this account's token: retry with the new one.
-                    // A token this account never had belongs to a session since replaced, whose
-                    // request must not go out again as someone else.
-                    return@withLock if (accountOf(staleAccessToken) == current.accountKey) {
+                    // Another request already refreshed this sign-in's token: retry with the new one.
+                    // A token this sign-in never had belongs to a session since replaced, whose
+                    // request must not go out again for the one signed in now.
+                    return@withLock if (signInOf(staleAccessToken) == current.signInKey) {
                         TokenRefreshResult.Refreshed(current)
                     } else {
                         TokenRefreshResult.Superseded
@@ -72,14 +73,14 @@ class SessionRefreshCoordinator
                 }
             }
 
-        /** The signed-in session's token, or one this coordinator rotated away from for that account. */
+        /** The signed-in session's token, or one this coordinator rotated away from during that sign-in. */
         override suspend fun isCurrent(accessToken: String): Boolean {
             val current = sessionStore.session.first() ?: return false
-            return accessToken == current.accessToken || accountOf(accessToken) == current.accountKey
+            return accessToken == current.accessToken || signInOf(accessToken) == current.signInKey
         }
 
         // read without the refresh lock, which a refresh holds across its request
-        private fun accountOf(replacedToken: String): String? = synchronized(rotatedFrom) { rotatedFrom[replacedToken] }
+        private fun signInOf(replacedToken: String): String? = synchronized(rotatedFrom) { rotatedFrom[replacedToken] }
 
         private fun isUnrecoverable(failure: LoginResult.Failure): Boolean {
             if (failure.error == AuthError.INVALID_BASE_URL) return true
@@ -111,10 +112,11 @@ class SessionRefreshCoordinator
             // A logout or another sign-in while the request was out wins over this answer.
             if (!sessionStore.replaceSessionIfCurrent(expected = current, session = rotated)) return replaced()
             synchronized(rotatedFrom) {
-                rotatedFrom[current.accessToken] = current.accountKey
+                rotatedFrom[current.accessToken] = current.signInKey
                 while (rotatedFrom.size > MAX_REMEMBERED_TOKENS) rotatedFrom.remove(rotatedFrom.keys.first())
             }
-            return TokenRefreshResult.Refreshed(sessionStore.session.first() ?: rotated)
+            // the session this refresh put in, not whatever is stored by the time it's read again
+            return TokenRefreshResult.Refreshed(rotated)
         }
 
         /** Signs [current] out, unless a logout or another sign-in already replaced it. */

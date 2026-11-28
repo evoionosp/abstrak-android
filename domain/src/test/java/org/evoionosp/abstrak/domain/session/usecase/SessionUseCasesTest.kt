@@ -17,7 +17,9 @@ import org.evoionosp.abstrak.domain.testing.FakeProgressSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.evoionosp.abstrak.domain.testing.testSaveSessionUseCase
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SessionUseCasesTest {
@@ -71,7 +73,7 @@ class SessionUseCasesTest {
             // the data is still the last account's, so it is removed before anyone else signs in
             assertEquals(session.accountKey, store.dataOwner())
             failing = false
-            assertEquals(someoneElse, save(someoneElse))
+            assertEquals(someoneElse.accessToken, save(someoneElse)?.accessToken)
             assertEquals(1, cleared)
             assertEquals(someoneElse.accountKey, store.dataOwner())
         }
@@ -147,12 +149,25 @@ class SessionUseCasesTest {
         runTest {
             val store = FakeSessionStore(null)
             val stored = testSaveSessionUseCase(store)(session)
-            assertEquals(session, stored)
+            assertEquals(session, stored?.copy(signInId = ""))
             ObserveSessionUseCase(store)().test {
-                assertEquals(session, awaitItem())
+                assertEquals(stored, awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }
-            assertEquals(session, GetCurrentSessionUseCase(store)())
+            assertEquals(stored, GetCurrentSessionUseCase(store)())
+        }
+
+    @Test
+    fun `every sign-in is its own, even to the same account`() =
+        runTest {
+            val store = FakeSessionStore(null)
+            val save = testSaveSessionUseCase(store)
+            val first = save(session)!!
+            store.clearSession()
+            val second = save(session)!!
+            assertTrue(first.signInId.isNotEmpty())
+            assertNotEquals(first.signInKey, second.signInKey)
+            assertEquals(first.accountKey, second.accountKey)
         }
 
     @Test

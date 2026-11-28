@@ -1,4 +1,5 @@
 package org.evoionosp.abstrak.domain.session.usecase
+import java.util.UUID
 import javax.inject.Inject
 import org.evoionosp.abstrak.domain.audiobook.usecase.SchedulePendingProgressSyncUseCase
 import org.evoionosp.abstrak.domain.bookmark.usecase.SchedulePendingBookmarkSyncUseCase
@@ -24,7 +25,8 @@ class SaveSessionUseCase
     ) {
         suspend operator fun invoke(session: LoginSession): LoginSession? {
             if (sessionStore.dataOwner() != session.accountKey && clearAccountData().isNotEmpty()) return null
-            val saved = sessionStore.saveSession(session)
+            // every sign-in is its own, even to the same account: work begun under the last one stops there
+            val saved = sessionStore.saveSession(session.copy(signInId = UUID.randomUUID().toString()))
             // what waited out an expired session goes now, without a retry's backoff
             schedulePendingProgressSync(immediately = true)
             schedulePendingBookmarkSync(immediately = true)

@@ -20,6 +20,7 @@ class SessionDataStore(
         const val USER_ID = "user_id"
         const val USERNAME = "username"
         const val BASE_URL = "base_url"
+        const val SIGN_IN_ID = "sign_in_id"
         const val LAST_SERVER_URL = "last_server_url"
 
         /** Kept through clearSession, like the last server: see SessionStore.dataOwner. */
@@ -34,6 +35,7 @@ class SessionDataStore(
             Keys.USER_ID,
             Keys.USERNAME,
             Keys.BASE_URL,
+            Keys.SIGN_IN_ID,
         )
     private val sessionState by lazy { MutableStateFlow(readSession()) }
     private val lastServerUrlState by lazy { MutableStateFlow(readLastServerUrl()) }
@@ -87,6 +89,7 @@ class SessionDataStore(
             putOptional(Keys.REFRESH_TOKEN, stored.refreshToken)
             putOptional(Keys.USER_ID, stored.userId)
             putOptional(Keys.ACCESS_TOKEN_EXPIRES_AT, stored.accessTokenExpiresAtEpochSeconds)
+            putOptional(Keys.SIGN_IN_ID, stored.signInId)
             putOptional(Keys.LAST_SERVER_URL, stored.baseUrl)
             putString(Keys.DATA_OWNER, stored.accountKey)
         }
@@ -116,6 +119,7 @@ class SessionDataStore(
                         ?: accessToken
                             .takeIf { it.isNotBlank() }
                             ?.let { JwtExpiry.expiresAtEpochSeconds(it) },
+                signInId = preferences.getString(Keys.SIGN_IN_ID, null).orEmpty(),
             )
         return session.takeIf { it.isValid() }
     }

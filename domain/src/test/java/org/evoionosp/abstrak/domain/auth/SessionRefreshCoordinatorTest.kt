@@ -9,6 +9,7 @@ import org.evoionosp.abstrak.domain.auth.model.LoginData
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.auth.repository.AuthRepository
 import org.evoionosp.abstrak.domain.session.LoginSession
+import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.testing.FakeAuthRepository
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.junit.Assert.assertEquals
@@ -125,6 +126,50 @@ class SessionRefreshCoordinatorTest {
             assertTrue(coordinator.isCurrent("other-access"))
             store.clearSession()
             assertFalse(coordinator.isCurrent("other-access"))
+        }
+
+    @Test
+    fun `after a logout and a new sign-in to the same account, a token of the last sign-in neither speaks for it nor retries as it`() =
+        runTest {
+            val store = FakeSessionStore(session(refreshToken = "refresh-1").copy(signInId = "first"))
+            val auth = FakeAuthRepository(rotated)
+            val coordinator = SessionRefreshCoordinator(store, auth)
+            coordinator.refresh(staleAccessToken = "access-1")
+            assertTrue(coordinator.isCurrent("access-1"))
+            store.clearSession()
+            store.saveSession(session(refreshToken = "refresh-3").copy(accessToken = "access-3", signInId = "second"))
+            assertFalse(coordinator.isCurrent("access-1"))
+            assertFalse(coordinator.isCurrent("access-2"))
+            assertTrue(coordinator.isCurrent("access-3"))
+            assertEquals(TokenRefreshResult.Superseded, coordinator.refresh(staleAccessToken = "access-1"))
+            assertEquals(TokenRefreshResult.Superseded, coordinator.refresh(staleAccessToken = "access-2"))
+            assertEquals(1, auth.refreshCallCount)
+        }
+
+    @Test
+    fun `a refresh keeps its sign-in and returns the session it put in, whatever replaced it since`() =
+        runTest {
+            val store =
+                object : SessionStore by FakeSessionStore(session(refreshToken = "refresh-1").copy(signInId = "first")) {
+                    var stored: LoginSession? = null
+
+                    override suspend fun replaceSessionIfCurrent(
+                        expected: LoginSession,
+                        session: LoginSession,
+                    ): Boolean {
+                        if (this.session.first() != expected) return false
+                        saveSession(session)
+                        stored = session
+                        // another sign-in lands right after the refresh's compare-and-set
+                        saveSession(otherAccount)
+                        return true
+                    }
+                }
+            val result = SessionRefreshCoordinator(store, FakeAuthRepository(rotated)).refresh()
+            val refreshed = (result as TokenRefreshResult.Refreshed).session
+            assertEquals("access-2", refreshed.accessToken)
+            assertEquals("first", refreshed.signInId)
+            assertEquals(store.stored, refreshed)
         }
 
     @Test

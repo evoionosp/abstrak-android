@@ -50,6 +50,26 @@ class SessionDataStoreTest {
         }
 
     @Test
+    fun `the sign-in id is kept with the session and goes with it`() =
+        runTest {
+            val store = newStore()
+            store.saveSession(
+                LoginSession(
+                    accessToken = "opaque",
+                    refreshToken = "refresh",
+                    userId = "user1",
+                    username = "shubh",
+                    baseUrl = "https://host",
+                    signInId = "sign-in-1",
+                ),
+            )
+            assertEquals("sign-in-1", newStore().session.first()?.signInId)
+            store.clearSession()
+            store.saveSession(LoginSession("opaque-2", null, "user1", "shubh", "https://host"))
+            assertEquals("", newStore().session.first()?.signInId)
+        }
+
+    @Test
     fun `saveSession stores opaque tokens without expiry`() =
         runTest {
             val store = newStore()

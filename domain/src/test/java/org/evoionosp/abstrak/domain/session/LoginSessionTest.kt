@@ -1,4 +1,5 @@
 package org.evoionosp.abstrak.domain.session
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,6 +18,14 @@ class LoginSessionTest {
     @Test
     fun `isValid ignores expiry so an expired session stays recoverable`() {
         assertTrue(session(expiresAt = nowEpochSeconds - 3_600).isValid())
+    }
+
+    @Test
+    fun `the sign-in key is the sign-in's own, else the account's`() {
+        assertEquals(session().accountKey, session().signInKey)
+        assertEquals("sign-in-1", session().copy(signInId = "sign-in-1").signInKey)
+        // a refresh copies the session, keeping its sign-in
+        assertEquals("sign-in-1", session().copy(signInId = "sign-in-1").copy(accessToken = "new").signInKey)
     }
 
     @Test
