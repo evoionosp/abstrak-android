@@ -99,6 +99,14 @@ class PendingProgressStoreImplTest {
         }
 
     @Test
+    fun `a queued finish keeps when the book was finished`() =
+        runTest(testDispatcher) {
+            val finished = PlaybackProgress(300.0, 300.0, isFinished = true, lastUpdateMillis = 5_000L, finishedAtMillis = 1_000L)
+            store.put("lib-1", "book-1", finished)
+            assertEquals(1_000L, store.get("book-1")!!.progress.finishedAtMillis)
+        }
+
+    @Test
     fun `a failing database loses the save instead of throwing`() =
         runTest(testDispatcher) {
             val fullDisk = mockk<PendingProgressDao>()
