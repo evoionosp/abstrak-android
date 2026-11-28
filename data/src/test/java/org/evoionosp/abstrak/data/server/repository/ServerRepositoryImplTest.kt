@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.evoionosp.abstrak.data.server.remote.api.ServerCheckServiceFactory
+import org.evoionosp.abstrak.data.test.DEAD_URL
 import org.evoionosp.abstrak.data.test.FakeConnectivityObserver
 import org.evoionosp.abstrak.data.test.MockWebServerRule
 import org.evoionosp.abstrak.data.test.testManagedClients
@@ -106,7 +107,7 @@ class ServerRepositoryImplTest {
                 ServerCheckResult.Failure(ServerError.INVALID_BASE_URL),
                 repository.healthCheck(""),
             )
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 ServerCheckResult.Failure(ServerError.NETWORK),
@@ -172,7 +173,7 @@ class ServerRepositoryImplTest {
     @Test
     fun `repositories map network and invalid url failures`() =
         runTest(testDispatcher) {
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 ServerCheckResult.Failure(ServerError.NETWORK),

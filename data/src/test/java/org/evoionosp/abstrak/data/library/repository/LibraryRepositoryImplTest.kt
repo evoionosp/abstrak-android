@@ -9,6 +9,7 @@ import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.local.entity.LibraryEntity
 import org.evoionosp.abstrak.data.library.local.entity.LibrarySyncStateEntity
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
+import org.evoionosp.abstrak.data.test.DEAD_URL
 import org.evoionosp.abstrak.data.test.FakeConnectivityObserver
 import org.evoionosp.abstrak.data.test.MockWebServerRule
 import org.evoionosp.abstrak.data.test.TestDatabase
@@ -156,7 +157,7 @@ class LibraryRepositoryImplTest {
     @Test
     fun `refreshLibraries maps network errors and prefers stale cache`() =
         runTest(testDispatcher) {
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 DomainResult.Failure(CatalogError.NETWORK),

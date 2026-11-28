@@ -17,6 +17,7 @@ import org.evoionosp.abstrak.data.audiobook.local.entity.PendingProgressEntity
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.local.entity.LibrarySyncStateEntity
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
+import org.evoionosp.abstrak.data.test.DEAD_URL
 import org.evoionosp.abstrak.data.test.FakeConnectivityObserver
 import org.evoionosp.abstrak.data.test.MockWebServerRule
 import org.evoionosp.abstrak.data.test.TestDatabase
@@ -679,7 +680,7 @@ class AudiobookRepositoryImplTest {
                     audiobookId = "item1",
                 ),
             )
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 DomainResult.Failure(CatalogError.NETWORK),
@@ -740,7 +741,7 @@ class AudiobookRepositoryImplTest {
                     libraryId = "lib1",
                 ),
             )
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 DomainResult.Failure(CatalogError.NETWORK),
@@ -831,7 +832,7 @@ class AudiobookRepositoryImplTest {
                     libraryId = "lib1",
                 ),
             )
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 DomainResult.Failure(CatalogError.NETWORK),
@@ -864,7 +865,7 @@ class AudiobookRepositoryImplTest {
                     audiobookId = "item1",
                 ),
             )
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 DomainResult.Failure(CatalogError.NETWORK),
@@ -930,7 +931,7 @@ class AudiobookRepositoryImplTest {
                     progress = PlaybackProgress(1.0, 2.0, false),
                 ),
             )
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 DomainResult.Failure(CatalogError.NETWORK),
