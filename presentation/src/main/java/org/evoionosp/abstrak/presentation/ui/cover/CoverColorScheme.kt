@@ -38,32 +38,58 @@ internal fun coverColorScheme(
         specVersion = ColorSpec.SpecVersion.SPEC_2025,
     )
 
+/** A cover's color scheme as it is worked out. */
+internal sealed interface CoverScheme {
+    /** The cover's colors are still being pulled. */
+    data object Pending : CoverScheme
+
+    /** Worked out: [scheme] from the cover's colors, or null when the cover gives none. */
+    data class Ready(
+        val scheme: ColorScheme?,
+    ) : CoverScheme
+}
+
 /**
  * A whole color scheme from [cover]'s colors, at the app's light or dark mode, contrast and
- * Moonless Night, animating in from the app's own scheme once the cover's colors are pulled.
+ * Moonless Night, worked out off the main thread: [CoverScheme.Pending] until then.
  */
 @Composable
-internal fun rememberCoverColorScheme(cover: CoverArt): ColorScheme {
+internal fun rememberCoverScheme(cover: CoverArt): CoverScheme {
     val colorMode = MaterialTheme.colorMode
-    val appScheme = colorMode.settledScheme
-    val art = rememberArtColors(rememberAuthorizedImageRequest(cover))
-    val coverScheme by produceState<ColorScheme?>(
-        initialValue = null,
-        art,
+    val load = rememberArtColorsLoad(rememberAuthorizedImageRequest(cover))
+    val coverScheme by produceState<CoverScheme>(
+        initialValue = CoverScheme.Pending,
+        load,
         colorMode.isDark,
         colorMode.contrastLevel,
         colorMode.moonlessNight,
     ) {
+        if (!load.isDone) return@produceState
         value =
-            art?.let {
-                withContext(Dispatchers.Default) {
-                    coverColorScheme(it, colorMode.isDark, colorMode.contrastLevel, isAmoled = colorMode.moonlessNight)
-                }
-            }
+            CoverScheme.Ready(
+                load.colors?.let {
+                    withContext(Dispatchers.Default) {
+                        coverColorScheme(
+                            it,
+                            colorMode.isDark,
+                            colorMode.contrastLevel,
+                            isAmoled = colorMode.moonlessNight,
+                        )
+                    }
+                },
+            )
     }
-    return animateColorScheme(
-        coverScheme ?: appScheme,
+    return coverScheme
+}
+
+/**
+ * [scheme] as the page's colors, falling back to the app's own while there is none, animating
+ * whenever it changes after that (a new cover, light or dark, contrast).
+ */
+@Composable
+internal fun animateCoverColorScheme(scheme: CoverScheme): ColorScheme =
+    animateColorScheme(
+        (scheme as? CoverScheme.Ready)?.scheme ?: MaterialTheme.colorMode.settledScheme,
         animationSpec = { tween(COLOR_SCHEME_ANIMATION_MILLIS) },
         label = "CoverColors",
     )
-}

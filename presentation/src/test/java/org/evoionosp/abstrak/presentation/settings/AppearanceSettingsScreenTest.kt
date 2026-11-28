@@ -143,7 +143,7 @@ class AppearanceSettingsScreenTest {
         show(SettingsUiState())
         val appIcon = topOf(R.string.preferences_app_icon)
         val nowPlaying = topOf(R.string.preferences_now_playing)
-        val coverTheme = topOf(R.string.now_playing_cover_theme)
+        val coverTheme = topOf(R.string.book_cover_theme)
         val bookProgress = topOf(R.string.preferences_now_playing_book_progress)
         val wavy = topOf(R.string.preferences_now_playing_wavy_seek_bar)
         assertTrue(appIcon < nowPlaying)
@@ -159,7 +159,7 @@ class AppearanceSettingsScreenTest {
             SettingsUiState(useCoverTheme = true, showNowPlayingBookProgress = false, useWavySeekBar = true),
             onAction = { actions += it },
         )
-        switch(R.string.now_playing_cover_theme).assertIsOn().performClick()
+        switch(R.string.book_cover_theme).assertIsOn().performClick()
         switch(R.string.preferences_now_playing_book_progress).assertIsOff().performClick()
         switch(R.string.preferences_now_playing_wavy_seek_bar).assertIsOn().performClick()
         assertEquals(

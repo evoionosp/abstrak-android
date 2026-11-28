@@ -186,6 +186,7 @@ internal fun AbstrakNavHost(
                 onBackClick = { navController.popBackStack() },
                 onOpenPlayer = onOpenPlayer,
                 miniTrailPadding = miniTrailPadding,
+                themeFromCover = settingsState.useCoverTheme,
             )
         }
     }

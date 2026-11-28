@@ -1,5 +1,7 @@
 package org.evoionosp.abstrak.presentation.bookdetails
 import android.content.res.Configuration
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -30,7 +32,9 @@ import org.evoionosp.abstrak.presentation.bookdetails.components.BookDetailsTopB
 import org.evoionosp.abstrak.presentation.designsystem.theme.LocalAbstrakExtendedColors
 import org.evoionosp.abstrak.presentation.designsystem.theme.abstrakExtendedColors
 import org.evoionosp.abstrak.presentation.designsystem.theme.colorMode
-import org.evoionosp.abstrak.presentation.ui.cover.rememberCoverColorScheme
+import org.evoionosp.abstrak.presentation.ui.cover.CoverScheme
+import org.evoionosp.abstrak.presentation.ui.cover.animateCoverColorScheme
+import org.evoionosp.abstrak.presentation.ui.cover.rememberCoverScheme
 import org.evoionosp.abstrak.presentation.ui.image.CoverArt
 
 sealed interface BookDetailsAction {
@@ -78,8 +82,10 @@ sealed interface BookDetailsAction {
 }
 
 /**
- * A book's page, in colors taken from its cover. While the book loads, the back button and a big
- * loading indicator.
+ * A book's page, in colors taken from its cover when [themeFromCover] (the Book cover theme
+ * setting), else in the app's. Until the page can show as it will look (the book, its cover's
+ * colors when it uses them, and its cover and backdrop images loaded), the back button and a big
+ * loading indicator in the app's colors; then the page fades in, complete.
  */
 @Composable
 internal fun BookDetailsScreen(
@@ -88,67 +94,105 @@ internal fun BookDetailsScreen(
     onAction: (BookDetailsAction) -> Unit,
     modifier: Modifier = Modifier,
     miniTrailPadding: Dp = 0.dp,
+    themeFromCover: Boolean = true,
 ) {
     val audiobook = state.audiobook
     val isLandscape =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    if (audiobook == null) {
-        Surface(modifier = modifier.fillMaxSize()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                BookDetailsLoadingIndicator()
+    val coverScheme =
+        when {
+            audiobook == null -> {
+                CoverScheme.Pending
             }
-            BookDetailsTopBar(title = "", collapsed = false, onBackClick = onBackClick)
+
+            // the app's own colors: nothing to wait for
+            !themeFromCover -> {
+                CoverScheme.Ready(scheme = null)
+            }
+
+            else -> {
+                val cover =
+                    remember(audiobook.coverUrl, audiobook.title, audiobook.author) {
+                        CoverArt(audiobook.coverUrl, audiobook.title, audiobook.author)
+                    }
+                rememberCoverScheme(cover)
+            }
         }
-        return
+    val ready =
+        audiobook != null &&
+            rememberPageReady(
+                key = audiobook.id,
+                colorsSettled = coverScheme is CoverScheme.Ready,
+                loadImages = rememberBookImagesLoader(audiobook, BookDetailsDefaults.coverSize()),
+            )
+    Crossfade(
+        targetState = ready,
+        modifier = modifier.fillMaxSize(),
+        animationSpec = tween(BookDetailsDefaults.REVEAL_MILLIS),
+        label = "BookDetailsReveal",
+    ) { showPage ->
+        if (showPage && audiobook != null) {
+            BookDetailsThemedPage(
+                audiobook = audiobook,
+                state = state,
+                coverScheme = coverScheme,
+                isLandscape = isLandscape,
+                onBackClick = onBackClick,
+                onAction = onAction,
+                miniTrailPadding = miniTrailPadding,
+            )
+        } else {
+            BookDetailsLoading(onBackClick = onBackClick)
+        }
     }
-    val colorScheme =
-        rememberCoverColorScheme(CoverArt(url = audiobook.coverUrl, title = audiobook.title, author = audiobook.author))
+}
+
+@Composable
+private fun BookDetailsLoading(onBackClick: () -> Unit) {
+    Surface(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            BookDetailsLoadingIndicator()
+        }
+        BookDetailsTopBar(title = "", collapsed = false, onBackClick = onBackClick)
+    }
+}
+
+@Composable
+private fun BookDetailsThemedPage(
+    audiobook: Audiobook,
+    state: BookDetailsUiState,
+    coverScheme: CoverScheme,
+    isLandscape: Boolean,
+    onBackClick: () -> Unit,
+    onAction: (BookDetailsAction) -> Unit,
+    miniTrailPadding: Dp,
+) {
+    val colorScheme = animateCoverColorScheme(coverScheme)
     val isDark = MaterialTheme.colorMode.isDark
     // success and warning harmonized with the cover's colors, like the rest of the page
     val extendedColors =
         remember(colorScheme.primary, isDark) { abstrakExtendedColors(colorScheme.primary, isLight = !isDark) }
     MaterialTheme(colorScheme = colorScheme) {
         CompositionLocalProvider(LocalAbstrakExtendedColors provides extendedColors) {
-            BookDetailsContent(
-                audiobook = audiobook,
-                state = state,
-                isLandscape = isLandscape,
-                onBackClick = onBackClick,
-                onAction = onAction,
-                modifier = modifier,
-                miniTrailPadding = miniTrailPadding,
-            )
-        }
-    }
-}
-
-@Composable
-private fun BookDetailsContent(
-    audiobook: Audiobook,
-    state: BookDetailsUiState,
-    isLandscape: Boolean,
-    onBackClick: () -> Unit,
-    onAction: (BookDetailsAction) -> Unit,
-    modifier: Modifier = Modifier,
-    miniTrailPadding: Dp = 0.dp,
-) {
-    Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        if (isLandscape) {
-            BookDetailsLandscape(
-                audiobook = audiobook,
-                state = state,
-                onAction = onAction,
-                onBackClick = onBackClick,
-                miniTrailPadding = miniTrailPadding,
-            )
-        } else {
-            BookDetailsPortrait(
-                audiobook = audiobook,
-                state = state,
-                onAction = onAction,
-                onBackClick = onBackClick,
-                miniTrailPadding = miniTrailPadding,
-            )
+            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                if (isLandscape) {
+                    BookDetailsLandscape(
+                        audiobook = audiobook,
+                        state = state,
+                        onAction = onAction,
+                        onBackClick = onBackClick,
+                        miniTrailPadding = miniTrailPadding,
+                    )
+                } else {
+                    BookDetailsPortrait(
+                        audiobook = audiobook,
+                        state = state,
+                        onAction = onAction,
+                        onBackClick = onBackClick,
+                        miniTrailPadding = miniTrailPadding,
+                    )
+                }
+            }
         }
     }
 }
@@ -168,6 +212,9 @@ private fun BookDetailsLoadingIndicator(modifier: Modifier = Modifier) {
 internal object BookDetailsDefaults {
     /** Four times the pull to refresh indicator, 192dp, for a whole page that is loading. */
     val LoadingIndicatorSize = LoadingIndicatorDefaults.ContainerWidth * 4
+
+    /** How long the ready page takes to fade in over the loading indicator. */
+    const val REVEAL_MILLIS = 300
 
     private const val COVER_WIDTH_FRACTION = 0.68f
     private const val COVER_HEIGHT_FRACTION = 0.42f

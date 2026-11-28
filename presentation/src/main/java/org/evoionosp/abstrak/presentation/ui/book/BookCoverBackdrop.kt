@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.presentation.ui.book
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
@@ -12,6 +13,8 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Scale
 import org.evoionosp.abstrak.presentation.ui.image.CoverArt
 import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.image.authorizedImageRequest
@@ -35,11 +38,7 @@ fun BookCoverBackdrop(
     val accessToken = LocalAccessToken.current
     val request =
         remember(coverUrl, title, author, accessToken) {
-            authorizedImageRequest(context, accessToken, CoverArt(url = coverUrl, title = title, author = author))
-                .newBuilder()
-                .size(BACKDROP_PX)
-                .memoryCacheKey("backdrop:$coverUrl")
-                .build()
+            bookCoverBackdropRequest(context, accessToken, CoverArt(url = coverUrl, title = title, author = author))
         }
     Box(modifier = modifier) {
         AsyncImage(
@@ -61,3 +60,17 @@ fun BookCoverBackdrop(
         )
     }
 }
+
+/** The image [BookCoverBackdrop] draws: the cover decoded tiny, cached apart from the cover itself. */
+internal fun bookCoverBackdropRequest(
+    context: Context,
+    accessToken: String,
+    cover: CoverArt,
+): ImageRequest =
+    authorizedImageRequest(context, accessToken, cover)
+        .newBuilder()
+        .size(BACKDROP_PX)
+        // as its cropping image asks for it, so a copy loaded ahead is the one it draws
+        .scale(Scale.FILL)
+        .memoryCacheKey("backdrop:${cover.url}")
+        .build()

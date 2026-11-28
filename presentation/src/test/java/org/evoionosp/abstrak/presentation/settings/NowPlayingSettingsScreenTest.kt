@@ -34,7 +34,7 @@ class NowPlayingSettingsScreenTest {
         assertEquals(listOf(skip, backward, forward).sorted(), listOf(skip, backward, forward))
         composeRule.onNodeWithText(string(R.string.preferences_now_playing_book_progress)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.preferences_now_playing_wavy_seek_bar)).assertDoesNotExist()
-        composeRule.onNodeWithText(string(R.string.now_playing_cover_theme)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.book_cover_theme)).assertDoesNotExist()
     }
 
     @Test

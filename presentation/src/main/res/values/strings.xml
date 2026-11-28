@@ -88,8 +88,8 @@
     <string name="contrast_standard">Standard</string>
     <string name="contrast_medium">Medium</string>
     <string name="contrast_high">High</string>
-    <string name="now_playing_cover_theme">Now Playing cover theme</string>
-    <string name="now_playing_cover_theme_desc">Match the mini player and Now Playing colors to the current book cover. When off, the player uses the default app theme.</string>
+    <string name="book_cover_theme">Book cover theme</string>
+    <string name="book_cover_theme_desc">Color Now Playing, the mini player and Book Details from the book\'s cover. When off, they use the app theme.</string>
     <string name="close">Close</string>
     <string name="welcome_user">Welcome %1$s</string>
     <string name="home_title">Home</string>

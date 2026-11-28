@@ -19,6 +19,7 @@ internal fun BookDetailsRoute(
     onOpenPlayer: () -> Unit,
     modifier: Modifier = Modifier,
     miniTrailPadding: Dp = 0.dp,
+    themeFromCover: Boolean = true,
     viewModel: BookDetailsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -49,6 +50,7 @@ internal fun BookDetailsRoute(
         },
         modifier = modifier,
         miniTrailPadding = miniTrailPadding,
+        themeFromCover = themeFromCover,
     )
     uiState.pendingDelete?.let { target ->
         DeleteDownloadDialog(

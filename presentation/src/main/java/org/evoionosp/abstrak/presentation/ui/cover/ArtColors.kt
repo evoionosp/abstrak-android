@@ -43,12 +43,26 @@ internal data class ArtColors(
 
 /** The colors of [request]'s image, pulled off the main thread once per image and remembered. */
 @Composable
-internal fun rememberArtColors(request: ImageRequest): ArtColors? {
+internal fun rememberArtColors(request: ImageRequest): ArtColors? = rememberArtColorsLoad(request).colors
+
+/** Pulling a cover's colors: [isDone] once it's over, with [colors] null if the image gave none. */
+internal data class ArtColorsLoad(
+    val colors: ArtColors?,
+    val isDone: Boolean,
+)
+
+/** [rememberArtColors], telling apart colors still being pulled from an image that has none. */
+@Composable
+internal fun rememberArtColorsLoad(request: ImageRequest): ArtColorsLoad {
     val context = LocalContext.current
     val key = request.data
-    var colors by remember(key) { mutableStateOf(artColorsCache[key]) }
+    var load by remember(key) {
+        mutableStateOf(
+            artColorsCache[key]?.let { ArtColorsLoad(it, isDone = true) } ?: ArtColorsLoad(null, isDone = false),
+        )
+    }
     LaunchedEffect(key) {
-        if (colors != null) return@LaunchedEffect
+        if (load.isDone) return@LaunchedEffect
         val pulled =
             withContext(Dispatchers.Default) {
                 try {
@@ -68,9 +82,9 @@ internal fun rememberArtColors(request: ImageRequest): ArtColors? {
                 }
             }
         if (pulled != null) artColorsCache[key] = pulled
-        colors = pulled
+        load = ArtColorsLoad(pulled, isDone = true)
     }
-    return colors
+    return load
 }
 
 private fun artColorsOf(bitmap: Bitmap): ArtColors? {

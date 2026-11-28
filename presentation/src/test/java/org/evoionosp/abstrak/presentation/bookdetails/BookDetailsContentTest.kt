@@ -2,21 +2,29 @@ package org.evoionosp.abstrak.presentation.bookdetails
 
 import android.text.format.DateUtils
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import coil.Coil
+import coil.ImageLoader
+import kotlin.math.abs
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
@@ -28,8 +36,11 @@ import org.evoionosp.abstrak.presentation.ui.download.DownloadButtonStatus
 import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
 import org.evoionosp.abstrak.presentation.ui.format.formatStorageSize
 import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
+import org.evoionosp.abstrak.presentation.ui.image.newCoverArtInterceptor
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -81,19 +92,51 @@ class BookDetailsContentTest {
     )
 
     private var shown by mutableStateOf<BookDetailsUiState?>(null)
+    private var coverTheme by mutableStateOf(true)
+    private var appPrimary = Color.Unspecified
 
-    /** Shows [state], the first time setting up the screen and after that changing what it shows. */
-    private fun show(state: BookDetailsUiState) {
+    /** Covers drawn the app's way (a generated cover for a book without one), as the app sets up Coil. */
+    @Before
+    fun setUpImages() {
+        Coil.setImageLoader(ImageLoader.Builder(composeRule.activity).components { add(newCoverArtInterceptor()) }.build())
+    }
+
+    @After
+    fun tearDownImages() {
+        Coil.reset()
+    }
+
+    /**
+     * Shows [state], the first time setting up the screen and after that changing what it shows,
+     * and waits for the page to be ready (its loading indicator gone).
+     */
+    private fun show(
+        state: BookDetailsUiState,
+        themeFromCover: Boolean = true,
+    ) {
         val first = shown == null
         shown = state
+        coverTheme = themeFromCover
         if (first) {
             composeRule.setContent {
                 CompositionLocalProvider(LocalAccessToken provides "") {
                     AbstrakTheme(themePreference = ThemePreference.LIGHT, animateColors = false) {
-                        shown?.let { BookDetailsScreen(state = it, onBackClick = {}, onAction = { action -> actions += action }) }
+                        appPrimary = MaterialTheme.colorScheme.primary
+                        shown?.let {
+                            BookDetailsScreen(
+                                state = it,
+                                onBackClick = {},
+                                onAction = { action -> actions += action },
+                                themeFromCover = coverTheme,
+                            )
+                        }
                     }
                 }
             }
+        }
+        val loading = string(R.string.loading)
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithContentDescription(loading).fetchSemanticsNodes().isEmpty()
         }
         composeRule.waitForIdle()
     }
@@ -104,6 +147,30 @@ class BookDetailsContentTest {
         id: Int,
         vararg args: Any,
     ) = composeRule.activity.getString(id, *args)
+
+    /** The play button's color, sampled inside its rounded start, clear of its icon. */
+    private fun playButtonColor(): Color {
+        val image = composeRule.onNodeWithText(string(R.string.play)).captureToImage().toPixelMap()
+        val density = composeRule.density.density
+        return image[(12 * density).toInt(), image.height / 2]
+    }
+
+    private fun Color.isCloseTo(other: Color) =
+        abs(red - other.red) < 0.02f && abs(green - other.green) < 0.02f && abs(blue - other.blue) < 0.02f
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `with the book cover theme off the page keeps the app's colors, on it takes the cover's`() {
+        show(state(), themeFromCover = false)
+        assertTrue("expected the app's primary ${playButtonColor()} vs $appPrimary", playButtonColor().isCloseTo(appPrimary))
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `with the book cover theme on the page takes the cover's colors`() {
+        show(state(), themeFromCover = true)
+        assertTrue("expected the cover's colors, got the app's $appPrimary", !playButtonColor().isCloseTo(appPrimary))
+    }
 
     @Test
     fun `the play button continues from the listener's place`() {

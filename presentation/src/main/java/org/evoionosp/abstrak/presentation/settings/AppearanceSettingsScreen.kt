@@ -108,8 +108,8 @@ private fun NowPlayingAppearance(
 ) {
     ListGroup(title = stringResource(R.string.preferences_now_playing)) {
         SwitchListItem(
-            headline = stringResource(R.string.now_playing_cover_theme),
-            supporting = stringResource(R.string.now_playing_cover_theme_desc),
+            headline = stringResource(R.string.book_cover_theme),
+            supporting = stringResource(R.string.book_cover_theme_desc),
             checked = settingsState.useCoverTheme,
             onCheckedChange = { onAction(AppearanceAction.CoverThemeChange(it)) },
         )
