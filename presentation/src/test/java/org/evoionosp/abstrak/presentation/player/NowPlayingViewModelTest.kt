@@ -253,15 +253,15 @@ class NowPlayingViewModelTest {
             advanceUntilIdle()
             // ten seconds in, so going there would replace the listener's place: it asks first
             assertEquals(PlayFrom.AtBookmark(mine), viewModel.uiState.value.pendingPlayFrom)
-            verify(exactly = 0) { connection.seekToBookSeconds(any()) }
+            verify(exactly = 0) { connection.seekToBookSeconds(any(), any()) }
             viewModel.confirmPlayFrom()
             advanceUntilIdle()
-            verify(exactly = 1) { connection.seekToBookSeconds(42.0) }
+            verify(exactly = 1) { connection.seekToBookSeconds(42.0, "book-1") }
             assertNull(viewModel.uiState.value.pendingPlayFrom)
             viewModel.openBookmark(Bookmark("other", 5.0, "Elsewhere", 1L))
             advanceUntilIdle()
             assertNull(viewModel.uiState.value.pendingPlayFrom)
-            verify(exactly = 0) { connection.seekToBookSeconds(5.0) }
+            verify(exactly = 0) { connection.seekToBookSeconds(5.0, any()) }
         }
 
     @Test
@@ -600,6 +600,26 @@ class NowPlayingViewModelTest {
         }
 
     @Test
+    fun `a chapter delete confirmed as another book loads deletes the chapter of the book it was asked for`() =
+        runTest {
+            val (connection, observe) = bookWithTwoChapters()
+            val viewModel = viewModel(connection, observe, downloads = listOf(completed(1)))
+            viewModel.uiState.test {
+                awaitSatisfying { it.chapterDownloads.size == 2 }
+                viewModel.onChapterDownload("book-1", ChapterDownloadAction.Delete(1))
+                awaitSatisfying { it.pendingChapterDelete != null }
+                // the next book is already showing when the delete is confirmed
+                (connection.playbackState as MutableStateFlow<PlaybackState>).value =
+                    PlaybackState(audiobook = testAudiobook(id = "book-2"), isPreparing = true)
+                viewModel.confirmChapterDelete()
+                advanceUntilIdle()
+                coVerify { deleteChapterDownload("lib-1", "book-1", 1) }
+                coVerify(exactly = 0) { deleteChapterDownload(any(), "book-2", any()) }
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
     fun `dismissing the delete question deletes nothing`() =
         runTest {
             val (connection, observe) = bookWithTwoChapters()
@@ -626,15 +646,15 @@ class NowPlayingViewModelTest {
             viewModel.playChapter("book-1", chapter)
             advanceUntilIdle()
             assertEquals(PlayFrom.Chapter("book-1", chapter), viewModel.uiState.value.pendingPlayFrom)
-            verify(exactly = 0) { connection.seekToBookSeconds(any()) }
+            verify(exactly = 0) { connection.seekToBookSeconds(any(), any()) }
             viewModel.dismissPlayFrom()
             advanceUntilIdle()
             assertNull(viewModel.uiState.value.pendingPlayFrom)
-            verify(exactly = 0) { connection.seekToBookSeconds(any()) }
+            verify(exactly = 0) { connection.seekToBookSeconds(any(), any()) }
             viewModel.playChapter("book-1", chapter)
             viewModel.confirmPlayFrom()
             advanceUntilIdle()
-            verify(exactly = 1) { connection.seekToBookSeconds(250.0) }
+            verify(exactly = 1) { connection.seekToBookSeconds(250.0, "book-1") }
         }
 
     @Test
@@ -647,7 +667,7 @@ class NowPlayingViewModelTest {
             viewModel.playChapter("book-1", AudiobookChapter("Spice", 250, 500))
             advanceUntilIdle()
             assertNull(viewModel.uiState.value.pendingPlayFrom)
-            verify(exactly = 1) { connection.seekToBookSeconds(250.0) }
+            verify(exactly = 1) { connection.seekToBookSeconds(250.0, "book-1") }
         }
 
     private suspend fun ReceiveTurbine<NowPlayingUiState>.awaitSatisfying(predicate: (NowPlayingUiState) -> Boolean): NowPlayingUiState {

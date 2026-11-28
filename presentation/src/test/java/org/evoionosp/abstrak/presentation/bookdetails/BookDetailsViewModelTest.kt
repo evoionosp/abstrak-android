@@ -466,7 +466,7 @@ class BookDetailsViewModelTest {
                 awaitSatisfying { it.chapters.isNotEmpty() && it.progressSeconds == 150.0 }
                 harness.viewModel.playChapter(chapters[1])
                 verify { harness.playbackConnection.play() }
-                verify(exactly = 0) { harness.playbackConnection.seekToBookSeconds(any()) }
+                verify(exactly = 0) { harness.playbackConnection.seekToBookSeconds(any(), any()) }
                 assertNull(harness.viewModel.uiState.value.pendingPlayFrom)
                 cancelAndIgnoreRemainingEvents()
             }
@@ -480,12 +480,12 @@ class BookDetailsViewModelTest {
                 awaitSatisfying { it.chapters.isNotEmpty() && it.progressSeconds == 150.0 }
                 harness.viewModel.playChapter(chapters[2])
                 awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[2]) }
-                verify(exactly = 0) { harness.playbackConnection.seekToBookSeconds(any()) }
+                verify(exactly = 0) { harness.playbackConnection.seekToBookSeconds(any(), any()) }
                 verify(exactly = 0) { harness.playbackConnection.play() }
                 harness.viewModel.confirmPlayFrom()
                 awaitSatisfying { it.pendingPlayFrom == null }
                 verifyOrder {
-                    harness.playbackConnection.seekToBookSeconds(200.0)
+                    harness.playbackConnection.seekToBookSeconds(200.0, "book-1")
                     harness.playbackConnection.play()
                 }
                 cancelAndIgnoreRemainingEvents()
@@ -502,7 +502,7 @@ class BookDetailsViewModelTest {
                 awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[0]) }
                 harness.viewModel.dismissPlayFrom()
                 awaitSatisfying { it.pendingPlayFrom == null }
-                verify(exactly = 0) { harness.playbackConnection.seekToBookSeconds(any()) }
+                verify(exactly = 0) { harness.playbackConnection.seekToBookSeconds(any(), any()) }
                 verify(exactly = 0) { harness.playbackConnection.play() }
                 cancelAndIgnoreRemainingEvents()
             }

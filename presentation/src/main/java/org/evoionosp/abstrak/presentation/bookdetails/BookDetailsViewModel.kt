@@ -422,7 +422,7 @@ class BookDetailsViewModel
             if (playbackConnection.playbackState.value.audiobook
                     ?.id == book.id
             ) {
-                playbackConnection.seekToBookSeconds(startSeconds)
+                playbackConnection.seekToBookSeconds(startSeconds, expectedAudiobookId = book.id)
                 playbackConnection.play()
             } else {
                 playbackConnection.playAudiobook(book, startPositionSeconds = startSeconds)

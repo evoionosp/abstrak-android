@@ -108,7 +108,15 @@ class NowPlayingViewModel
         private val totalSeconds = MutableStateFlow(0.0)
         private val chapters = MutableStateFlow<List<AudiobookChapter>>(emptyList())
         private val tracks = MutableStateFlow<List<AudiobookTrack>>(emptyList())
-        private val pendingChapterDelete = MutableStateFlow<DeleteDownloadTarget.Chapter?>(null)
+
+        /** A chapter download to delete once confirmed, with the book it was asked for. */
+        private data class PendingChapterDelete(
+            val libraryId: String,
+            val audiobookId: String,
+            val target: DeleteDownloadTarget.Chapter,
+        )
+
+        private val pendingChapterDelete = MutableStateFlow<PendingChapterDelete?>(null)
         private val playFrom = PlayFromConfirmation()
         private val playingDownloads: Flow<List<TrackDownload>> =
             playingBookId.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else chapterDownloads.observe(id) }
@@ -134,7 +142,7 @@ class NowPlayingViewModel
             ) { state, (downloadStates, deleting, playFromTarget) ->
                 state.copy(
                     chapterDownloads = downloadStates,
-                    pendingChapterDelete = deleting,
+                    pendingChapterDelete = deleting?.target,
                     pendingPlayFrom = playFromTarget,
                 )
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NowPlayingUiState())
@@ -282,14 +290,14 @@ class NowPlayingViewModel
             val book = ChapterDownloadBook(state.chapters, tracks.value, state.totalSeconds, state.chapterDownloads)
             chapterDownloads
                 .onAction(viewModelScope, audiobook.libraryId, audiobook.id, action, book)
-                ?.let { pendingChapterDelete.value = it }
+                ?.let { pendingChapterDelete.value = PendingChapterDelete(audiobook.libraryId, audiobook.id, it) }
         }
 
+        /** Deletes the chapter download asked about, of the book it was asked for, whatever plays now. */
         fun confirmChapterDelete() {
-            val audiobook = playbackState.value.audiobook ?: return
-            val target = pendingChapterDelete.value ?: return
+            val pending = pendingChapterDelete.value ?: return
             viewModelScope.launch {
-                chapterDownloads.delete(audiobook.libraryId, audiobook.id, target.index)
+                chapterDownloads.delete(pending.libraryId, pending.audiobookId, pending.target.index)
                 pendingChapterDelete.value = null
             }
         }
@@ -324,9 +332,10 @@ class NowPlayingViewModel
         fun dismissPlayFrom() = playFrom.dismiss()
 
         private fun goTo(target: PlayFrom) {
-            // a different book may have loaded while the question was open
+            // a different book may have loaded, or be loading, while the question was open: the
+            // player checks the book it holds, not just the one shown
             if (playbackState.value.audiobook?.id != target.audiobookId) return
-            playbackConnection.seekToBookSeconds(target.seconds)
+            playbackConnection.seekToBookSeconds(target.seconds, expectedAudiobookId = target.audiobookId)
         }
 
         private fun loadPlaying(audiobook: Audiobook) {

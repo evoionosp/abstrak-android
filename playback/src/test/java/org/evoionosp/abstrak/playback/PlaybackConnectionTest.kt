@@ -641,6 +641,41 @@ class PlaybackConnectionTest {
         }
 
     @Test
+    fun `seeks wait out a book preparing, leaving the book the player still holds alone`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            coEvery { graph.prepare(any(), any(), any(), "book-2") } coAnswers { awaitCancellation() }
+            graph.connection.playAudiobook(testAudiobook().copy(id = "book-2"))
+            runCurrent()
+            clearMocks(graph.saveProgress, graph.controller, answers = false)
+            // the chapters and bookmarks shown are the next book's; the player still has book-1
+            graph.connection.seekToBookSeconds(250.0, expectedAudiobookId = "book-2")
+            graph.connection.seekToBookSeconds(250.0)
+            graph.connection.skipToNextChapter(testChapters())
+            graph.connection.skipToPreviousChapter(testChapters())
+            graph.connection.seekTo(10_000L)
+            graph.connection.seekForward()
+            graph.connection.seekBackward()
+            runCurrent()
+            verify(exactly = 0) { graph.controller.seekTo(any<Long>()) }
+            verify(exactly = 0) { graph.controller.seekTo(any<Int>(), any<Long>()) }
+            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `a seek meant for a book the player doesn't hold is ignored`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            graph.connection.seekToBookSeconds(250.0, expectedAudiobookId = "book-2")
+            verify(exactly = 0) { graph.controller.seekTo(any<Int>(), any<Long>()) }
+            graph.connection.seekToBookSeconds(250.0, expectedAudiobookId = "book-1")
+            verify { graph.controller.seekTo(2, 50_000L) }
+        }
+
+    @Test
     fun `play waits while a book prepares`() =
         runTest {
             val graph = graph()

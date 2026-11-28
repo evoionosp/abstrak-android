@@ -554,14 +554,29 @@ class PlaybackConnection
             _playbackState.value = PlaybackState()
         }
 
+        /**
+         * The player while it holds the book shown, else null: while the next book prepares, the
+         * player still has the last one loaded, and a seek meant for the one shown would move (and
+         * save) that one instead.
+         */
+        private fun controllerForSeek(): Player? = mediaController?.takeUnless { _playbackState.value.isPreparing }
+
         fun seekTo(positionMs: Long) {
-            val controller = mediaController ?: return
+            val controller = controllerForSeek() ?: return
             controller.seekTo(positionMs)
             markPositionUpdated()
         }
 
-        fun seekToBookSeconds(absoluteSeconds: Double) {
-            val controller = mediaController ?: return
+        /**
+         * Goes to [absoluteSeconds] in the loaded book; with [expectedAudiobookId], only while that's
+         * the book loaded (a chapter or bookmark picked for it). Nothing happens while a book prepares.
+         */
+        fun seekToBookSeconds(
+            absoluteSeconds: Double,
+            expectedAudiobookId: String? = null,
+        ) {
+            val controller = controllerForSeek() ?: return
+            if (expectedAudiobookId != null && expectedAudiobookId != currentAudiobookId) return
             if (currentTracks.isEmpty()) {
                 controller.seekTo((absoluteSeconds * 1000).toLong().coerceAtLeast(0L))
                 return
@@ -573,14 +588,14 @@ class PlaybackConnection
         }
 
         fun skipToNextChapter(chapters: List<AudiobookChapter>) {
-            val controller = mediaController ?: return
+            val controller = controllerForSeek() ?: return
             val position = currentAbsoluteSeconds(controller)
             val next = calculator.nextChapterStart(position, chapters) ?: return
             seekToBookSeconds(next)
         }
 
         fun skipToPreviousChapter(chapters: List<AudiobookChapter>) {
-            val controller = mediaController ?: return
+            val controller = controllerForSeek() ?: return
             val position = currentAbsoluteSeconds(controller)
             seekToBookSeconds(calculator.previousChapterTarget(position, chapters))
         }
@@ -595,13 +610,13 @@ class PlaybackConnection
         }
 
         fun seekForward(amountMs: Long = SEEK_FORWARD_MS) {
-            val controller = mediaController ?: return
+            val controller = controllerForSeek() ?: return
             controller.seekTo(controller.currentPosition + amountMs)
             markPositionUpdated()
         }
 
         fun seekBackward(amountMs: Long = SEEK_BACKWARD_MS) {
-            val controller = mediaController ?: return
+            val controller = controllerForSeek() ?: return
             controller.seekTo((controller.currentPosition - amountMs).coerceAtLeast(0))
             markPositionUpdated()
         }
