@@ -242,7 +242,11 @@ class PlaybackConnection
             }
         }
 
-        /** The service stopped or crashed, and the book with it: nothing is loaded until the next play. */
+        /**
+         * The service stopped or crashed, and the book with it: nothing is loaded until a book is
+         * started again. Media3 has already released the lost controller (its onDisconnected says
+         * no release() is needed after it).
+         */
         private fun onControllerLost() {
             mediaController = null
             stopNow()
@@ -530,6 +534,11 @@ class PlaybackConnection
             positionUpdatedAtMs = maxOf(positionUpdatedAtMs, atMs)
         }
 
+        /**
+         * Plays the loaded book. Like [pause], it doesn't connect to the playback service: after the
+         * service went away nothing is loaded ([onControllerLost]), and only starting a book
+         * ([playAudiobook]) connects again.
+         */
         fun play() {
             if (_playbackState.value.isPreparing) return
             val controller = mediaController ?: return
