@@ -42,7 +42,7 @@ Evolve from a basic list of audiobooks into a richer browsing foundation that ca
 
 - Opening a book's details from the home catalog: first a glance overlay in the Now Playing surfaces, since replaced by the Book Details page (`AppRoute.BookDetails`).
 - Book Details shows the cached metadata at once, then refreshes it from the server.
-- Chapters are fetched from the Audiobookshelf item-detail API and shown at the bottom of the detail screen.
+- Chapters are fetched from the Audiobookshelf item-detail API and shown in the Chapters sheet Book Details opens from its chapters chip (the same sheet as Now Playing's).
 - The detail screen exposes a `Play` action that is now wired to the Media3 playback core (see Milestone 3).
 - The Home dashboard now reads Continue Listening from a Room-backed cache populated from the Audiobookshelf items-in-progress API, including per-book playback positions (hydrated per item when the list response omits them) surfaced as time-left-at-1x card subtitles.
 - Expanded item detail is now persisted in Room, including detail metadata, chapters, and ordered remote audio tracks from Audiobookshelf item detail responses.

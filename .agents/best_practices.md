@@ -31,15 +31,17 @@
 ## Data and Sync
 
 - Design local DB schema for incremental evolution.
-- Until release, keep Room at version 1 and change the schema in place — no migrations, migration tests or exported schemas. A version mismatch falls back to a destructive migration, and `ResettingOpenHelperFactory` starts the database over when Room refuses the file (a schema changed in place, one it can't validate, a missing or failing migration), but never for a device failure such as a full disk, which fails the open instead. From release on, every schema change ships a migration from the released schema; the steps that switch this on are in milestone 07 ("Schema Migrations at Release"). This is the rule's one home; other docs point here.
-- Local data belongs to one account (`SessionStore.dataOwner`): signing in as another account clears it first (`ClearAccountDataUseCase`), and an expired session never clears it.
+- Until release, keep Room at version 1 and change the schema in place — no migrations, migration tests or exported schemas. A version mismatch falls back to a destructive migration, and `ResettingOpenHelperFactory` starts the database over only when Room itself refuses the file's schema (changed in place, one it can't validate, a missing migration or one that leaves the schema wrong, which Room reports as an `IllegalStateException` with a known message), never for anything else, such as a full disk or a bug in a callback, which fails the open and keeps the file. From release on, every schema change ships a migration from the released schema; the steps that switch this on are in milestone 07 ("Schema Migrations at Release"). This is the rule's one home; other docs point here.
+- Local data belongs to one account (`SessionStore.dataOwner`): signing in as another account clears it first (`ClearAccountDataUseCase`) and installs nothing if that fails, an expired session never clears it, and a logout keeps the owner until its wipe succeeds.
+- Work that outlives the moment it was asked for (a delayed action, a worker, a queued send) carries the sign-in it was made for (`LoginSession.signInKey`) or its access token, and checks it at the boundary where it acts (`SessionOwnership.isCurrent`, `SetBookPositionUseCase(expectedSignInKey)`). Read queued work after the session that will send it is in hand.
 - Write data a server request brought back through `withTransactionIfOwned` with that request's access token, so an answer that arrives after a sign-out or another sign-in writes nothing.
-- Progress saves go through `SavePlaybackProgressUseCase`: one at a time, the newest winning per book, written to the queue before they're sent. Never write the queue around it.
+- Progress saves go through `SavePlaybackProgressUseCase`: one at a time, the newest winning per book, written to the queue before they're sent. Never write the queue around it. Local writes of where books are (the shelf and the queue) run under `AccountDataLock` with the ownership check inside it, and never hold it across a request.
+- A 401 that survives the authenticator isn't the session's end while a session remains (its refresh failed for now): keep the change queued and retry. Only a reply no retry can change (a 404, or a 403 for one item) settles it for good.
 - Prefer offline-first reads backed by local storage where practical.
 - Use stale-while-revalidate behavior where it fits the product: show cached data quickly, then refresh in background.
 - Keep sync metadata explicit: last synced, stale state, failure reason, retry policy.
 - Separate catalog sync from media download sync.
-- Gate automatic catalog syncs on `LibrarySyncPolicy` through `SyncLibraryBooksUseCase` (due once a day, one sync at a time); only an explicit user refresh forces one. Check connectivity through `ConnectivityObserver`, never the device network directly, so offline mode applies.
+- Gate automatic catalog syncs on `LibrarySyncPolicy` through `SyncLibraryBooksUseCase` (due when the last sync is 24 hours old, checked on app triggers, one sync at a time; there is no scheduled job); only an explicit user refresh forces one. Check connectivity through `ConnectivityObserver`, never the device network directly, so offline mode applies.
 - Main-safe suspend functions are required in data and domain APIs.
 - Prefer `Flow` for observable data changes and `suspend` functions for one-shot operations.
 
@@ -58,7 +60,8 @@
 - Never drop a server write that failed offline: queue it locally and deliver it from WorkManager (see `SavePlaybackProgressUseCase` and `SyncPendingProgressUseCase`). When the device and server disagree about where a book is, merge with `ProgressMerge` (most recently updated wins by each record's own lastUpdate, which every save sends; a tie keeps the server's) instead of overwriting either side.
 - User data the server also keeps (progress, bookmarks) changes on the device first and syncs through a queue: mark the row pending, deliver it from a unique WorkManager job, and treat a send as done only when the row didn't change meanwhile (see `BookmarkRepositoryImpl`).
 - Persist playback position and queue state centrally.
-- Treat local/offline media as first-class data, not a later patch.
+- Treat local/offline media as first-class data, not a later patch. Whether a download can play is decided once, in `DownloadRepositoryImpl.isUsable`, and every reader (screens, enqueue, playback) gets that answer.
+- A playback command for a particular book names it (`seekToBookSeconds(expectedAudiobookId)`), and the player ignores seeks while a book prepares: the book shown then isn't the one loaded.
 
 ## ViewModels and Use Cases
 

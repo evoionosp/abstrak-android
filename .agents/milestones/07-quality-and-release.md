@@ -27,7 +27,7 @@ Prepare Abstrak for broader release with stronger reliability, testing, observab
 
 - Unit tests across all modules (domain use cases, repository sync/cache behavior, ViewModel state, logout and account switching, progress ordering, the playback connection), run with `runTest`, test dispatchers, Turbine, and MockK/fakes. CI runs `./gradlew testDebugUnitTest koverVerify`.
 - Kover per-module floors in `settings.gradle.kts`, a few points under what each module measured (domain 95, data 82, playback 80, presentation 78, app 30; 82 overall). Raise them as tests grow; CI reports per-module numbers and largest gaps.
-- `versionCode` is the commit count. A release built without the signing secrets is published as a debug-signed prerelease, since it can't update an earlier install.
+- `versionCode` is the commit count. A release built without the signing secrets is published as a debug-signed prerelease, since it can't update an earlier install. The release check counts prereleases when it looks for today's release or new commits, fails when it can't read the releases, and the release tags the commit it built.
 - Backups leave out the session, connection settings, downloads and the database.
 - CI gates: ktlint, Android Lint, unit tests + coverage verify, debug/release assemble; emulator tests are manual-dispatch only until a device suite exists.
 - Pre-release schema policy: Room stays at version 1 with a destructive fallback and no migrations (`best_practices.md`); proper migrations from the released schema are still required before release (see Exit Criteria).
@@ -46,8 +46,9 @@ At release:
   schema directory checked in).
 - Remove `fallbackToDestructiveMigration` (or keep it for downgrades only), so a missing
   migration fails in tests instead of wiping users' data.
-- Narrow `ResettingOpenHelperFactory` to a file that can't be opened at all, or remove it; it
-  must never wipe the database over a migration problem.
+- Remove `ResettingOpenHelperFactory` (it already resets only on Room's own schema refusals,
+  which after release must fail tests instead); it must never wipe the database over a
+  migration problem.
 - From then on, every schema change ships a migration and a `MigrationTestHelper` test from the
   released schema.
 - Signing: publish with a stable release key (Play App Signing for Play); the release workflow
