@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlinx.coroutines.delay
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.ui.format.msToDurationLabel
 
@@ -85,6 +86,13 @@ internal fun PlayerSeekBar(
         ) {
             seekTarget = -1f
         }
+    }
+    // a seek the player ignored (paused at the end, say) never moves the position: let go of its
+    // target after the timeout anyway, without waiting for a tick
+    LaunchedEffect(seekFinishedAt) {
+        if (seekTarget < 0f) return@LaunchedEffect
+        delay(SEEK_LATCH_TIMEOUT_MS + 1)
+        if (dragValue == null) seekTarget = -1f
     }
     val displayFraction = dragValue ?: if (seekTarget >= 0f) seekTarget else progress
     val displayState = rememberUpdatedState(displayFraction)

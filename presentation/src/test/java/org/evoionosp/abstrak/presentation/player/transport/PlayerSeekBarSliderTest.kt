@@ -58,6 +58,18 @@ class PlayerSeekBarSliderTest {
         assertEquals(75_000L, seekedTo)
     }
 
+    @Test
+    fun `a seek the player ignores lets go after a while, with no tick needed`() {
+        show(wavy = false)
+        slider().performSemanticsAction(SemanticsActions.SetProgress) { it(0.5f) }
+        composeRule.waitForIdle()
+        slider().assert(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(0.5f, 0f..1f)))
+        // the position never moves (the seek was ignored): back to where playback is once the latch times out
+        composeRule.mainClock.advanceTimeBy(SEEK_LATCH_TIMEOUT_MS + 500)
+        composeRule.waitForIdle()
+        slider().assert(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(0.1f, 0f..1f)))
+    }
+
     private var wavySlider by mutableStateOf(true)
     private var contentSet = false
 
