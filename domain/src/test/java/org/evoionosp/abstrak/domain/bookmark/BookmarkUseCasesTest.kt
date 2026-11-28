@@ -17,9 +17,11 @@ import org.evoionosp.abstrak.domain.bookmark.usecase.SchedulePendingBookmarkSync
 import org.evoionosp.abstrak.domain.bookmark.usecase.SendPendingBookmarksBeforeSignOut
 import org.evoionosp.abstrak.domain.bookmark.usecase.SyncBookmarksUseCase
 import org.evoionosp.abstrak.domain.session.LoginSession
+import org.evoionosp.abstrak.domain.session.usecase.GetCurrentSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
+import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.evoionosp.abstrak.domain.time.WallClock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -132,6 +134,7 @@ class BookmarkUseCasesTest {
                 RefreshBookmarksUseCase(
                     SyncBookmarksUseCase(repository, getValidSession()),
                     SchedulePendingBookmarkSyncUseCase(repository, scheduler),
+                    GetCurrentSessionUseCase(FakeSessionStore(session)),
                 )
             assertEquals(BookmarkSyncResult.RETRY, refresh())
             assertEquals(1, scheduler.scheduled)
@@ -145,6 +148,7 @@ class BookmarkUseCasesTest {
                 RefreshBookmarksUseCase(
                     SyncBookmarksUseCase(repository, getValidSession()),
                     SchedulePendingBookmarkSyncUseCase(repository, scheduler),
+                    GetCurrentSessionUseCase(FakeSessionStore(session)),
                     clock = WallClock { now },
                 )
             refresh()
@@ -154,6 +158,25 @@ class BookmarkUseCasesTest {
             now += 30_000L
             refresh()
             assertEquals(listOf(true, false, true), repository.syncCalls.map { it.pull })
+        }
+
+    @Test
+    fun `a new sign-in reads its bookmarks at once, however recently the last one did`() =
+        runTest {
+            val sessions = FakeSessionStore(session.copy(signInId = "a"))
+            val refresh =
+                RefreshBookmarksUseCase(
+                    SyncBookmarksUseCase(repository, getValidSession()),
+                    SchedulePendingBookmarkSyncUseCase(repository, scheduler),
+                    GetCurrentSessionUseCase(sessions),
+                    clock = WallClock { 1_000_000L },
+                )
+            refresh()
+            // signed out, and someone signed in again a moment later: their table was just emptied
+            sessions.clearSession()
+            sessions.saveSession(session.copy(accessToken = "theirs", userId = "user-9", signInId = "b"))
+            refresh()
+            assertEquals(listOf(true, true), repository.syncCalls.map { it.pull })
         }
 
     @Test

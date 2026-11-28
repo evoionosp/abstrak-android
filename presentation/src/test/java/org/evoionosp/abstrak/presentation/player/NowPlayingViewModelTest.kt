@@ -48,12 +48,14 @@ import org.evoionosp.abstrak.domain.download.usecase.DeleteChapterDownloadUseCas
 import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterResult
 import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
+import org.evoionosp.abstrak.domain.session.usecase.GetCurrentSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
+import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.evoionosp.abstrak.domain.testing.testAudiobook
 import org.evoionosp.abstrak.domain.time.WallClock
 import org.evoionosp.abstrak.playback.PlaybackConnection
@@ -506,6 +508,7 @@ class NowPlayingViewModelTest {
                         RefreshBookmarksUseCase(
                             SyncBookmarksUseCase(bookmarkRepository, getValidSession),
                             SchedulePendingBookmarkSyncUseCase(bookmarkRepository, scheduler),
+                            GetCurrentSessionUseCase(FakeSessionStore(null)),
                         ),
                 ),
             chapterDownloads = chapterDownloads(downloads),

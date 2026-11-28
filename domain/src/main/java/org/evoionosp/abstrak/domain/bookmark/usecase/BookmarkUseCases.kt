@@ -13,6 +13,7 @@ import org.evoionosp.abstrak.domain.bookmark.repository.BookmarkRepository
 import org.evoionosp.abstrak.domain.bookmark.repository.BookmarkSyncResult
 import org.evoionosp.abstrak.domain.bookmark.sync.BookmarkSyncScheduler
 import org.evoionosp.abstrak.domain.bookmark.sync.PendingBookmarksFlusher
+import org.evoionosp.abstrak.domain.session.usecase.GetCurrentSessionUseCase
 import org.evoionosp.abstrak.domain.time.WallClock
 
 class ObserveBookmarksUseCase
@@ -136,18 +137,28 @@ class RefreshBookmarksUseCase
     constructor(
         private val syncBookmarks: SyncBookmarksUseCase,
         private val schedulePendingSync: SchedulePendingBookmarkSyncUseCase,
+        private val getCurrentSession: GetCurrentSessionUseCase,
         private val clock: WallClock = WallClock(System::currentTimeMillis),
     ) {
-        /** When the last pull went through: the whole user comes down with it, so not on every screen. */
+        /**
+         * The last pull that went through, and the sign-in it was for: the whole user comes down with
+         * it, so not on every screen. A new sign-in (another account's, whose table was just emptied,
+         * or the same one's again) reads its bookmarks at once.
+         */
         @Volatile
-        private var lastPullAtMillis: Long? = null
+        private var lastPull: Pair<String?, Long>? = null
 
-        /** Sends queued changes, and reads changes made elsewhere unless that was done in the last [PULL_INTERVAL_MILLIS]. */
+        /**
+         * Sends queued changes, and reads changes made elsewhere unless this sign-in did that in the
+         * last [PULL_INTERVAL_MILLIS].
+         */
         suspend operator fun invoke(): BookmarkSyncResult {
             val now = clock.nowMillis()
-            val pull = lastPullAtMillis?.let { now - it >= PULL_INTERVAL_MILLIS } ?: true
+            val signIn = getCurrentSession()?.signInKey
+            val pull =
+                lastPull?.let { (pulledFor, at) -> pulledFor != signIn || now - at >= PULL_INTERVAL_MILLIS } ?: true
             val result = syncBookmarks(pull = pull)
-            if (pull && result == BookmarkSyncResult.DONE) lastPullAtMillis = now
+            if (pull && result == BookmarkSyncResult.DONE) lastPull = signIn to now
             if (result == BookmarkSyncResult.RETRY) schedulePendingSync()
             return result
         }

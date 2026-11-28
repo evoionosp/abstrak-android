@@ -68,6 +68,7 @@ import org.evoionosp.abstrak.domain.session.usecase.GetCurrentSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
+import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.evoionosp.abstrak.domain.time.WallClock
 import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.playback.PlaybackState
@@ -268,6 +269,7 @@ class BookDetailsViewModelTest {
                             RefreshBookmarksUseCase(
                                 SyncBookmarksUseCase(bookmarks, getValidSession),
                                 SchedulePendingBookmarkSyncUseCase(bookmarks, scheduler),
+                                GetCurrentSessionUseCase(FakeSessionStore(null)),
                             ),
                     ),
                 snackbar = snackbar,

@@ -16,9 +16,11 @@ import org.evoionosp.abstrak.domain.bookmark.usecase.RenameBookmarkUseCase
 import org.evoionosp.abstrak.domain.bookmark.usecase.RestoreBookmarkUseCase
 import org.evoionosp.abstrak.domain.bookmark.usecase.SchedulePendingBookmarkSyncUseCase
 import org.evoionosp.abstrak.domain.bookmark.usecase.SyncBookmarksUseCase
+import org.evoionosp.abstrak.domain.session.usecase.GetCurrentSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
+import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.evoionosp.abstrak.domain.time.WallClock
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.ui.message.UiText
@@ -45,6 +47,7 @@ class BookmarkListControllerTest {
                 RefreshBookmarksUseCase(
                     SyncBookmarksUseCase(repository, getValidSession),
                     SchedulePendingBookmarkSyncUseCase(repository, scheduler),
+                    GetCurrentSessionUseCase(FakeSessionStore(null)),
                 ),
         )
     }
