@@ -220,7 +220,7 @@ private fun progressLabel(state: BookDetailsUiState): String {
         state.currentChapterIndex.takeIf { it >= 0 && state.chapters.isNotEmpty() }?.let {
             stringResource(R.string.book_details_progress_chapter, it + 1, state.chapters.size)
         }
-    return listOfNotNull(percent, chapter).joinToString(" · ")
+    return if (chapter == null) percent else stringResource(R.string.book_details_progress_line, percent, chapter)
 }
 
 /** A book's length the short way: "34 min", "9h", "9h 12m". Under half a minute has none. */
