@@ -36,6 +36,7 @@ import org.evoionosp.abstrak.domain.download.model.TrackDownload
 import org.evoionosp.abstrak.domain.download.usecase.CancelBookDownloadUseCase
 import org.evoionosp.abstrak.domain.download.usecase.DeleteBookDownloadUseCase
 import org.evoionosp.abstrak.domain.download.usecase.DownloadBookUseCase
+import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.time.WallClock
 import org.evoionosp.abstrak.playback.PlaybackConnection
@@ -94,6 +95,8 @@ data class BookDetailsUiState(
     val pendingPlayFrom: PlayFrom? = null,
     /** The bookmark whose rename dialog is open. */
     val bookmarkToRename: Bookmark? = null,
+    /** Nothing to show: the book isn't on the device yet, and the server couldn't send it. */
+    val loadFailed: Boolean = false,
 ) {
     val bookProgress: Float =
         when {
@@ -149,6 +152,7 @@ class BookDetailsViewModel
         private val isFinished = MutableStateFlow(false)
         private val finishedAt = MutableStateFlow<Long?>(null)
         private val pendingDelete = MutableStateFlow<DeleteDownloadTarget?>(null)
+        private val loadFailed = MutableStateFlow(false)
 
         /** Counts the page's own changes to where the book is, so a fetch sent before one can't undo it. */
         private var localEdits = 0
@@ -165,6 +169,7 @@ class BookDetailsViewModel
             val pendingPlayFrom: PlayFrom?,
             val bookmarkToRename: Bookmark?,
             val finishedAtMillis: Long?,
+            val loadFailed: Boolean,
         )
 
         private val extras =
@@ -172,14 +177,15 @@ class BookDetailsViewModel
                 info,
                 bookmarkList.withRenaming(bookmarkInteractions.observe(audiobookId)),
                 playFrom.target,
-                finishedAt,
-            ) { bookInfo, bookmarkState, playFromTarget, finishedAtMillis ->
+                combine(finishedAt, loadFailed, ::Pair),
+            ) { bookInfo, bookmarkState, playFromTarget, (finishedAtMillis, failed) ->
                 Extras(
                     info = bookInfo,
                     bookmarks = bookmarkState.bookmarks,
                     pendingPlayFrom = playFromTarget,
                     finishedAtMillis = finishedAtMillis,
                     bookmarkToRename = bookmarkState.toRename,
+                    loadFailed = failed,
                 )
             }
         private val _events = MutableSharedFlow<BookDetailsUiEvent>(extraBufferCapacity = 1)
@@ -255,6 +261,7 @@ class BookDetailsViewModel
                 )
             }.combine(extras) { state, extra ->
                 state.copy(
+                    loadFailed = extra.loadFailed && state.audiobook == null,
                     info = extra.info,
                     bookmarks = extra.bookmarks,
                     pendingPlayFrom = extra.pendingPlayFrom,
@@ -468,8 +475,12 @@ class BookDetailsViewModel
             pendingDelete.value = null
         }
 
+        /** Tries loading the book again, after it failed. */
+        fun retry() = loadBook()
+
         private fun loadBook() {
             loadJob?.cancel()
+            loadFailed.value = false
             chapters.value = emptyList()
             loadJob =
                 viewModelScope.launch {
@@ -508,14 +519,25 @@ class BookDetailsViewModel
                         .firstOrNull { it.id == audiobookId }
                         ?.progressSeconds
                         ?.let { cached -> savedProgress.update { cached } }
-                    val session = getValidSessionUseCase() ?: return@launch
+                    val cached = observeAudiobookDetail(libraryId, audiobookId).first() != null
+                    val session = getValidSessionUseCase()
+                    if (session == null) {
+                        loadFailed.value = !cached
+                        return@launch
+                    }
                     launch { bookmarkInteractions.refresh() }
-                    refreshAudiobookDetail(
-                        baseUrl = session.baseUrl,
-                        accessToken = session.accessToken,
-                        libraryId = libraryId,
-                        audiobookId = audiobookId,
-                    )
+                    val refreshed =
+                        refreshAudiobookDetail(
+                            baseUrl = session.baseUrl,
+                            accessToken = session.accessToken,
+                            libraryId = libraryId,
+                            audiobookId = audiobookId,
+                        )
+                    // with nothing cached, a failed refresh leaves nothing to show: say so, with Retry
+                    if (refreshed is DomainResult.Failure && !cached) {
+                        loadFailed.value = true
+                        return@launch
+                    }
                     val editsBeforeFetch = localEdits
                     val progress =
                         fetchPlaybackProgress(

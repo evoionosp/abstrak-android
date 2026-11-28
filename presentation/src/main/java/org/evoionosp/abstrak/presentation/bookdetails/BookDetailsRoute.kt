@@ -85,6 +85,10 @@ internal fun BookDetailsRoute(
                     viewModel.resetProgress()
                 }
 
+                BookDetailsAction.Retry -> {
+                    viewModel.retry()
+                }
+
                 is BookDetailsAction.PlayBookmark -> {
                     viewModel.playBookmark(action.bookmark)
                 }

@@ -287,6 +287,14 @@ class BookDetailsContentTest {
         )
     }
 
+    @Test
+    fun `a book that couldn't load says so, and Retry asks again`() {
+        show(BookDetailsUiState(loadFailed = true))
+        composeRule.onNodeWithText(string(R.string.book_details_load_failed)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.retry)).performClick()
+        assertEquals(listOf<BookDetailsAction>(BookDetailsAction.Retry), actions)
+    }
+
     /** Real text measuring, so a long description wraps past its few lines. */
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test

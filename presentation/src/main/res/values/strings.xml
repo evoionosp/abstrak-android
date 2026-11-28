@@ -196,6 +196,8 @@
     <string name="book_details_reset_progress">Reset progress</string>
     <string name="book_details_marked_finished">Marked as finished</string>
     <string name="book_details_marked_not_finished">Marked as not finished</string>
+    <string name="book_details_load_failed">Couldn\'t load this book</string>
+    <string name="book_details_load_failed_body">It isn\'t saved on this device yet, and the server couldn\'t be reached. Check your connection and try again.</string>
     <string name="book_details_change_not_saved">Couldn\'t save that change. The server turned it down.</string>
     <string name="book_details_progress_reset">Progress reset</string>
     <string name="book_details_read_by">Read by %1$s</string>

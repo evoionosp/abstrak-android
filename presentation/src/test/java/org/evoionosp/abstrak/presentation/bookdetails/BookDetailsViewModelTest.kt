@@ -61,6 +61,7 @@ import org.evoionosp.abstrak.domain.download.usecase.DownloadBookUseCase
 import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterResult
 import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
+import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
@@ -169,6 +170,7 @@ class BookDetailsViewModelTest {
         bookmarks: FakeBookmarkRepository = FakeBookmarkRepository(),
         fetchProgress: FetchPlaybackProgressUseCase? = null,
         setBookPosition: SetBookPositionUseCase? = null,
+        cached: Boolean = true,
     ): Harness {
         val playbackConnection = mockk<PlaybackConnection>(relaxUnitFun = true)
         val playbackState = MutableStateFlow(playback)
@@ -176,15 +178,19 @@ class BookDetailsViewModelTest {
         every { playbackConnection.stopWithoutSaving() } answers { playbackState.value = PlaybackState() }
         val observeAudiobookDetail = mockk<ObserveAudiobookDetailUseCase>()
         every { observeAudiobookDetail(any(), any()) } returns
-            flowOf(
-                detail ?: AudiobookDetail(
-                    audiobook = book,
-                    description = null,
-                    chapters = chapters,
-                    tracks = tracks,
-                    refreshedAtMillis = 0L,
-                ),
-            )
+            if (!cached) {
+                flowOf(null)
+            } else {
+                flowOf(
+                    detail ?: AudiobookDetail(
+                        audiobook = book,
+                        description = null,
+                        chapters = chapters,
+                        tracks = tracks,
+                        refreshedAtMillis = 0L,
+                    ),
+                )
+            }
         val observeContinueListening = mockk<ObserveContinueListeningUseCase>()
         every { observeContinueListening("lib-1") } returns flowOf(cachedShelf)
         val fetchPlaybackProgress =
@@ -379,6 +385,35 @@ class BookDetailsViewModelTest {
             username = "reader",
             baseUrl = "https://abs.example.com",
         )
+
+    @Test
+    fun `with nothing cached and the server out of reach, the page says so, and Retry tries again`() =
+        runTest {
+            val refresh = mockk<RefreshAudiobookDetailUseCase>()
+            coEvery { refresh(any(), any(), any(), any()) } returns DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE)
+            val harness = createHarness(session = session, refreshAudiobookDetail = refresh, cached = false)
+            harness.viewModel.uiState.test {
+                awaitSatisfying { it.loadFailed }
+                harness.viewModel.retry()
+                awaitSatisfying { !it.loadFailed }
+                awaitSatisfying { it.loadFailed }
+                cancelAndIgnoreRemainingEvents()
+            }
+            coVerify(exactly = 2) { refresh(any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `a cached book shows even when the refresh fails`() =
+        runTest {
+            val refresh = mockk<RefreshAudiobookDetailUseCase>()
+            coEvery { refresh(any(), any(), any(), any()) } returns DomainResult.Failure(CatalogError.NETWORK)
+            val harness = createHarness(session = session, refreshAudiobookDetail = refresh)
+            harness.viewModel.uiState.test {
+                val loaded = awaitSatisfying { it.audiobook != null }
+                assertEquals(false, loaded.loadFailed)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
 
     private fun succeedingRefresh(): RefreshAudiobookDetailUseCase {
         val refresh = mockk<RefreshAudiobookDetailUseCase>()
