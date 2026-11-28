@@ -20,12 +20,14 @@ import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.bookdetails.components.BookAbout
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakTheme
 import org.evoionosp.abstrak.presentation.designsystem.theme.ThemePreference
 import org.evoionosp.abstrak.presentation.ui.download.DownloadButtonStatus
 import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
 import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -184,5 +186,79 @@ class BookDetailsContentTest {
         page.performScrollToNode(hasText(string(R.string.book_details_show_more)))
         composeRule.onNodeWithText(string(R.string.book_details_show_more)).performClick()
         composeRule.onNodeWithText(string(R.string.book_details_show_less)).assertExists()
+    }
+
+    /**
+     * The chapters chip scrolls in one motion: the chapter above the listener's own only ever moves
+     * up the screen, and comes to rest right under the top bar, with the listener's chapter after it.
+     */
+    @Test
+    fun `the chapters chip scrolls to the listener's chapter in one motion`() {
+        val many =
+            (0 until 25).map {
+                AudiobookChapter(
+                    title = "Fable number $it",
+                    startInSeconds = it * 100L,
+                    endInSeconds =
+                        (it + 1) * 100L,
+                )
+            }
+        show(
+            state(info = BookInfo(publishedYear = "1912"))
+                .copy(
+                    chapters = many,
+                    chapterDownloads =
+                        many.map {
+                            DownloadUiState()
+                        },
+                    totalSeconds = 2_500.0,
+                    progressSeconds = 1_050.0,
+                    currentChapterIndex = 10,
+                ),
+        )
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNode(hasText("25 chapters") and hasClickAction()).performClick()
+        val tops = mutableListOf<Float>()
+        repeat(180) {
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.onAllNodes(hasText("Fable number 9")).fetchSemanticsNodes().firstOrNull()?.let {
+                tops += it.boundsInRoot.top
+            }
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertTrue("never reached the chapter", tops.isNotEmpty())
+        val backwards = tops.zipWithNext().filter { (before, after) -> after > before + 0.5f }
+        assertTrue("moved back down the screen: $backwards in $tops", backwards.isEmpty())
+        val density = composeRule.density.density
+        val previousTop =
+            composeRule
+                .onNodeWithText("Fable number 9")
+                .fetchSemanticsNode()
+                .boundsInRoot.top
+        val currentTop =
+            composeRule
+                .onNodeWithText("Fable number 10")
+                .fetchSemanticsNode()
+                .boundsInRoot.top
+        // the row starts at the bar's bottom
+        assertEquals(64 * density, previousTop, 2f * density)
+        assertTrue(currentTop > previousTop)
+    }
+
+    /** The description's Show more is there from its first frame, so nothing under it shifts a frame later. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `a long description has its Show more from its first frame`() {
+        val description = List(30) { "Line $it of a long description." }.joinToString(" ")
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            AbstrakTheme(themePreference = ThemePreference.LIGHT, animateColors = false) {
+                BookAbout(description = description)
+            }
+        }
+        // before any further frame: Show more came with the description's first layout
+        composeRule.onNode(hasText(string(R.string.book_details_show_more))).assertExists()
+        composeRule.mainClock.autoAdvance = true
     }
 }

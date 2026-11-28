@@ -1,6 +1,5 @@
 package org.evoionosp.abstrak.presentation.bookdetails
 
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -32,6 +31,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
@@ -189,8 +189,8 @@ private fun BookHeader(
 }
 
 /**
- * Scrolls to the chapters, starting a chapter above the listener's own so it shows with some
- * context, and back out from under the top bar.
+ * Scrolls to the chapters in one motion, coming to rest with the chapter above the listener's own
+ * right under the top bar (an offset above the item, rather than a second scroll back down).
  */
 private fun CoroutineScope.jumpToChapters(
     listState: LazyListState,
@@ -201,8 +201,5 @@ private fun CoroutineScope.jumpToChapters(
     val current = state.currentChapterIndex.takeIf { state.hasProgress || state.isPlayingBook } ?: -1
     // the switch sits right above the first chapter, so switch + n is the chapter before the n-th
     val target = if (current > 0) switchIndex + current else switchIndex
-    launch {
-        listState.animateScrollToItem(target)
-        listState.animateScrollBy(-barBottomPx)
-    }
+    launch { listState.animateScrollToItem(index = target, scrollOffset = -barBottomPx.roundToInt()) }
 }
