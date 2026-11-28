@@ -1,6 +1,7 @@
 package org.evoionosp.abstrak.domain.bookmark.usecase
 
 import javax.inject.Inject
+import javax.inject.Singleton
 import kotlin.math.floor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withTimeoutOrNull
@@ -115,16 +116,30 @@ class RestoreBookmarkUseCase
  * Brings the device's bookmarks in line with the server: sends what changed here, then reads
  * everything back. When the server can't be reached, the changes wait for the background sync.
  */
+@Singleton
 class RefreshBookmarksUseCase
     @Inject
     constructor(
         private val syncBookmarks: SyncBookmarksUseCase,
         private val schedulePendingSync: SchedulePendingBookmarkSyncUseCase,
+        private val clock: WallClock = WallClock(System::currentTimeMillis),
     ) {
+        /** When the last pull went through: the whole user comes down with it, so not on every screen. */
+        @Volatile
+        private var lastPullAtMillis: Long? = null
+
+        /** Sends queued changes, and reads changes made elsewhere unless that was done in the last [PULL_INTERVAL_MILLIS]. */
         suspend operator fun invoke(): BookmarkSyncResult {
-            val result = syncBookmarks(pull = true)
+            val now = clock.nowMillis()
+            val pull = lastPullAtMillis?.let { now - it >= PULL_INTERVAL_MILLIS } ?: true
+            val result = syncBookmarks(pull = pull)
+            if (pull && result == BookmarkSyncResult.DONE) lastPullAtMillis = now
             if (result == BookmarkSyncResult.RETRY) schedulePendingSync()
             return result
+        }
+
+        private companion object {
+            const val PULL_INTERVAL_MILLIS = 30_000L
         }
     }
 

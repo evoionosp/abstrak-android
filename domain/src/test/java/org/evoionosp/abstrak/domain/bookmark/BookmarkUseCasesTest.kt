@@ -127,6 +127,25 @@ class BookmarkUseCasesTest {
         }
 
     @Test
+    fun `refreshing reads the server's bookmarks at most every half minute, and always sends`() =
+        runTest {
+            var now = 1_000_000L
+            val refresh =
+                RefreshBookmarksUseCase(
+                    SyncBookmarksUseCase(repository, getValidSession()),
+                    SchedulePendingBookmarkSyncUseCase(repository, scheduler),
+                    clock = WallClock { now },
+                )
+            refresh()
+            now += 10_000L
+            repository.pendingChanges = true
+            refresh()
+            now += 30_000L
+            refresh()
+            assertEquals(listOf(true, false, true), repository.syncCalls.map { it.pull })
+        }
+
+    @Test
     fun `scheduling only happens with changes queued, right away when asked`() =
         runTest {
             val schedule = SchedulePendingBookmarkSyncUseCase(repository, scheduler)
