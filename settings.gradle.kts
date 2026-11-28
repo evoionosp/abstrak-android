@@ -30,13 +30,15 @@ include(":data")
 include(":domain")
 include(":presentation")
 include(":playback")
+// Line coverage each module may not drop below: a few points under what it measured when set
+// (domain 98%, data 86%, playback 86%, presentation 83%, app 35%). Raise them as tests grow.
 val coverageFloors =
     mapOf(
-        ":domain" to 0,
-        ":data" to 0,
-        ":playback" to 0,
-        ":presentation" to 0,
-        ":app" to 0,
+        ":domain" to 95,
+        ":data" to 82,
+        ":playback" to 80,
+        ":presentation" to 78,
+        ":app" to 30,
     )
 kover {
     enableCoverage()
@@ -80,7 +82,7 @@ kover {
             }
             rule("Aggregate line coverage") {
                 bound {
-                    minValue.set(0)
+                    minValue.set(82)
                     coverageUnits.set(CoverageUnit.LINE)
                     aggregationForGroup.set(AggregationType.COVERED_PERCENTAGE)
                 }
