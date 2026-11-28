@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.text.NumberFormat
 import kotlin.math.roundToInt
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.presentation.R
@@ -211,7 +212,8 @@ private fun finishedLabel(finishedAtMillis: Long?): String {
 
 @Composable
 private fun progressLabel(state: BookDetailsUiState): String {
-    val percent = stringResource(R.string.book_details_progress_percent, (state.bookProgress * 100).roundToInt())
+    // "38%", "38 %" or "٣٨٪", as the locale writes a percentage
+    val percent = NumberFormat.getPercentInstance().format(state.bookProgress.toDouble())
     val chapter =
         state.currentChapterIndex.takeIf { it >= 0 && state.chapters.isNotEmpty() }?.let {
             stringResource(R.string.book_details_progress_chapter, it + 1, state.chapters.size)
