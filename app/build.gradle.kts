@@ -33,10 +33,11 @@ android {
             libs.versions.targetSdk
                 .get()
                 .toInt()
-        versionCode =
-            libs.versions.versionCode
-                .get()
-                .toInt()
+        // One more with every commit, so a build of a later commit updates an earlier one, here or
+        // in CI; without git history it falls back to the catalog's.
+        versionCode = commitCount() ?: libs.versions.versionCode
+            .get()
+            .toInt()
         versionName = libs.versions.versionName.get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -133,3 +134,15 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
+
+fun commitCount(): Int? =
+    runCatching {
+        providers
+            .exec {
+                commandLine("git", "rev-list", "--count", "HEAD")
+                isIgnoreExitValue = true
+            }.standardOutput.asText
+            .get()
+            .trim()
+            .toInt()
+    }.getOrNull()
