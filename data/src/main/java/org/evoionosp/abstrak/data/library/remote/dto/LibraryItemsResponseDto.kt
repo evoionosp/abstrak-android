@@ -44,7 +44,7 @@ data class LibraryItemMediaDto(
     val tracks: List<AudioTrackDto>? = null,
     @SerializedName("metadata")
     val metadata: LibraryItemMetadataDto? = null,
-    /** The book's audio files together, in bytes. */
+    /** What the book takes on the server, in bytes: its audio files, and its ebook file if it has one. */
     @SerializedName("size")
     val size: Long? = null,
 )

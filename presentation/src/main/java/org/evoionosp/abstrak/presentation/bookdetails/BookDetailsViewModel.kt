@@ -69,7 +69,7 @@ data class BookInfo(
     val genres: List<String> = emptyList(),
     val publishedYear: String? = null,
     val language: String? = null,
-    /** The book's audio files together, in bytes. */
+    /** What the book takes on the server, in bytes: its audio files, and its ebook file if it has one. */
     val sizeBytes: Long? = null,
 )
 
