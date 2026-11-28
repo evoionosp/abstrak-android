@@ -3,4 +3,8 @@
     <exclude domain="sharedpref" path="session_store.xml"/>
     <exclude domain="sharedpref" path="connection_store.xml"/>
     <exclude domain="file" path="downloads"/>
+    <!-- the catalog, progress and bookmarks belong to an account whose session isn't restored -->
+    <exclude domain="database" path="abstrak.db"/>
+    <exclude domain="database" path="abstrak.db-wal"/>
+    <exclude domain="database" path="abstrak.db-shm"/>
 </full-backup-content>
