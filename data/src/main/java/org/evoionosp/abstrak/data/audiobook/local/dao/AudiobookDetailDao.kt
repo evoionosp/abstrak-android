@@ -33,11 +33,15 @@ interface AudiobookDetailDao {
     )
     suspend fun getTracks(audiobookId: String): List<AudiobookTrackEntity>
 
-    /** Every track of a book with downloads, so each download can be checked against the server's version. */
-    @Query(
-        "SELECT * FROM audiobook_tracks WHERE audiobookId IN (SELECT audiobookId FROM track_downloads)",
-    )
-    fun observeDownloadedBookTracks(): Flow<List<AudiobookTrackEntity>>
+    /**
+     * Every cached track, so each download can be checked against the server's version. It reads
+     * only this table on purpose: a query that also named `track_downloads` (to keep just the
+     * downloaded books' tracks) would re-run on every download change too, and a flow combining it
+     * with the downloads could pair a new track list with the old downloads, briefly showing a
+     * deleted book again.
+     */
+    @Query("SELECT * FROM audiobook_tracks")
+    fun observeAllTracks(): Flow<List<AudiobookTrackEntity>>
 
     @Query(
         "SELECT remoteUrl FROM audiobook_tracks WHERE audiobookId = :audiobookId AND trackIndex = :trackIndex LIMIT 1",

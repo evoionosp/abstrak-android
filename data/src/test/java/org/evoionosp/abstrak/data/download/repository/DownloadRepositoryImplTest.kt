@@ -539,6 +539,7 @@ class DownloadRepositoryImplTest {
             repository.observeDownloadedBooks().test {
                 assertEquals(listOf("book-1"), awaitItem().map { it.audiobook.id })
                 repository.deleteBook("book-1")
+                // gone in the next list: never shown again on the way out, as finished or as failed
                 assertEquals(emptyList<String>(), awaitItem().map { it.audiobook.id })
                 cancelAndIgnoreRemainingEvents()
             }

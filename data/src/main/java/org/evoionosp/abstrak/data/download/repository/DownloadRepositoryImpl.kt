@@ -65,7 +65,8 @@ class DownloadRepositoryImpl
         override fun observeDownloadedBooks(): Flow<List<DownloadedBook>> =
             combine(
                 trackDownloadDao.observeDownloadedBooks(),
-                audiobookDetailDao.observeDownloadedBookTracks(),
+                // a download change re-runs only the first query, so each change emits once, consistently
+                audiobookDetailDao.observeAllTracks(),
             ) { books, tracks ->
                 val remoteUrls = tracks.associate { (it.audiobookId to it.trackIndex) to it.remoteUrl }
                 books.mapNotNull { book ->
