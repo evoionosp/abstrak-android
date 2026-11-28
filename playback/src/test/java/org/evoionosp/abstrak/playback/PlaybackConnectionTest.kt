@@ -1121,6 +1121,55 @@ class PlaybackConnectionTest {
         }
 
     @Test
+    fun `a seek a moment past a chapter's end isn't listening through it`() =
+        runTest {
+            val clock = ManualClock()
+            val graph = graph(clock = clock, autoDeleteEnabled = true)
+            graph.connection.playAudiobook(testAudiobook(), startPositionSeconds = 98.0)
+            graph.connection.playbackState.first { it.audiobook != null && !it.isPreparing }
+            tickAt(graph, clock, bookSeconds = 99)
+            // a seek from outside the app lands a second past the chapter's end
+            every { graph.controller.currentMediaItemIndex } returns 1
+            every { graph.controller.currentPosition } returns 1_000L
+            graph.connection.PlayerListener().onPositionDiscontinuity(
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+                Player.DISCONTINUITY_REASON_SEEK,
+            )
+            tickAt(graph, clock, bookSeconds = 102)
+            // and the app's own seek the same way
+            graph.connection.seekToBookSeconds(201.0)
+            tickAt(graph, clock, bookSeconds = 202)
+            coVerify(exactly = 0) { graph.deleteFinishedChapterDownloads(any(), any(), any()) }
+        }
+
+    @Test
+    fun `playing off the end of the book finishes its last chapter`() =
+        runTest {
+            val clock = ManualClock()
+            val graph = graph(clock = clock, autoDeleteEnabled = true)
+            graph.connection.playAudiobook(testAudiobook(), startPositionSeconds = 298.0)
+            graph.connection.playbackState.first { it.audiobook != null && !it.isPreparing }
+            tickAt(graph, clock, bookSeconds = 299)
+            endOfBook(graph, clock)
+            coVerify(exactly = 1) { graph.deleteFinishedChapterDownloads("lib-1", "book-1", setOf(2)) }
+        }
+
+    @Test
+    fun `a seek to the very end doesn't finish the last chapter`() =
+        runTest {
+            val clock = ManualClock()
+            val graph = graph(clock = clock, autoDeleteEnabled = true)
+            graph.connection.playAudiobook(testAudiobook(), startPositionSeconds = 250.0)
+            graph.connection.playbackState.first { it.audiobook != null && !it.isPreparing }
+            tickAt(graph, clock, bookSeconds = 251)
+            graph.connection.seekToBookSeconds(300.0)
+            tickAt(graph, clock, bookSeconds = 300)
+            endOfBook(graph, clock)
+            coVerify(exactly = 0) { graph.deleteFinishedChapterDownloads(any(), any(), any()) }
+        }
+
+    @Test
     fun `playing off the end of a chapter deletes nothing when auto-delete is off`() =
         runTest {
             val clock = ManualClock()
@@ -1438,6 +1487,21 @@ class PlaybackConnectionTest {
         every { graph.controller.currentMediaItemIndex } returns bookSeconds / 100
         every { graph.controller.currentPosition } returns bookSeconds % 100 * 1_000L
         advanceTimeBy(1_000L)
+        runCurrent()
+    }
+
+    /** The player plays off the end of the book: it stops at the end of the last track and says so. */
+    private fun TestScope.endOfBook(
+        graph: Graph,
+        clock: ManualClock,
+    ) {
+        clock.timeMs += 500L
+        every { graph.controller.currentMediaItemIndex } returns 2
+        every { graph.controller.currentPosition } returns 100_000L
+        every { graph.controller.playbackState } returns Player.STATE_ENDED
+        val ended = mockk<Player.Events>()
+        every { ended.containsAny(*anyIntVararg()) } returns true
+        graph.connection.PlayerListener().onEvents(graph.controller, ended)
         runCurrent()
     }
 

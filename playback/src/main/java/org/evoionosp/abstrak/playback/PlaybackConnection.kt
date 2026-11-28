@@ -126,6 +126,12 @@ class PlaybackConnection
         private var lastTickAtMs: Long = 0L
 
         /**
+         * Whether the last sample was reached by listening, not by a seek: playing off the end of
+         * the book finishes its last chapter only then.
+         */
+        private var sampledWhileListening = false
+
+        /**
          * When this device last set the loaded book's position: loading, listening, seeking or
          * saving it. It is on the clock that stamps each save's lastUpdate, so pulled progress is
          * compared with it the way ProgressMerge compares records.
@@ -172,6 +178,7 @@ class PlaybackConnection
                     if (abs(target - currentAbsoluteSeconds(controller)) < SAME_POSITION_SECONDS) return@collect
                     val position = calculator.resolveSeekPosition(target, currentTracks)
                     controller.seekTo(position.trackIndex, position.offsetMs)
+                    restartListeningSample(target)
                     _playbackState.update { it.copy(currentBookPositionSeconds = target) }
                     _notices.trySend(PlaybackNotice.MovedToServerProgress(target))
                 }
@@ -284,8 +291,7 @@ class PlaybackConnection
             localTrackPaths = localTracks
             currentTotalDurationSeconds =
                 calculator.totalDurationSeconds(audiobook, detail.tracks)
-            lastTickBookSeconds = startSeconds
-            lastTickAtMs = clock.nowMs()
+            restartListeningSample(startSeconds)
             positionUpdatedAtMs = lastTickAtMs
             finishedChapters.clear()
             secondsSinceServerSave = 0
@@ -564,7 +570,15 @@ class PlaybackConnection
         fun seekTo(positionMs: Long) {
             val controller = controllerForSeek() ?: return
             controller.seekTo(positionMs)
+            restartListeningSample(currentAbsoluteSeconds(controller))
             markPositionUpdated()
+        }
+
+        /** A seek isn't listening: the next sample measures from where it landed, so it can't finish a chapter. */
+        private fun restartListeningSample(atBookSeconds: Double) {
+            lastTickBookSeconds = atBookSeconds
+            lastTickAtMs = clock.nowMs()
+            sampledWhileListening = false
         }
 
         /**
@@ -583,6 +597,7 @@ class PlaybackConnection
             }
             val target = calculator.resolveSeekPosition(absoluteSeconds, currentTracks)
             controller.seekTo(target.trackIndex, target.offsetMs)
+            restartListeningSample(absoluteSeconds)
             markPositionUpdated()
             saveCurrentProgressAsync()
         }
@@ -612,12 +627,14 @@ class PlaybackConnection
         fun seekForward(amountMs: Long = SEEK_FORWARD_MS) {
             val controller = controllerForSeek() ?: return
             controller.seekTo(controller.currentPosition + amountMs)
+            restartListeningSample(currentAbsoluteSeconds(controller))
             markPositionUpdated()
         }
 
         fun seekBackward(amountMs: Long = SEEK_BACKWARD_MS) {
             val controller = controllerForSeek() ?: return
             controller.seekTo((controller.currentPosition - amountMs).coerceAtLeast(0))
+            restartListeningSample(currentAbsoluteSeconds(controller))
             markPositionUpdated()
         }
 
@@ -642,19 +659,25 @@ class PlaybackConnection
                     sleepRemainingMs = (it.sleepTimer as? SleepTimerState.Timer)?.remainingMs(nowMs),
                 )
             }
-            val playedThrough =
+            val elapsedMs = nowMs - lastTickAtMs
+            val speed = _playbackState.value.playbackSpeed
+            markChaptersFinished(
                 calculator.chaptersPlayedThrough(
-                    fromSeconds = lastTickBookSeconds,
-                    toSeconds = absoluteSeconds,
-                    elapsedMs = nowMs - lastTickAtMs,
-                    speed = _playbackState.value.playbackSpeed,
-                    chapters = currentChapters,
-                )
+                    lastTickBookSeconds,
+                    absoluteSeconds,
+                    elapsedMs,
+                    speed,
+                    currentChapters,
+                ),
+            )
+            // standing still says nothing new; moving on says whether it was listening or a jump
+            if (absoluteSeconds != lastTickBookSeconds) {
+                sampledWhileListening =
+                    absoluteSeconds > lastTickBookSeconds &&
+                    calculator.couldBeListening(lastTickBookSeconds, absoluteSeconds, elapsedMs, speed)
+            }
             lastTickBookSeconds = absoluteSeconds
             lastTickAtMs = nowMs
-            if (finishedChapters.addAll(playedThrough) && autoDeleteFinishedDownloads) {
-                deleteFinishedChapters(finishedChapters.toSet())
-            }
             when (val sleep = _playbackState.value.sleepTimer) {
                 is SleepTimerState.Timer -> {
                     if (nowMs >= sleep.endsAtMs) fireSleepTimer()
@@ -677,6 +700,26 @@ class PlaybackConnection
                     saveCurrentProgressAsync()
                 }
             }
+        }
+
+        private fun markChaptersFinished(chapters: IntRange) {
+            if (finishedChapters.addAll(chapters) && autoDeleteFinishedDownloads) {
+                deleteFinishedChapters(finishedChapters.toSet())
+            }
+        }
+
+        /** Playing off the end of the book finishes the chapters listened to it, the last one included. */
+        private fun markChaptersPlayedToEnd(controller: Player) {
+            if (!sampledWhileListening || currentAudiobookId == null) return
+            markChaptersFinished(
+                calculator.chaptersPlayedToEnd(
+                    fromSeconds = lastTickBookSeconds,
+                    endSeconds = currentAbsoluteSeconds(controller),
+                    elapsedMs = clock.nowMs() - lastTickAtMs,
+                    speed = _playbackState.value.playbackSpeed,
+                    chapters = currentChapters,
+                ),
+            )
         }
 
         fun setPlaybackSpeed(speed: Float) {
@@ -760,6 +803,7 @@ class PlaybackConnection
                 reason: Int,
             ) {
                 if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+                mediaController?.let { restartListeningSample(currentAbsoluteSeconds(it)) }
                 markPositionUpdated()
                 saveCurrentProgressAsync()
             }
@@ -779,6 +823,7 @@ class PlaybackConnection
                 ) {
                     updateState()
                     if (player.playbackState == Player.STATE_ENDED) {
+                        markChaptersPlayedToEnd(player)
                         saveCurrentProgressAsync(force = true)
                     }
                 }
