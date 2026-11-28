@@ -1,6 +1,8 @@
 package org.evoionosp.abstrak.playback
 import android.content.Context
 import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
@@ -63,6 +65,20 @@ object PlaybackModule {
         ExoPlayer
             .Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            // Speech takes audio focus: another app's sound or a call pauses it rather than ducking
+            // it, and it resumes after a short interruption.
+            .setAudioAttributes(
+                AudioAttributes
+                    .Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+                    .build(),
+                true,
+            )
+            // unplugging headphones or a Bluetooth headset pauses instead of playing out loud
+            .setHandleAudioBecomingNoisy(true)
+            // keeps the CPU and Wi-Fi awake while streaming with the screen off
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 }
 
