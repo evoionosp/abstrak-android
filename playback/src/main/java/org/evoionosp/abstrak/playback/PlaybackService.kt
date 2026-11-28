@@ -12,9 +12,10 @@ import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
-import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -23,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkResult
 
 @AndroidEntryPoint
 class PlaybackService : MediaLibraryService() {
@@ -113,8 +115,22 @@ class PlaybackService : MediaLibraryService() {
             if (customCommand.customAction != PlaybackCommands.ACTION_ADD_BOOKMARK) {
                 return super.onCustomCommand(session, controller, customCommand, args)
             }
-            serviceScope.launch { playbackBookmarks.addAtPlaybackPosition() }
-            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            // answers once the bookmark is in, not before it was tried
+            val result = SettableFuture.create<SessionResult>()
+            serviceScope.launch {
+                try {
+                    val added = playbackBookmarks.addAtPlaybackPosition()
+                    val succeeded = added is AddBookmarkResult.Added || added is AddBookmarkResult.AlreadyBookmarked
+                    result.set(
+                        SessionResult(
+                            if (succeeded) SessionResult.RESULT_SUCCESS else SessionError.ERROR_INVALID_STATE,
+                        ),
+                    )
+                } finally {
+                    result.set(SessionResult(SessionError.ERROR_UNKNOWN))
+                }
+            }
+            return result
         }
     }
 
