@@ -68,6 +68,13 @@ class SetBookPositionUseCaseTest {
         }
 
     @Test
+    fun `a saved change leaves nothing queued`() =
+        runTest {
+            useCase()("lib-1", "book-1", positionSeconds = 0.0, totalSeconds = 300.0)
+            assertEquals(null, store.get("book-1"))
+        }
+
+    @Test
     fun `signed out, nothing is saved`() =
         runTest {
             assertFalse(useCase(signedIn = false)("lib-1", "book-1", positionSeconds = 0.0, totalSeconds = 300.0))

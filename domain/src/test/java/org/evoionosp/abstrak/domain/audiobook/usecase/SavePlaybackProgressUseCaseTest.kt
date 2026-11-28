@@ -1,6 +1,8 @@
 package org.evoionosp.abstrak.domain.audiobook.usecase
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
@@ -87,6 +89,30 @@ class SavePlaybackProgressUseCaseTest {
             playback.await()
             reset.await()
             assertEquals(listOf(120.0, 0.0), repository.savedProgress.map { it.currentTimeSeconds })
+        }
+
+    @Test
+    fun `a save cancelled while it's being sent stays queued, to go out later`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val slow =
+                object : AudiobookRepository by repository {
+                    override suspend fun saveProgress(
+                        baseUrl: String,
+                        accessToken: String,
+                        audiobookId: String,
+                        progress: PlaybackProgress,
+                    ): DomainResult<Unit> = awaitCancellation()
+                }
+            val saving = launch { useCase(slow)(BASE_URL, TOKEN, "lib-1", "book-1", 120.0, 300.0, 1_000L) }
+            saving.cancel()
+            assertEquals(120.0, store.get("book-1")!!.progress.currentTimeSeconds, 0.0)
+        }
+
+    @Test
+    fun `a delivered save leaves nothing queued`() =
+        runTest {
+            save(absoluteSeconds = 120.0, totalSeconds = 300.0)
+            assertEquals(null, store.get("book-1"))
         }
 
     @Test

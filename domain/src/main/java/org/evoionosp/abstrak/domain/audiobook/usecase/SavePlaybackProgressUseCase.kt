@@ -3,6 +3,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.evoionosp.abstrak.domain.audiobook.model.PendingProgress
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
@@ -93,8 +94,12 @@ class SavePlaybackProgressUseCase
                     lastUpdateMillis = updatedAtMillis,
                     finishedAtMillis = if (isFinished) finishedAtMillis ?: updatedAtMillis else null,
                 )
-            if (pendingProgressStore.get(audiobookId) != null) {
-                queue(libraryId, audiobookId, progress)
+            val alreadyQueued = pendingProgressStore.get(audiobookId) != null
+            // Device first: the save is queued before it's sent, so a send that's cancelled or a
+            // process that dies mid-request still goes out later. A delivered save leaves the queue.
+            pendingProgressStore.put(libraryId, audiobookId, progress)
+            if (alreadyQueued) {
+                progressSyncScheduler.schedule()
                 return when (syncPendingProgress(audiobookId)) {
                     ProgressSyncResult.DONE -> DomainResult.Success(Unit)
                     ProgressSyncResult.RETRY -> DomainResult.Failure(CatalogError.NETWORK)
@@ -108,19 +113,14 @@ class SavePlaybackProgressUseCase
                     audiobookId = audiobookId,
                     progress = progress,
                 )
-            if (result is DomainResult.Failure && result.error.isWorthRetrying()) {
-                queue(libraryId, audiobookId, progress)
+            val queued = PendingProgress(libraryId, audiobookId, progress)
+            when {
+                result is DomainResult.Failure && result.error.isWorthRetrying() -> progressSyncScheduler.schedule()
+
+                // sent, or turned down for good (no access, the book is gone): nothing left to send
+                else -> pendingProgressStore.remove(queued)
             }
             return result
-        }
-
-        private suspend fun queue(
-            libraryId: String,
-            audiobookId: String,
-            progress: PlaybackProgress,
-        ) {
-            pendingProgressStore.put(libraryId, audiobookId, progress)
-            progressSyncScheduler.schedule()
         }
 
         private fun CatalogError.isWorthRetrying(): Boolean =
