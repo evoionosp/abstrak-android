@@ -3,6 +3,7 @@ package org.evoionosp.abstrak.presentation.ui.book
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.audiobook.usecase.ProgressSaveResult
@@ -29,6 +30,9 @@ data class BookPlaceMove(
  * the save nor turns an Undo still on the snackbar into nothing. The player stops first when it has
  * the book, so its own saves don't follow. A move is made for the sign-in current when it's asked
  * for, and an Undo passes that sign-in back, so it can't act for whoever signed in since.
+ *
+ * The work runs on the main thread (the use cases it calls are main-safe), so the screen hears back
+ * there, where its state lives, not on the app scope's background threads.
  */
 @Singleton
 class BookPlaceEditor
@@ -38,10 +42,12 @@ class BookPlaceEditor
         private val setBookPosition: SetBookPositionUseCase,
         private val getCurrentSession: GetCurrentSessionUseCase,
         @param:Named("application_scope") private val scope: CoroutineScope,
+        @param:Named("main") private val mainDispatcher: CoroutineDispatcher,
     ) {
         /**
          * Moves [audiobookId] from [from] to [place], for [signInKey] (an Undo's), else for whoever is
-         * signed in now; [onResult] hears whether the change was kept, and for which sign-in.
+         * signed in now; [onResult] hears on the main thread whether the change was kept, and for
+         * which sign-in.
          */
         fun move(
             libraryId: String,
@@ -57,7 +63,7 @@ class BookPlaceEditor
             ) {
                 playbackConnection.stopWithoutSaving()
             }
-            scope.launch {
+            scope.launch(mainDispatcher) {
                 val forSignIn =
                     signInKey ?: getCurrentSession()?.signInKey
                         ?: return@launch onResult(BookPlaceMove(ProgressSaveResult.NOT_SAVED, null))

@@ -21,6 +21,11 @@ object CoroutineModule {
     @Named("default")
     fun provideDefaultDispatcher(): CoroutineDispatcher = Dispatchers.Default
 
+    /** The main thread, for work a screen's state hears back from (as `viewModelScope` runs). */
+    @Provides
+    @Named("main")
+    fun provideMainDispatcher(): CoroutineDispatcher = Dispatchers.Main.immediate
+
     @Provides
     @Singleton
     @Named("application_scope")

@@ -254,6 +254,7 @@ class BookDetailsViewModelTest {
                         setBookPosition,
                         mockk<GetCurrentSessionUseCase> { coEvery { this@mockk.invoke() } returns signedInWhenAsked },
                         appScope,
+                        dispatcher,
                     ),
                 appScope = appScope,
                 bookmarkInteractions =
