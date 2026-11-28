@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -116,7 +116,8 @@ private fun InfoChip(
 ) {
     Surface(shape = AssistChipDefaults.shape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Row(
-            modifier = Modifier.height(AssistChipDefaults.Height).padding(start = 8.dp, end = 16.dp),
+            // a minimum, so a large font grows the chip instead of clipping its label
+            modifier = Modifier.heightIn(min = AssistChipDefaults.Height).padding(start = 8.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(

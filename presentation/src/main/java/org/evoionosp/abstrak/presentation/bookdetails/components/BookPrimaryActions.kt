@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -124,7 +125,7 @@ private fun PlayAndDownload(
         trailingButton = {
             BookDownloadButton(download = state.bookDownload, onAction = onAction)
         },
-        modifier = Modifier.fillMaxWidth().height(height),
+        modifier = Modifier.fillMaxWidth().heightIn(min = height),
     )
 }
 
@@ -247,7 +248,7 @@ private fun RowScope.ProgressActionButton(
         enabled = enabled,
         shape = shape,
         contentPadding = ButtonDefaults.ContentPadding,
-        modifier = Modifier.weight(1f).height(SecondaryActionHeight),
+        modifier = Modifier.weight(1f).heightIn(min = SecondaryActionHeight),
     ) {
         Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(8.dp))
