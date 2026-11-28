@@ -116,9 +116,5 @@ private fun NowPlayingViewModel.onPlayerAction(action: PlayerAction) {
         is PlayerAction.DeleteBookmark -> deleteBookmark(action.bookmark)
         PlayerAction.RefreshBookmarks -> refreshBookmarks()
         is PlayerAction.ChapterDownload -> onChapterDownload(action.audiobookId, action.action)
-        PlayerAction.ConfirmChapterDelete -> confirmChapterDelete()
-        PlayerAction.DismissChapterDelete -> dismissChapterDelete()
-        PlayerAction.ConfirmPlayFrom -> confirmPlayFrom()
-        PlayerAction.DismissPlayFrom -> dismissPlayFrom()
     }
 }

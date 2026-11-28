@@ -70,13 +70,4 @@ sealed interface PlayerAction {
         val audiobookId: String,
         val action: ChapterDownloadAction,
     ) : PlayerAction
-
-    data object ConfirmChapterDelete : PlayerAction
-
-    /** The listener confirmed going to the chapter or bookmark they picked. */
-    data object ConfirmPlayFrom : PlayerAction
-
-    data object DismissPlayFrom : PlayerAction
-
-    data object DismissChapterDelete : PlayerAction
 }
