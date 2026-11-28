@@ -245,13 +245,11 @@ data class RecordedListeningProgress(
 
 class FakeDownloadRepository : DownloadRepository {
     private val trackFlows = mutableMapOf<String, MutableStateFlow<List<TrackDownload>>>()
-    private val summaryFlows = mutableMapOf<String, MutableStateFlow<BookDownloadSummary?>>()
     val downloadedBooksFlow = MutableStateFlow<List<DownloadedBook>>(emptyList())
     val storageFlow = MutableStateFlow(StorageUsage(downloadsBytes = 0L, cacheBytes = 0L, deviceFreeBytes = 0L))
     val enqueued = mutableListOf<Triple<String, List<Int>, Boolean>>()
     val cancelledBooks = mutableListOf<String>()
     val cancelledTracks = mutableListOf<Pair<String, List<Int>>>()
-    val retriedBooks = mutableListOf<String>()
     val deletedBooks = mutableListOf<String>()
     val deletedTracks = mutableListOf<Pair<String, Int>>()
     var deleteAllCount = 0
@@ -266,18 +264,8 @@ class FakeDownloadRepository : DownloadRepository {
         trackFlows.getOrPut(audiobookId) { MutableStateFlow(emptyList()) }.value = downloads
     }
 
-    fun setSummary(
-        audiobookId: String,
-        summary: BookDownloadSummary?,
-    ) {
-        summaryFlows.getOrPut(audiobookId) { MutableStateFlow(null) }.value = summary
-    }
-
     override fun observeTrackDownloads(audiobookId: String): Flow<List<TrackDownload>> =
         trackFlows.getOrPut(audiobookId) { MutableStateFlow(emptyList()) }
-
-    override fun observeBookSummary(audiobookId: String): Flow<BookDownloadSummary?> =
-        summaryFlows.getOrPut(audiobookId) { MutableStateFlow(null) }
 
     override fun observeDownloadedBooks(): Flow<List<DownloadedBook>> = downloadedBooksFlow
 
@@ -300,10 +288,6 @@ class FakeDownloadRepository : DownloadRepository {
         trackIndexes: List<Int>,
     ) {
         cancelledTracks += audiobookId to trackIndexes
-    }
-
-    override suspend fun retryBook(audiobookId: String) {
-        retriedBooks += audiobookId
     }
 
     override suspend fun deleteBook(audiobookId: String) {

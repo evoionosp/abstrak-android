@@ -1,7 +1,6 @@
 package org.evoionosp.abstrak.domain.download.repository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import org.evoionosp.abstrak.domain.download.model.BookDownloadSummary
 import org.evoionosp.abstrak.domain.download.model.DownloadStatus
 import org.evoionosp.abstrak.domain.download.model.DownloadedBook
 import org.evoionosp.abstrak.domain.download.model.StorageUsage
@@ -21,8 +20,6 @@ interface DownloadRepository {
             .map { it.trackIndex }
             .toSet()
 
-    fun observeBookSummary(audiobookId: String): Flow<BookDownloadSummary?>
-
     fun observeDownloadedBooks(): Flow<List<DownloadedBook>>
 
     fun observeStorageUsage(): Flow<StorageUsage>
@@ -39,8 +36,6 @@ interface DownloadRepository {
         audiobookId: String,
         trackIndexes: List<Int>,
     )
-
-    suspend fun retryBook(audiobookId: String)
 
     suspend fun reconcileStorage()
 

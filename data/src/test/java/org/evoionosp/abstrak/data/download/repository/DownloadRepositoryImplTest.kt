@@ -296,35 +296,6 @@ class DownloadRepositoryImplTest {
         }
 
     @Test
-    fun `retryBook re-enqueues failures honoring wifiOnly`() =
-        runTest {
-            dao.upsertAll(
-                listOf(
-                    testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.FAILED, wifiOnly = true),
-                    testTrackDownloadEntity(trackIndex = 1, status = DownloadStatus.FAILED),
-                    testTrackDownloadEntity(trackIndex = 2, status = DownloadStatus.COMPLETED),
-                ),
-            )
-            repository.retryBook("book-1")
-            assertEquals(
-                listOf(FakeDownloadWorkScheduler.Scheduled("book-1", listOf(0, 1), true)),
-                scheduler.scheduled,
-            )
-            assertEquals(
-                listOf("QUEUED", "QUEUED", "COMPLETED"),
-                dao.getForBook("book-1").map { it.status },
-            )
-        }
-
-    @Test
-    fun `retryBook with no failures schedules nothing`() =
-        runTest {
-            dao.upsert(testTrackDownloadEntity(status = DownloadStatus.COMPLETED))
-            repository.retryBook("book-1")
-            assertEquals(emptyList<FakeDownloadWorkScheduler.Scheduled>(), scheduler.scheduled)
-        }
-
-    @Test
     fun `deleteBook cancels, wipes files and rows`() =
         runTest {
             dao.upsert(testTrackDownloadEntity())
@@ -757,47 +728,6 @@ class DownloadRepositoryImplTest {
             )
             assertEquals(7L, dao.getTrack("book-1", 0)?.bytesDownloaded)
             assertEquals("partial", temp.readText())
-        }
-
-    @Test
-    fun `observeBookSummary aggregates and nulls when empty`() =
-        runTest {
-            repository.observeBookSummary("book-1").test {
-                assertEquals(null, awaitItem())
-                dao.upsertAll(
-                    listOf(
-                        testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.COMPLETED, bytesDownloaded = 100, totalBytes = 100),
-                        testTrackDownloadEntity(
-                            trackIndex = 1,
-                            status = DownloadStatus.DOWNLOADING,
-                            bytesDownloaded = 40,
-                            totalBytes = 100,
-                        ),
-                        testTrackDownloadEntity(trackIndex = 2, status = DownloadStatus.FAILED, bytesDownloaded = 10, totalBytes = 100),
-                    ),
-                )
-                val summary = awaitItem()
-                assertEquals(3, summary?.totalTracks)
-                assertEquals(1, summary?.completedTracks)
-                assertEquals(1, summary?.activeTracks)
-                assertEquals(1, summary?.failedTracks)
-                assertEquals(150L, summary?.bytesDownloaded)
-                assertEquals(300L, summary?.totalBytes)
-                assertEquals(DownloadStatus.DOWNLOADING, summary?.status)
-                cancelAndIgnoreRemainingEvents()
-            }
-        }
-
-    @Test
-    fun `observeBookSummary reports null total while any size is unknown`() =
-        runTest {
-            dao.upsertAll(
-                listOf(
-                    testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.COMPLETED, bytesDownloaded = 100, totalBytes = 100),
-                    testTrackDownloadEntity(trackIndex = 1, status = DownloadStatus.QUEUED),
-                ),
-            )
-            assertNull(repository.observeBookSummary("book-1").first()?.totalBytes)
         }
 
     @Test

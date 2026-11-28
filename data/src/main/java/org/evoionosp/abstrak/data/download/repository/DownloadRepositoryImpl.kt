@@ -53,11 +53,6 @@ class DownloadRepositoryImpl
                 rows.map { it.toDomain() }
             }
 
-        override fun observeBookSummary(audiobookId: String): Flow<BookDownloadSummary?> =
-            trackDownloadDao.observeForBook(audiobookId).map { rows ->
-                rows.toSummaryOrNull(audiobookId)
-            }
-
         override fun observeDownloadedBooks(): Flow<List<DownloadedBook>> =
             trackDownloadDao.observeDownloadedBooks().map { books ->
                 books.mapNotNull { book ->
@@ -129,21 +124,6 @@ class DownloadRepositoryImpl
             if (trackIndexes.isEmpty()) return
             withContext(ioDispatcher) {
                 cancelUnfinished(audiobookId, trackIndexes)
-            }
-        }
-
-        override suspend fun retryBook(audiobookId: String) {
-            withContext(ioDispatcher) {
-                val failed =
-                    trackDownloadDao
-                        .getForBook(audiobookId)
-                        .filter { it.status == DownloadStatus.FAILED.name }
-                if (failed.isEmpty()) return@withContext
-                enqueueTracks(
-                    audiobookId = audiobookId,
-                    trackIndexes = failed.map { it.trackIndex },
-                    wifiOnly = failed.any { it.wifiOnly },
-                )
             }
         }
 

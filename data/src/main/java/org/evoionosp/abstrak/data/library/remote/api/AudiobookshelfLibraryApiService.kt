@@ -5,7 +5,6 @@ import org.evoionosp.abstrak.data.bookmark.remote.dto.MeBookmarksDto
 import org.evoionosp.abstrak.data.library.remote.dto.LibrariesResponseDto
 import org.evoionosp.abstrak.data.library.remote.dto.LibraryItemsResponseDto
 import org.evoionosp.abstrak.data.library.remote.dto.MediaProgressDto
-import org.evoionosp.abstrak.data.library.remote.dto.PersonalizedShelfDto
 import org.evoionosp.abstrak.data.library.remote.dto.UpdateProgressRequestDto
 import retrofit2.Response
 import retrofit2.http.Body
@@ -39,12 +38,6 @@ interface AudiobookshelfLibraryApiService {
         @Path("itemId") itemId: String,
         @Query("expanded") expanded: Int = 1,
     ): org.evoionosp.abstrak.data.library.remote.dto.LibraryItemDto
-
-    @GET("api/libraries/{libraryId}/personalized")
-    suspend fun personalized(
-        @Header("Authorization") authorization: String,
-        @Path("libraryId") libraryId: String,
-    ): List<PersonalizedShelfDto>
 
     @GET("api/me/items-in-progress")
     suspend fun itemsInProgress(

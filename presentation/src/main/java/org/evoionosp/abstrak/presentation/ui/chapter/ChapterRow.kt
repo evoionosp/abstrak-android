@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,27 +56,6 @@ fun ChapterRow(
             Spacer(modifier = Modifier.width(12.dp))
             trailing()
         }
-    }
-}
-
-fun LazyListScope.chapterItems(
-    chapters: List<AudiobookChapter>,
-    currentIndex: Int,
-    onPlay: (AudiobookChapter) -> Unit,
-    contentPadding: PaddingValues = ChapterRowDefaults.contentPadding(),
-    trailing: (@Composable (index: Int) -> Unit)? = null,
-) {
-    itemsIndexed(
-        items = chapters,
-        contentType = { _, _ -> "chapter" },
-    ) { index, chapter ->
-        ChapterRow(
-            chapter = chapter,
-            isCurrent = index == currentIndex,
-            onPlay = { onPlay(chapter) },
-            contentPadding = contentPadding,
-            trailing = trailing?.let { { it(index) } },
-        )
     }
 }
 
