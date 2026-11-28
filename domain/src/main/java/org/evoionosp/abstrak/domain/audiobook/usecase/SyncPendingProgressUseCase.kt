@@ -29,6 +29,10 @@ enum class ProgressSyncResult {
  * stored), and each book is sent only while that session still speaks for the signed-in account.
  * Settling a row on the device runs under [AccountDataLock], so a save made meanwhile either comes
  * first, and keeps its row, or after.
+ *
+ * One book is delivered at a time, under a lock a fresh save also holds from queueing its row to
+ * sending it ([delivering], [SavePlaybackProgressUseCase]): each row is read again under it, so the
+ * queue never sends a save already on its way, which could land after a newer one.
  */
 @Singleton
 class SyncPendingProgressUseCase
@@ -43,17 +47,26 @@ class SyncPendingProgressUseCase
     ) {
         private val mutex = Mutex()
 
+        /** Held while one book's progress is on its way to the server, by the queue or a fresh save. */
+        private val deliveryLock = Mutex()
+
         suspend operator fun invoke(audiobookId: String? = null): ProgressSyncResult =
             mutex.withLock {
                 // nothing queued: done, without waking the session up
                 if (queued(audiobookId).isEmpty()) return@withLock ProgressSyncResult.DONE
                 val session = getValidSessionUseCase() ?: return@withLock ProgressSyncResult.SIGNED_OUT
-                for (pending in queued(audiobookId)) {
-                    val result = sync(session, pending)
+                for (book in queued(audiobookId).map { it.audiobookId }) {
+                    val result = deliveryLock.withLock { sync(session, book) }
                     if (result != ProgressSyncResult.DONE) return@withLock result
                 }
                 if (queued(audiobookId).isEmpty()) ProgressSyncResult.DONE else ProgressSyncResult.RETRY
             }
+
+        /**
+         * Runs [block], a fresh save queueing its row and sending it, while the queue delivers
+         * nothing, so the queue can't pick that row up meanwhile and send it a second time.
+         */
+        internal suspend fun <T> delivering(block: suspend () -> T): T = deliveryLock.withLock { block() }
 
         private suspend fun queued(audiobookId: String?): List<PendingProgress> =
             if (audiobookId == null) {
@@ -64,8 +77,11 @@ class SyncPendingProgressUseCase
 
         private suspend fun sync(
             session: LoginSession,
-            pending: PendingProgress,
+            audiobookId: String,
         ): ProgressSyncResult {
+            // Read again under the delivery lock: since the list was read, a fresh save may have
+            // delivered the row itself, or queued a newer one in its place.
+            val pending = pendingProgressStore.get(audiobookId) ?: return ProgressSyncResult.DONE
             // another sign-in since the session was read: the queue is its own now, for its own run
             if (!sessionOwnership.isCurrent(session.accessToken)) return ProgressSyncResult.RETRY
             val server =

@@ -20,6 +20,7 @@ import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionOwnership
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
+import org.evoionosp.abstrak.domain.testing.AudiobookshelfProgressServer
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeAuthRepository
 import org.evoionosp.abstrak.domain.testing.FakePendingProgressStore
@@ -128,10 +129,13 @@ class SyncPendingProgressUseCaseTest {
     fun `listening again to a book finished on the server un-finishes it first, so the place sticks`() =
         runTest {
             store.put("lib-1", "book-1", at(120.0, lastUpdateMillis = 5L))
-            repository.fetchProgressResult = DomainResult.Success(at(300.0, lastUpdateMillis = 4L).copy(isFinished = true))
-            assertEquals(ProgressSyncResult.DONE, sync()())
+            val server = AudiobookshelfProgressServer(currentTimeSeconds = 7_200.0, isFinished = true, lastUpdateMillis = 4L)
+            assertEquals(ProgressSyncResult.DONE, sync(audiobookRepository = server.over(repository))())
             // the first send un-finishes it (the server drops its position), the second puts it at 2:00
             assertEquals(listOf(120.0, 120.0), repository.savedProgress.map { it.currentTimeSeconds })
+            assertEquals(listOf(0.0, 120.0), server.history)
+            assertFalse(server.isFinished)
+            assertEquals(5L, server.lastUpdateMillis)
             assertTrue(store.queued.isEmpty())
         }
 

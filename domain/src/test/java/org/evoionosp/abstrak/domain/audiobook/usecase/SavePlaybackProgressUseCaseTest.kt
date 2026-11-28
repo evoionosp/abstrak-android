@@ -4,6 +4,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
@@ -17,6 +18,7 @@ import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
+import org.evoionosp.abstrak.domain.testing.AudiobookshelfProgressServer
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeAuthRepository
 import org.evoionosp.abstrak.domain.testing.FakePendingProgressStore
@@ -205,21 +207,70 @@ class SavePlaybackProgressUseCaseTest {
     @Test
     fun `putting a finished book back at a place in it sends twice, so the server keeps the place`() =
         runTest {
-            val server = AudiobookshelfProgress(finished = true)
+            val server = AudiobookshelfProgressServer(currentTimeSeconds = TOTAL, isFinished = true)
             val save = useCase(audiobookRepository = server.over(repository))
             save(BASE_URL, TOKEN, "lib-1", "book-1", 150.0, TOTAL, SAVED_AT, unfinishFirst = true)
             assertEquals(2, repository.savedProgress.size)
-            assertEquals(150.0, server.position, 0.0)
-            assertFalse(server.finished)
+            assertEquals(150.0, server.currentTimeSeconds, 0.0)
+            assertFalse(server.isFinished)
+            assertEquals(SAVED_AT, server.lastUpdateMillis)
             assertTrue(store.queued.isEmpty())
         }
 
     @Test
     fun `without the two steps the server would drop the place`() =
         runTest {
-            val server = AudiobookshelfProgress(finished = true)
+            val server = AudiobookshelfProgressServer(currentTimeSeconds = TOTAL, isFinished = true)
             useCase(audiobookRepository = server.over(repository))(BASE_URL, TOKEN, "lib-1", "book-1", 150.0, TOTAL, SAVED_AT)
-            assertEquals(0.0, server.position, 0.0)
+            assertEquals(0.0, server.currentTimeSeconds, 0.0)
+        }
+
+    @Test
+    fun `a sync that finds a save already on its way leaves it to that save, so it can't land after a newer one`() =
+        runTest {
+            val server = AudiobookshelfProgressServer(hasRecord = false)
+            val onItsWay = CompletableDeferred<Unit>()
+            val answer = CompletableDeferred<Unit>()
+            val newerSent = CompletableDeferred<Unit>()
+            val network =
+                object : AudiobookRepository by server.over(repository) {
+                    override suspend fun saveProgress(
+                        baseUrl: String,
+                        accessToken: String,
+                        audiobookId: String,
+                        progress: PlaybackProgress,
+                    ): DomainResult<Unit> {
+                        when {
+                            !onItsWay.isCompleted -> {
+                                onItsWay.complete(Unit)
+                                answer.await()
+                            }
+
+                            // a second send of it while the first is still out (the sync's) is slow,
+                            // landing after the newer save
+                            !answer.isCompleted -> {
+                                newerSent.await()
+                            }
+                        }
+                        return server.over(repository).saveProgress(baseUrl, accessToken, audiobookId, progress)
+                    }
+                }
+            val sync = syncUseCase(network)
+            val save = useCase(network, sync)
+            // nothing queued before it, so it goes straight out, its row queued while it's on its way
+            val first = launch { save(BASE_URL, TOKEN, "lib-1", "book-1", 100.0, TOTAL, 1_000L) }
+            onItsWay.await()
+            // the background sync runs meanwhile, and finds that row
+            val syncing = launch { sync() }
+            advanceUntilIdle()
+            answer.complete(Unit)
+            first.join()
+            save(BASE_URL, TOKEN, "lib-1", "book-1", 200.0, TOTAL, 2_000L)
+            newerSent.complete(Unit)
+            syncing.join()
+            assertEquals(listOf(100.0, 200.0), server.history)
+            assertEquals(200.0, server.currentTimeSeconds, 0.0)
+            assertTrue(store.queued.isEmpty())
         }
 
     @Test
@@ -315,27 +366,33 @@ class SavePlaybackProgressUseCaseTest {
         audiobookId: String = "book-1",
     ): DomainResult<Unit> = useCase()(BASE_URL, TOKEN, "lib-1", audiobookId, absoluteSeconds, totalSeconds, SAVED_AT)
 
-    private fun useCase(audiobookRepository: AudiobookRepository = repository): SavePlaybackProgressUseCase {
-        val auth = FakeAuthRepository(LoginResult.Success(LoginData("new-access", "refresh-2", "user-1")))
-        val coordinator = SessionRefreshCoordinator(sessionStore, auth)
-        return SavePlaybackProgressUseCase(
+    private val coordinator by lazy {
+        SessionRefreshCoordinator(sessionStore, FakeAuthRepository(LoginResult.Success(LoginData("new-access", "refresh-2", "user-1"))))
+    }
+
+    private fun syncUseCase(audiobookRepository: AudiobookRepository = repository) =
+        SyncPendingProgressUseCase(
+            pendingProgressStore = store,
+            audiobookRepository = audiobookRepository,
+            getValidSessionUseCase = GetValidSessionUseCase(sessionStore, coordinator),
+            pulledProgressEvents = PulledProgressEvents(),
+            sessionOwnership = coordinator,
+            accountDataLock = lock,
+        )
+
+    private fun useCase(
+        audiobookRepository: AudiobookRepository = repository,
+        sync: SyncPendingProgressUseCase = syncUseCase(),
+    ): SavePlaybackProgressUseCase =
+        SavePlaybackProgressUseCase(
             audiobookRepository = audiobookRepository,
             pendingProgressStore = store,
-            syncPendingProgress =
-                SyncPendingProgressUseCase(
-                    pendingProgressStore = store,
-                    audiobookRepository = repository,
-                    getValidSessionUseCase = GetValidSessionUseCase(sessionStore, coordinator),
-                    pulledProgressEvents = PulledProgressEvents(),
-                    sessionOwnership = coordinator,
-                    accountDataLock = lock,
-                ),
+            syncPendingProgress = sync,
             progressSyncScheduler = scheduler,
             calculator = PlaybackPositionCalculator(),
             sessionOwnership = coordinator,
             accountDataLock = lock,
         )
-    }
 
     private fun testSession() =
         LoginSession(
@@ -357,33 +414,4 @@ class SavePlaybackProgressUseCaseTest {
         const val TOTAL = 7_200.0
         const val SAVED_AT = 1_000L
     }
-}
-
-/**
- * The server's record of one book, as Audiobookshelf keeps it: un-finishing a finished book puts it
- * back at its start, dropping the place sent with the un-finish.
- */
-private class AudiobookshelfProgress(
-    var finished: Boolean,
-    var position: Double = 0.0,
-) {
-    fun over(recording: FakeAudiobookRepository): AudiobookRepository =
-        object : AudiobookRepository by recording {
-            override suspend fun saveProgress(
-                baseUrl: String,
-                accessToken: String,
-                audiobookId: String,
-                progress: PlaybackProgress,
-            ): DomainResult<Unit> {
-                recording.saveProgress(baseUrl, accessToken, audiobookId, progress)
-                if (finished && !progress.isFinished) {
-                    finished = false
-                    position = 0.0
-                } else {
-                    finished = progress.isFinished
-                    position = progress.currentTimeSeconds
-                }
-                return DomainResult.Success(Unit)
-            }
-        }
 }
