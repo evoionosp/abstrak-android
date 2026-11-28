@@ -55,7 +55,7 @@ class AuthViewModel
         }
 
         fun onProtocolChange(value: String) {
-            _uiState.update { it.copy(protocol = value).withUrlValidity().forgettingCheckIfUrlChanged(it) }
+            changeUrl { it.copy(protocol = value) }
         }
 
         fun onBaseUrlChange(value: String) {
@@ -70,24 +70,26 @@ class AuthViewModel
 
                     else -> _uiState.value.protocol to trimmedValue
                 }
-            _uiState.update {
-                it
-                    .copy(
-                        protocol = newProtocol,
-                        baseUrl = newBaseUrl,
-                    ).withUrlValidity()
-                    .forgettingCheckIfUrlChanged(it)
-            }
+            changeUrl { it.copy(protocol = newProtocol, baseUrl = newBaseUrl) }
         }
 
         /**
-         * A check made for another URL doesn't vouch for this one: a different URL stops a check
-         * still running and hides the sign-in fields until it's checked.
+         * Applies [change] to the server URL. A check made for another URL doesn't vouch for this one:
+         * a different URL stops a check still running and hides the sign-in fields until it's checked.
          */
-        private fun AuthUiState.forgettingCheckIfUrlChanged(before: AuthUiState): AuthUiState {
-            if (protocol + baseUrl == before.protocol + before.baseUrl) return this
-            checkJob?.cancel()
-            return copy(isChecking = false, showLoginFields = false, serverStatus = null, verifiedBaseUrl = null)
+        private fun changeUrl(change: (AuthUiState) -> AuthUiState) {
+            var urlChanged = false
+            _uiState.update { before ->
+                val after = change(before).withUrlValidity()
+                // update may run this more than once, so it only computes; the check stops below
+                urlChanged = after.protocol + after.baseUrl != before.protocol + before.baseUrl
+                if (urlChanged) {
+                    after.copy(isChecking = false, showLoginFields = false, serverStatus = null, verifiedBaseUrl = null)
+                } else {
+                    after
+                }
+            }
+            if (urlChanged) checkJob?.cancel()
         }
 
         private fun AuthUiState.withUrlValidity(): AuthUiState =
