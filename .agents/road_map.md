@@ -10,7 +10,7 @@ The goal is not to add features as quickly as possible. The goal is to add them 
 
 - Milestone 1 is largely complete.
 - Milestone 2 has started.
-- The app has a detail overlay (glance mode in the Now Playing surfaces) with Room-backed expanded detail, chapters, and ordered remote track caching. There is no detail destination in the nav graph.
+- Book Details is its own destination (`AppRoute.BookDetails`) with Room-backed expanded detail, chapters, and ordered remote track caching; it replaced the earlier glance overlay in the Now Playing surfaces.
 - The app syncs server-backed Continue Listening into Room for the home dashboard.
 - Milestone 2.5 established a playback-ready detail cache as the bridge from catalog browsing to playback.
 - Milestone 3 has started: real Media3 playback (ExoPlayer + MediaSession) in the `:playback` module, a background media session service, now-playing surfaces, progress sync/resume (offline saves queue in Room and sync through WorkManager, most recently updated winning), chapter navigation, and speed control are implemented. A queue model/UI is still outstanding.
@@ -26,7 +26,7 @@ All milestones should follow these rules consistently:
 - Treat repositories as the single source of truth and prefer offline-first data flow.
 - Make all data and domain APIs main-safe.
 - Inject dispatchers rather than hardcoding them inside classes.
-- Use `StateFlow` for persistent screen state and `SharedFlow` for one-off UI events.
+- Use `StateFlow` for persistent screen state. For one-off UI events choose the delivery on purpose: a `Channel` when an event must wait for its collector, a `SharedFlow` when it should be dropped while no one shows it (see `best_practices.md`).
 - Use Navigation Compose for expanding multi-screen flows.
 - Pass route IDs, not full models.
 - Prefer testing state emission and repository behavior rather than implementation details.

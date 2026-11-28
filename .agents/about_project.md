@@ -21,7 +21,7 @@ The long-term product direction is broader than a basic Android phone app. The a
 - Async/reactive state: Kotlin coroutines + Flow + StateFlow
 - Networking: Retrofit + OkHttp
 - Local persistence: Room
-- Session persistence: encrypted shared preferences in `:data` (`SessionDataStore`, contracts in `:domain/session`)
+- Session persistence: app-private SharedPreferences in `:data` (`SessionDataStore`, contracts in `:domain/session`), kept out of backups; the app doesn't encrypt them itself
 - Playback: AndroidX Media3 (ExoPlayer + `MediaLibraryService`/`MediaSession`)
 
 ## Current Module Layout
@@ -41,13 +41,13 @@ The long-term product direction is broader than a basic Android phone app. The a
 - Audiobook list fetch for the selected library.
 - Local Room-backed catalog state and sync status.
 - Server-backed Continue Listening synced from the items-in-progress API and cached locally, with per-book playback positions and time-left-at-1x card subtitles. Playback records every progress save in that cache first, online or offline, so the shelf follows playback live.
-- Ordered, fail-open logout flow (stop playback, clear session, wipe caches/downloads), confirmed via a dialog on the Profile page; the remembered server URL and all app settings survive.
-- Audiobook detail overlay reachable from the home catalog (glance vs playing states in `NowPlayingUiState`; there is no detail destination in the Navigation Compose graph).
+- Ordered, fail-open logout flow (stop playback, send queued bookmarks, clear session, wipe caches/downloads), confirmed via a dialog on the Profile page; the remembered server URL and all app settings survive. A session the server ends keeps the account's data and asks to sign in again; signing in as a different account clears the previous account's data first.
+- Book Details, its own Navigation Compose destination (`AppRoute.BookDetails`, by library and book id), opened from the catalog, Search, Downloads and Now Playing. It replaced the earlier glance overlay.
 - Chapter fetch for a selected audiobook via item-detail API call, cached in Room along with ordered remote tracks.
 - Real audio playback from the `Play` action using Media3 (ExoPlayer + MediaSession).
 - Background playback with a media notification and system media controls.
 - Now-playing surfaces (bar, overlay, full screen) kept in sync via shared playback state.
-- Playback progress sync: nothing is saved until a book has played 15 s, then every 15 s while playing plus on pause, seek, chapter jump, book switch, stop, and playback end. Saves the server can't take queue in Room and a WorkManager job delivers them once online, even after the app is killed; queued progress reaches the server only when updated more recently than the server's, else the server's is pulled to the device (Continue Listening and the loaded book). Resume takes the more recently updated of the two, offline the device's own record.
+- Playback progress sync: nothing is saved until a book has played 15 s, then every 15 s while playing plus on pause, seek, chapter jump, book switch, stop, and playback end. Saves the server can't take queue in Room and a WorkManager job delivers them once online, even after the app is killed; queued progress reaches the server only when updated more recently than the server's, else the server's is pulled to the device (Continue Listening and the loaded book). Resume takes the more recently updated of the two, offline the device's own record. Saves run one at a time with the newest winning per book, each written to the queue before it's sent and removed once the server has it; a pause or seek from the notification, a headset or a car saves too.
 - Chapter navigation (next/previous, play-from-chapter) and playback speed control (0.5x–4x).
 - Basic settings and appearance preferences UI.
 - Library sync once a day (pull to refresh syncs any time), with a status chip on the Library tab that opens a sheet with an offline mode switch: the app then acts as if there were no network.

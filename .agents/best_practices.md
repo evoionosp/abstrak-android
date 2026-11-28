@@ -16,7 +16,8 @@
 - Treat startup as a state machine, not a sequence of ad hoc checks.
 - Prefer explicit sealed models when state transitions matter.
 - Expose screen state as read-only `StateFlow` backed by private `MutableStateFlow`.
-- Use `SharedFlow` for one-off events such as navigation and transient UI actions.
+- For one-off events (navigation, snackbars, transient UI actions), choose the delivery on purpose: a `Channel` exposed with `receiveAsFlow` when the event must wait for its collector (app snackbars, download and storage results), a `SharedFlow` without replay when it means nothing once no one shows it (bookmark messages, which would otherwise show later out of context). Collect either lifecycle-aware (`ObserveAsEvents`, `repeatOnLifecycle`).
+- Work that must outlive the screen that started it (an Undo, a progress change, a delete) runs on the application scope (`@Named("application_scope")`), never only in `viewModelScope`.
 - Show every snackbar through the injected `SnackbarController` (`ui.message`; composables use `LocalSnackbarController`) with a type: `error` for failures, `warning` (orange) for things the user should know but didn't fail, `success` (green) for completed actions, `info` otherwise. Text is `UiText`, so ViewModels never hold a Context. The app shell shows them all in `AbstrakSnackbar`. Layers below presentation report events (e.g. `PlaybackConnection.notices`) and a ViewModel maps them to messages.
 - Do not expose `MutableStateFlow` or `MutableSharedFlow` publicly.
 
@@ -30,7 +31,9 @@
 ## Data and Sync
 
 - Design local DB schema for incremental evolution.
-- Until release, keep Room at version 1 and change the schema in place — no migrations, migration tests or exported schemas (see `AGENTS.md`). From release on, every schema change ships a migration from the released schema.
+- Until release, keep Room at version 1 and change the schema in place — no migrations, migration tests or exported schemas. A version mismatch falls back to a destructive migration, and `ResettingOpenHelperFactory` starts the database over when Room refuses the file (a schema changed in place, one it can't validate, a missing or failing migration), but never for a device failure such as a full disk, which fails the open instead. From release on, every schema change ships a migration from the released schema. This is the rule's one home; other docs point here.
+- Local data belongs to one account (`SessionStore.dataOwner`): signing in as another account clears it first (`ClearAccountDataUseCase`), and an expired session never clears it.
+- Progress saves go through `SavePlaybackProgressUseCase`: one at a time, the newest winning per book, written to the queue before they're sent. Never write the queue around it.
 - Prefer offline-first reads backed by local storage where practical.
 - Use stale-while-revalidate behavior where it fits the product: show cached data quickly, then refresh in background.
 - Keep sync metadata explicit: last synced, stale state, failure reason, retry policy.
@@ -42,7 +45,8 @@
 ## Security
 
 - Do not log tokens, credentials, or authenticated response bodies.
-- Store session secrets in encrypted storage.
+- Keep session secrets in app-private storage and out of backups (`session_store` today; the app relies on the sandbox, not encryption of its own). Encrypt them before storing anything the sandbox shouldn't be trusted with.
+- Anything that saves or clears the session after awaiting work compares first (`replaceSessionIfCurrent`, `clearSessionIfCurrent`), so a slow refresh can't bring back a session the user logged out of or replaced.
 - Keep auth header handling centralized.
 - Validate and normalize base URLs consistently.
 

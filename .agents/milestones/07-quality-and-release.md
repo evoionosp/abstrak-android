@@ -25,10 +25,12 @@ Prepare Abstrak for broader release with stronger reliability, testing, observab
 
 ## Started In Repo
 
-- 249 unit tests across all modules (domain use cases, repository sync/cache behavior, ViewModel state, logout ordering/fail-open, progress hydration), run with `runTest`, test dispatchers, Turbine, and MockK/fakes.
-- Kover coverage wired with per-module floor ratchet in `settings.gradle.kts` (all floors start at 0); CI reports per-module numbers and largest gaps.
+- Unit tests across all modules (domain use cases, repository sync/cache behavior, ViewModel state, logout and account switching, progress ordering, the playback connection), run with `runTest`, test dispatchers, Turbine, and MockK/fakes. CI runs `./gradlew testDebugUnitTest koverVerify`.
+- Kover per-module floors in `settings.gradle.kts`, a few points under what each module measured (domain 95, data 82, playback 80, presentation 78, app 30; 82 overall). Raise them as tests grow; CI reports per-module numbers and largest gaps.
+- `versionCode` is the commit count. A release built without the signing secrets is published as a debug-signed prerelease, since it can't update an earlier install.
+- Backups leave out the session, connection settings, downloads and the database.
 - CI gates: ktlint, Android Lint, unit tests + coverage verify, debug/release assemble; emulator tests are manual-dispatch only until a device suite exists.
-- Pre-release schema policy: Room stays at version 1 with a destructive fallback and no migrations (`AGENTS.md`); proper migrations from the released schema are still required before release (see Exit Criteria).
+- Pre-release schema policy: Room stays at version 1 with a destructive fallback and no migrations (`best_practices.md`); proper migrations from the released schema are still required before release (see Exit Criteria).
 
 ## Exit Criteria
 
