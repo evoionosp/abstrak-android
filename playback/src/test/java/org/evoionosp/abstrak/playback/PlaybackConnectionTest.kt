@@ -1210,6 +1210,27 @@ class PlaybackConnectionTest {
         }
 
     @Test
+    fun `a download that finishes while the book plays is played from the device, but not the track playing now`() =
+        runTest {
+            mockkStatic(Uri::class)
+            try {
+                val parsed = mutableListOf<String>()
+                every { Uri.parse(capture(parsed)) } returns mockk(relaxed = true)
+                val graph = graph()
+                loadBook(graph)
+                parsed.clear()
+                coEvery { graph.resolveLocalTracks("book-1", any()) } returns mapOf(0 to "/d/0.mp3", 2 to "/d/2.mp3")
+                graph.downloads.value = listOf(completed(0), completed(2))
+                runCurrent()
+                verify(exactly = 0) { graph.controller.replaceMediaItem(0, any()) }
+                verify(exactly = 1) { graph.controller.replaceMediaItem(2, any()) }
+                assertEquals(listOf("file:/d/2.mp3"), parsed)
+            } finally {
+                unmockkAll()
+            }
+        }
+
+    @Test
     fun `while a book loads there's no position to read, since the player still holds the last book`() =
         runTest {
             val graph = graph()

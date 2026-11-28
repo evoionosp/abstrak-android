@@ -296,7 +296,7 @@ class PlaybackConnection
             loadedAudiobook = audiobook
             _playbackState.update { it.copy(audiobook = audiobook, isPreparing = false) }
             updateState()
-            streamTracksOnceDeleted(audiobook.id)
+            followLoadedDownloads(audiobook.id)
             return true
         }
 
@@ -348,9 +348,13 @@ class PlaybackConnection
                 ).build()
         }
 
-        private fun streamTracksOnceDeleted(audiobookId: String) {
+        /**
+         * Follows the loaded book's downloads: a track deleted while loaded streams instead, and one
+         * that finishes downloading plays from the device, except the track playing now, which keeps
+         * streaming so playback doesn't skip.
+         */
+        private fun followLoadedDownloads(audiobookId: String) {
             localTracksJob?.cancel()
-            if (localTrackPaths.isEmpty()) return
             localTracksJob =
                 connectionScope.launch {
                     observeBookDownloads(audiobookId)
@@ -360,8 +364,29 @@ class PlaybackConnection
                         .collect { onDevice ->
                             val deleted = localTrackPaths.keys - onDevice
                             if (deleted.isNotEmpty()) streamInstead(deleted)
+                            val added = onDevice - localTrackPaths.keys
+                            if (added.isNotEmpty()) playFromDevice(audiobookId, added)
                         }
                 }
+        }
+
+        private suspend fun playFromDevice(
+            audiobookId: String,
+            added: Set<Int>,
+        ) {
+            val resolved = resolveLocalTracks(audiobookId, currentTracks.filter { it.index in added })
+            if (currentAudiobookId != audiobookId) return
+            val controller = mediaController ?: return
+            val audiobook = loadedAudiobook ?: return
+            resolved.forEach { (trackIndex, path) ->
+                val position = currentTracks.indexOfFirst { it.index == trackIndex }
+                if (position < 0 || position == controller.currentMediaItemIndex) return@forEach
+                localTrackPaths = localTrackPaths + (trackIndex to path)
+                controller.replaceMediaItem(
+                    position,
+                    mediaItem(audiobook, currentTracks[position], currentChapters, path),
+                )
+            }
         }
 
         private fun streamInstead(deleted: Set<Int>) {
