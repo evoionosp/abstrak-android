@@ -240,7 +240,10 @@ Impact:
 Two independent reviews of the unpushed work; what they found that held up was fixed.
 
 - Sessions: compare-and-set session writes, `Superseded` refreshes, account-owned data and
-  non-destructive expiry (see 3.5 above). The login form signs in with the URL its check passed
+  non-destructive expiry (see 3.5 above). Server data comes into the database only while the
+  request's token still speaks for the signed-in account (`SessionOwnership`, checked inside the
+  write's transaction by `withTransactionIfOwned`): libraries, books, book detail, Continue
+  Listening and bookmark reads that answer after a sign-out or another sign-in write nothing. The login form signs in with the URL its check passed
   for; editing the URL hides the sign-in fields until it's checked again.
 - Progress: `SavePlaybackProgressUseCase` is a singleton that runs saves one at a time, the
   newest winning per book. Each save is written to `pending_progress` first (a conditional

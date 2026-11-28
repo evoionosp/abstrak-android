@@ -33,6 +33,7 @@
 - Design local DB schema for incremental evolution.
 - Until release, keep Room at version 1 and change the schema in place — no migrations, migration tests or exported schemas. A version mismatch falls back to a destructive migration, and `ResettingOpenHelperFactory` starts the database over when Room refuses the file (a schema changed in place, one it can't validate, a missing or failing migration), but never for a device failure such as a full disk, which fails the open instead. From release on, every schema change ships a migration from the released schema. This is the rule's one home; other docs point here.
 - Local data belongs to one account (`SessionStore.dataOwner`): signing in as another account clears it first (`ClearAccountDataUseCase`), and an expired session never clears it.
+- Write data a server request brought back through `withTransactionIfOwned` with that request's access token, so an answer that arrives after a sign-out or another sign-in writes nothing.
 - Progress saves go through `SavePlaybackProgressUseCase`: one at a time, the newest winning per book, written to the queue before they're sent. Never write the queue around it.
 - Prefer offline-first reads backed by local storage where practical.
 - Use stale-while-revalidate behavior where it fits the product: show cached data quickly, then refresh in background.
