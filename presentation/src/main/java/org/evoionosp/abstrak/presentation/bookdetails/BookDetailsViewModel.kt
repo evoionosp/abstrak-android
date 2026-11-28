@@ -24,7 +24,9 @@ import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookTrack
+import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
+import org.evoionosp.abstrak.domain.audiobook.playback.ProgressMerge
 import org.evoionosp.abstrak.domain.audiobook.usecase.FetchPlaybackProgressUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveContinueListeningUseCase
@@ -156,6 +158,13 @@ class BookDetailsViewModel
 
         /** Counts the page's own changes to where the book is, so a fetch sent before one can't undo it. */
         private var localEdits = 0
+
+        /**
+         * The page's change to where the book is that stands now, dated when it was made: a fetch made
+         * after it replaces it only with something newer, so a server record from before the change,
+         * read while the change's save still waited to be queued, can't undo it here.
+         */
+        private var localEdit: PlaybackProgress? = null
         private val playFrom = PlayFromConfirmation()
         private val info = MutableStateFlow(BookInfo())
         private val bookmarkList = BookmarkListController(bookmarkInteractions, viewModelScope, undoScope = appScope)
@@ -365,10 +374,12 @@ class BookDetailsViewModel
             @StringRes message: Int,
         ) {
             val previous = currentPlace()
-            showPlace(place)
+            val editBefore = localEdit
+            val edit = place.editedAt(clock.nowMillis(), totalSeconds)
+            showPlace(place, edit)
             placeEditor.move(libraryId, audiobookId, from = previous, place = place, totalSeconds) { moved ->
                 if (moved.result == ProgressSaveResult.NOT_SAVED) {
-                    showPlace(previous)
+                    showPlace(previous, editBefore)
                     snackbar.error(R.string.book_details_change_not_saved)
                     return@move
                 }
@@ -378,7 +389,7 @@ class BookDetailsViewModel
                         duration = SnackbarDuration.Long,
                         action =
                             SnackbarAction(UiText.Resource(R.string.undo)) {
-                                showPlace(previous)
+                                showPlace(previous, previous.editedAt(clock.nowMillis(), totalSeconds))
                                 // for the sign-in that made the change, or not at all
                                 placeEditor.move(
                                     libraryId,
@@ -389,7 +400,7 @@ class BookDetailsViewModel
                                     signInKey = moved.signInKey,
                                 ) { undone ->
                                     if (undone.result == ProgressSaveResult.NOT_SAVED) {
-                                        showPlace(place)
+                                        showPlace(place, edit)
                                         snackbar.error(R.string.book_details_undo_not_saved)
                                     }
                                 }
@@ -398,6 +409,18 @@ class BookDetailsViewModel
                 )
             }
         }
+
+        private fun BookPlace.editedAt(
+            atMillis: Long,
+            totalSeconds: Double?,
+        ): PlaybackProgress =
+            PlaybackProgress(
+                currentTimeSeconds = positionSeconds,
+                durationSeconds = totalSeconds,
+                isFinished = isFinished,
+                lastUpdateMillis = atMillis,
+                finishedAtMillis = finishedAtMillis,
+            )
 
         private fun currentPlace(): BookPlace =
             uiState.value.let {
@@ -408,9 +431,14 @@ class BookDetailsViewModel
                 )
             }
 
-        private fun showPlace(place: BookPlace) {
+        /** Shows [place], the change [edit] stands for (null once none does). */
+        private fun showPlace(
+            place: BookPlace,
+            edit: PlaybackProgress?,
+        ) {
             // a fetch already on its way left before this change, so what it brings back is older
             localEdits++
+            localEdit = edit
             // the date first, so a book showing finished never shows it without its date
             finishedAt.value = place.finishedAtMillis
             savedProgress.value = place.positionSeconds
@@ -561,6 +589,10 @@ class BookDetailsViewModel
                         )
                     // the book was marked finished or reset while the fetch was out: it's older
                     if (localEdits != editsBeforeFetch) return@launch
+                    // ...or before it went out, with the change's save not yet queued for it to find:
+                    // the server's record from before the change is older than the change
+                    val edit = localEdit
+                    if (edit != null && progress != null && ProgressMerge.isDeviceNewer(edit, progress)) return@launch
                     val resume = progress?.resumeSeconds
                     if (progress != null && resume != null) {
                         savedProgress.update { resume }

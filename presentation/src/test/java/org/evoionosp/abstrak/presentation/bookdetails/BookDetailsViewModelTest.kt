@@ -860,6 +860,61 @@ class BookDetailsViewModelTest {
         }
 
     @Test
+    fun `a progress fetch sent after Mark finished, while its save waits to be queued, can't undo it`() =
+        runTest {
+            // the detail refresh is out when the listener taps Mark finished, whose save then waits
+            // behind another save on the network, so the fetch after the refresh finds nothing queued
+            val refreshed = CompletableDeferred<DomainResult<Unit>>()
+            val refresh = mockk<RefreshAudiobookDetailUseCase>()
+            coEvery { refresh(any(), any(), any(), any()) } coAnswers { refreshed.await() }
+            val setBookPosition = mockk<SetBookPositionUseCase>()
+            coEvery { setBookPosition(any(), any(), any(), any(), any(), any(), any()) } coAnswers { awaitCancellation() }
+            val harness =
+                createHarness(
+                    session = session,
+                    refreshAudiobookDetail = refresh,
+                    // what the server had before the tap: in progress at 2:00
+                    serverProgress = PlaybackProgress(120.0, 300.0, isFinished = false, lastUpdateMillis = NOW_MILLIS - 60_000L),
+                    setBookPosition = setBookPosition,
+                )
+            harness.viewModel.uiState.test {
+                awaitSatisfying { it.audiobook != null && it.totalSeconds > 0 }
+                harness.viewModel.markFinished()
+                awaitSatisfying { it.isFinished }
+                refreshed.complete(DomainResult.Success(Unit))
+                advanceUntilIdle()
+                assertTrue(harness.viewModel.uiState.value.isFinished)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `a place saved after the change, on another device, still shows when it comes back`() =
+        runTest {
+            val refreshed = CompletableDeferred<DomainResult<Unit>>()
+            val refresh = mockk<RefreshAudiobookDetailUseCase>()
+            coEvery { refresh(any(), any(), any(), any()) } coAnswers { refreshed.await() }
+            val setBookPosition = mockk<SetBookPositionUseCase>()
+            coEvery { setBookPosition(any(), any(), any(), any(), any(), any(), any()) } coAnswers { awaitCancellation() }
+            val harness =
+                createHarness(
+                    session = session,
+                    refreshAudiobookDetail = refresh,
+                    serverProgress = PlaybackProgress(200.0, 300.0, isFinished = false, lastUpdateMillis = NOW_MILLIS + 60_000L),
+                    setBookPosition = setBookPosition,
+                )
+            harness.viewModel.uiState.test {
+                awaitSatisfying { it.audiobook != null && it.totalSeconds > 0 }
+                harness.viewModel.markFinished()
+                awaitSatisfying { it.isFinished }
+                refreshed.complete(DomainResult.Success(Unit))
+                val shown = awaitSatisfying { !it.isFinished }
+                assertEquals(200.0, shown.progressSeconds, 0.0)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
     fun `a change the server turns down goes back, and says so`() =
         runTest {
             val setBookPosition = mockk<SetBookPositionUseCase>()
