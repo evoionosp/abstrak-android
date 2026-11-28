@@ -7,6 +7,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.picker.ValuePicker
+import org.evoionosp.abstrak.presentation.designsystem.component.sheet.SurfaceBottomSheet
 import org.evoionosp.abstrak.presentation.ui.format.formatPlaybackSpeed
 
 private const val MIN_SPEED = 0.5f
@@ -31,7 +32,7 @@ internal fun SpeedSheet(
     onSpeedChange: (Float) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    PlayerBottomSheet(
+    SurfaceBottomSheet(
         onDismiss = onDismiss,
         title = stringResource(R.string.now_playing_speed_sheet_title),
     ) {

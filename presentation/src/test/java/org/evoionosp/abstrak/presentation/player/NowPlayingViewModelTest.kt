@@ -1,7 +1,9 @@
 package org.evoionosp.abstrak.presentation.player
+import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
 import io.mockk.Runs
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -23,6 +25,7 @@ import kotlinx.coroutines.test.setMain
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
+import org.evoionosp.abstrak.domain.audiobook.model.AudiobookTrack
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkUseCase
@@ -33,6 +36,16 @@ import org.evoionosp.abstrak.domain.bookmark.usecase.RenameBookmarkUseCase
 import org.evoionosp.abstrak.domain.bookmark.usecase.RestoreBookmarkUseCase
 import org.evoionosp.abstrak.domain.bookmark.usecase.SchedulePendingBookmarkSyncUseCase
 import org.evoionosp.abstrak.domain.bookmark.usecase.SyncBookmarksUseCase
+import org.evoionosp.abstrak.domain.download.DownloadScopeCalculator
+import org.evoionosp.abstrak.domain.download.model.DownloadStatus
+import org.evoionosp.abstrak.domain.download.model.TrackDownload
+import org.evoionosp.abstrak.domain.download.usecase.CancelChapterDownloadResult
+import org.evoionosp.abstrak.domain.download.usecase.CancelChapterDownloadUseCase
+import org.evoionosp.abstrak.domain.download.usecase.DeleteChapterDownloadResult
+import org.evoionosp.abstrak.domain.download.usecase.DeleteChapterDownloadUseCase
+import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterResult
+import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterUseCase
+import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
@@ -47,7 +60,12 @@ import org.evoionosp.abstrak.playback.PlaybackNotice
 import org.evoionosp.abstrak.playback.PlaybackState
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
+import org.evoionosp.abstrak.presentation.ui.book.PlayFrom
 import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkInteractions
+import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadAction
+import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloads
+import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadTarget
+import org.evoionosp.abstrak.presentation.ui.download.DownloadButtonStatus
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 import org.evoionosp.abstrak.presentation.ui.message.UiText
@@ -229,8 +247,17 @@ class NowPlayingViewModelTest {
             advanceUntilIdle()
             assertEquals(listOf(mine), viewModel.uiState.value.bookmarks)
             viewModel.openBookmark(mine)
+            advanceUntilIdle()
+            // ten seconds in, so going there would replace the listener's place: it asks first
+            assertEquals(PlayFrom.AtBookmark(mine), viewModel.uiState.value.pendingPlayFrom)
+            verify(exactly = 0) { connection.seekToBookSeconds(any()) }
+            viewModel.confirmPlayFrom()
+            advanceUntilIdle()
             verify(exactly = 1) { connection.seekToBookSeconds(42.0) }
+            assertNull(viewModel.uiState.value.pendingPlayFrom)
             viewModel.openBookmark(Bookmark("other", 5.0, "Elsewhere", 1L))
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.pendingPlayFrom)
             verify(exactly = 0) { connection.seekToBookSeconds(5.0) }
         }
 
@@ -431,6 +458,7 @@ class NowPlayingViewModelTest {
         notices: Flow<PlaybackNotice> = emptyFlow(),
         snackbar: SnackbarController = SnackbarController(),
         bookmarkRepository: FakeBookmarkRepository = FakeBookmarkRepository(),
+        downloads: List<TrackDownload> = emptyList(),
     ): NowPlayingViewModel {
         val getValidSession = mockk<GetValidSessionUseCase>()
         coEvery { getValidSession() } returns null
@@ -456,8 +484,55 @@ class NowPlayingViewModelTest {
                             SchedulePendingBookmarkSyncUseCase(bookmarkRepository, scheduler),
                         ),
                 ),
+            chapterDownloads = chapterDownloads(downloads),
         )
     }
+
+    private val downloadChapter = mockk<DownloadChapterUseCase>()
+    private val cancelChapterDownload = mockk<CancelChapterDownloadUseCase>()
+    private val deleteChapterDownload = mockk<DeleteChapterDownloadUseCase>()
+
+    private fun chapterDownloads(downloads: List<TrackDownload>): ChapterDownloads {
+        val observeDownloads = mockk<ObserveBookDownloadsUseCase>()
+        every { observeDownloads(any()) } returns flowOf(downloads)
+        coEvery { downloadChapter(any(), any(), any(), any()) } returns DownloadChapterResult.Enqueued(1)
+        coEvery { cancelChapterDownload(any(), any(), any()) } returns CancelChapterDownloadResult.Cancelled(1)
+        coEvery { deleteChapterDownload(any(), any(), any()) } returns DeleteChapterDownloadResult.Deleted(1)
+        return ChapterDownloads(observeDownloads, downloadChapter, cancelChapterDownload, deleteChapterDownload, DownloadScopeCalculator())
+    }
+
+    /** A book playing at its start, whose detail has two chapters, each its own track. */
+    private fun bookWithTwoChapters(): Pair<PlaybackConnection, ObserveAudiobookDetailUseCase> {
+        val book = testAudiobook(id = "book-1").copy(title = "Dune", durationInSeconds = 200L)
+        val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
+        every { connection.playbackState } returns MutableStateFlow(PlaybackState(audiobook = book, currentBookPositionSeconds = 10.0))
+        val observe = mockk<ObserveAudiobookDetailUseCase>()
+        every { observe(any(), any()) } returns
+            flowOf(
+                AudiobookDetail(
+                    audiobook = book,
+                    description = null,
+                    chapters = listOf(AudiobookChapter("Arrakis", 0, 100), AudiobookChapter("Spice", 100, 200)),
+                    tracks =
+                        listOf(
+                            AudiobookTrack(0, 0, 100, "Track 0", "https://example.com/0.mp3", "audio/mpeg"),
+                            AudiobookTrack(1, 100, 100, "Track 1", "https://example.com/1.mp3", "audio/mpeg"),
+                        ),
+                    refreshedAtMillis = 0L,
+                ),
+            )
+        return connection to observe
+    }
+
+    private fun completed(trackIndex: Int) =
+        TrackDownload(
+            audiobookId = "book-1",
+            trackIndex = trackIndex,
+            status = DownloadStatus.COMPLETED,
+            bytesDownloaded = 500L,
+            totalBytes = 500L,
+            localPath = null,
+        )
 
     /** A book playing at [positionSeconds], whose detail has one chapter covering its start. */
     private fun playingBook(positionSeconds: Double): Pair<PlaybackConnection, ObserveAudiobookDetailUseCase> {
@@ -477,6 +552,105 @@ class NowPlayingViewModelTest {
                 ),
             )
         return connection to observe
+    }
+
+    @Test
+    fun `the chapters sheet shows each chapter's download for the playing book`() =
+        runTest {
+            val (connection, observe) = bookWithTwoChapters()
+            val viewModel = viewModel(connection, observe, downloads = listOf(completed(1)))
+            viewModel.uiState.test {
+                val loaded = awaitSatisfying { it.chapterDownloads.size == 2 }
+                assertEquals(
+                    listOf(DownloadButtonStatus.NOT_DOWNLOADED, DownloadButtonStatus.DOWNLOADED),
+                    loaded.chapterDownloads.map { it.status },
+                )
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `a chapter's download button downloads and cancels, and deletes once confirmed`() =
+        runTest {
+            val (connection, observe) = bookWithTwoChapters()
+            val viewModel = viewModel(connection, observe, downloads = listOf(completed(1)))
+            viewModel.uiState.test {
+                awaitSatisfying { it.chapterDownloads.size == 2 }
+                viewModel.onChapterDownload(ChapterDownloadAction.Download(0))
+                viewModel.onChapterDownload(ChapterDownloadAction.Cancel(0))
+                advanceUntilIdle()
+                coVerify { downloadChapter("lib-1", "book-1", 0, false) }
+                coVerify { cancelChapterDownload("lib-1", "book-1", 0) }
+                viewModel.onChapterDownload(ChapterDownloadAction.Delete(1))
+                assertEquals(
+                    DeleteDownloadTarget.Chapter(1, "Spice", 500L),
+                    awaitSatisfying { it.pendingChapterDelete != null }.pendingChapterDelete,
+                )
+                coVerify(exactly = 0) { deleteChapterDownload(any(), any(), any()) }
+                viewModel.confirmChapterDelete()
+                awaitSatisfying { it.pendingChapterDelete == null }
+                advanceUntilIdle()
+                coVerify { deleteChapterDownload("lib-1", "book-1", 1) }
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `dismissing the delete question deletes nothing`() =
+        runTest {
+            val (connection, observe) = bookWithTwoChapters()
+            val viewModel = viewModel(connection, observe, downloads = listOf(completed(1)))
+            viewModel.uiState.test {
+                awaitSatisfying { it.chapterDownloads.size == 2 }
+                viewModel.onChapterDownload(ChapterDownloadAction.Delete(1))
+                awaitSatisfying { it.pendingChapterDelete != null }
+                viewModel.dismissChapterDelete()
+                awaitSatisfying { it.pendingChapterDelete == null }
+                coVerify(exactly = 0) { deleteChapterDownload(any(), any(), any()) }
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `picking a chapter asks first, and goes there once confirmed`() =
+        runTest {
+            val (connection, observe) = playingBook(positionSeconds = 10.0)
+            val viewModel = viewModel(connection, observe)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            val chapter = AudiobookChapter("Spice", 250, 500)
+            viewModel.playChapter(chapter)
+            advanceUntilIdle()
+            assertEquals(PlayFrom.Chapter(chapter), viewModel.uiState.value.pendingPlayFrom)
+            verify(exactly = 0) { connection.seekToBookSeconds(any()) }
+            viewModel.dismissPlayFrom()
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.pendingPlayFrom)
+            verify(exactly = 0) { connection.seekToBookSeconds(any()) }
+            viewModel.playChapter(chapter)
+            viewModel.confirmPlayFrom()
+            advanceUntilIdle()
+            verify(exactly = 1) { connection.seekToBookSeconds(250.0) }
+        }
+
+    @Test
+    fun `at the very start of a book there's no place to lose, so it goes straight there`() =
+        runTest {
+            val (connection, observe) = playingBook(positionSeconds = 0.0)
+            val viewModel = viewModel(connection, observe)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            viewModel.playChapter(AudiobookChapter("Spice", 250, 500))
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.pendingPlayFrom)
+            verify(exactly = 1) { connection.seekToBookSeconds(250.0) }
+        }
+
+    private suspend fun ReceiveTurbine<NowPlayingUiState>.awaitSatisfying(predicate: (NowPlayingUiState) -> Boolean): NowPlayingUiState {
+        while (true) {
+            val item = awaitItem()
+            if (predicate(item)) return item
+        }
     }
 
     private companion object {

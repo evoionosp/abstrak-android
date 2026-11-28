@@ -1,6 +1,7 @@
 package org.evoionosp.abstrak.presentation.player
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
+import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadAction
 
 sealed interface PlayerAction {
     data object TogglePlayPause : PlayerAction
@@ -61,4 +62,18 @@ sealed interface PlayerAction {
 
     /** Reads bookmarks made on other devices (the bookmarks sheet opening). */
     data object RefreshBookmarks : PlayerAction
+
+    /** A chapter's download button in the chapters sheet. */
+    data class ChapterDownload(
+        val action: ChapterDownloadAction,
+    ) : PlayerAction
+
+    data object ConfirmChapterDelete : PlayerAction
+
+    /** The listener confirmed going to the chapter or bookmark they picked. */
+    data object ConfirmPlayFrom : PlayerAction
+
+    data object DismissPlayFrom : PlayerAction
+
+    data object DismissChapterDelete : PlayerAction
 }

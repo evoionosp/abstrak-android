@@ -1,12 +1,10 @@
 package org.evoionosp.abstrak.presentation.player
-import androidx.compose.material3.SnackbarDuration
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -17,17 +15,18 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
+import org.evoionosp.abstrak.domain.audiobook.model.AudiobookTrack
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkResult
+import org.evoionosp.abstrak.domain.download.model.TrackDownload
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
@@ -35,7 +34,14 @@ import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.playback.PlaybackState
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
+import org.evoionosp.abstrak.presentation.ui.book.PlayFrom
+import org.evoionosp.abstrak.presentation.ui.book.PlayFromConfirmation
 import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkInteractions
+import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkListController
+import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkListState
+import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadAction
+import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloads
+import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadTarget
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarAction
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
@@ -53,6 +59,7 @@ class NowPlayingViewModel
         private val appSettingsStore: AppSettingsStore,
         private val snackbar: SnackbarController,
         private val bookmarks: BookmarkInteractions,
+        private val chapterDownloads: ChapterDownloads,
         private val positionCalculator: PlaybackPositionCalculator = PlaybackPositionCalculator(),
     ) : ViewModel() {
         val playbackState: StateFlow<PlaybackState> = playbackConnection.playbackState
@@ -77,27 +84,29 @@ class NowPlayingViewModel
                 .map { it.toPlayerPreferences() }
                 .distinctUntilChanged()
                 .stateIn(viewModelScope, SharingStarted.Eagerly, PlayerPreferences())
-        private val bookmarkToRename = MutableStateFlow<Bookmark?>(null)
-        private val bookmarkFeedback = Channel<SnackbarMessage>(Channel.BUFFERED)
+        private val bookmarkList = BookmarkListController(bookmarks, viewModelScope)
 
         /**
          * What adding or deleting a bookmark says ("Bookmark added · Rename", "Bookmark deleted · Undo"),
          * shown in the bookmarks sheet while it's open, since the app's snackbar sits behind it.
          */
-        val bookmarkMessages: Flow<SnackbarMessage> = bookmarkFeedback.receiveAsFlow()
-        private val playingBookmarks: Flow<Pair<List<Bookmark>, Bookmark?>> =
-            combine(
-                playbackConnection.playbackState
-                    .map { it.audiobook?.id }
-                    .distinctUntilChanged()
-                    .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else bookmarks.observe(id) },
-                bookmarkToRename,
-            ) { list, renaming ->
-                // a bookmark deleted meanwhile, here or elsewhere, has nothing left to rename
-                list to renaming?.takeIf { target -> list.any { it.timeSeconds == target.timeSeconds } }
-            }
+        val bookmarkMessages: Flow<SnackbarMessage> = bookmarkList.messages
+        private val playingBookId: Flow<String?> =
+            playbackConnection.playbackState
+                .map {
+                    it.audiobook?.id
+                }.distinctUntilChanged()
+        private val playingBookmarks: Flow<BookmarkListState> =
+            bookmarkList.withRenaming(
+                playingBookId.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else bookmarks.observe(id) },
+            )
         private val totalSeconds = MutableStateFlow(0.0)
         private val chapters = MutableStateFlow<List<AudiobookChapter>>(emptyList())
+        private val tracks = MutableStateFlow<List<AudiobookTrack>>(emptyList())
+        private val pendingChapterDelete = MutableStateFlow<DeleteDownloadTarget.Chapter?>(null)
+        private val playFrom = PlayFromConfirmation()
+        private val playingDownloads: Flow<List<TrackDownload>> =
+            playingBookId.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else chapterDownloads.observe(id) }
         private var detailJob: Job? = null
         val uiState: StateFlow<NowPlayingUiState> =
             combine(
@@ -106,10 +115,24 @@ class NowPlayingViewModel
                 chapters,
                 preferences,
                 playingBookmarks,
-            ) { playback, total, chapterList, playerPreferences, (bookmarkList, renaming) ->
+            ) { playback, total, chapterList, playerPreferences, bookmarkState ->
                 nowPlayingUiState(playback, total, chapterList, positionCalculator, playerPreferences)
-                    .copy(bookmarks = bookmarkList, bookmarkToRename = renaming)
-            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NowPlayingUiState())
+                    .copy(bookmarks = bookmarkState.bookmarks, bookmarkToRename = bookmarkState.toRename)
+            }.combine(
+                combine(tracks, playingDownloads, pendingChapterDelete, ::Triple),
+            ) { state, (trackList, downloads, deleting) ->
+                state.copy(
+                    chapterDownloads =
+                        chapterDownloads.states(
+                            state.chapters,
+                            trackList,
+                            downloads,
+                            state.totalSeconds,
+                        ),
+                    pendingChapterDelete = deleting,
+                )
+            }.combine(playFrom.target) { state, target -> state.copy(pendingPlayFrom = target) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NowPlayingUiState())
 
         init {
             viewModelScope.launch {
@@ -125,7 +148,9 @@ class NowPlayingViewModel
                         } else {
                             detailJob?.cancel()
                             chapters.value = emptyList()
+                            tracks.value = emptyList()
                             totalSeconds.value = 0.0
+                            pendingChapterDelete.value = null
                         }
                     }
             }
@@ -194,65 +219,74 @@ class NowPlayingViewModel
             viewModelScope.launch {
                 when (val result = bookmarks.add(audiobook.id, audiobook.title, chapters.value, positionSeconds)) {
                     is AddBookmarkResult.Added -> {
-                        bookmarkFeedback.trySend(
+                        bookmarkList.show(
                             SnackbarMessage(
                                 text = UiText.Resource(R.string.bookmark_added),
                                 type = SnackbarType.SUCCESS,
                                 action =
                                     SnackbarAction(UiText.Resource(R.string.bookmark_rename)) {
-                                        bookmarkToRename.value =
-                                            result.bookmark
+                                        bookmarkList.requestRename(result.bookmark)
                                     },
                             ),
                         )
                     }
 
                     is AddBookmarkResult.AlreadyBookmarked -> {
-                        bookmarkFeedback.trySend(SnackbarMessage(UiText.Resource(R.string.bookmark_already_here)))
+                        bookmarkList.show(SnackbarMessage(UiText.Resource(R.string.bookmark_already_here)))
                     }
                 }
             }
         }
 
-        /** Goes to a bookmark of the playing book; play or pause stays as it was. */
+        /**
+         * Goes to a bookmark of the playing book, asking first when that would leave the listener's
+         * place; play or pause stays as it was.
+         */
         fun openBookmark(bookmark: Bookmark) {
-            if (playbackState.value.audiobook?.id != bookmark.audiobookId) return
-            playbackConnection.seekToBookSeconds(bookmark.timeSeconds)
+            val playback = playbackState.value
+            if (playback.audiobook?.id != bookmark.audiobookId) return
+            playFrom.request(PlayFrom.AtBookmark(bookmark), playback.currentBookPositionSeconds, ::goTo)
         }
 
-        fun requestRenameBookmark(bookmark: Bookmark?) {
-            bookmarkToRename.value = bookmark
-        }
+        fun requestRenameBookmark(bookmark: Bookmark?) = bookmarkList.requestRename(bookmark)
 
         fun renameBookmark(
             bookmark: Bookmark,
             title: String,
-        ) {
-            bookmarkToRename.value = null
-            viewModelScope.launch { bookmarks.rename(bookmark, title) }
-        }
+        ) = bookmarkList.rename(bookmark, title)
 
         /** Deletes a bookmark, with Undo on the snackbar. */
-        fun deleteBookmark(bookmark: Bookmark) {
+        fun deleteBookmark(bookmark: Bookmark) = bookmarkList.delete(bookmark)
+
+        /** Sends bookmark changes and reads ones made on other devices; offline, it waits for the background sync. */
+        fun refreshBookmarks() = bookmarkList.refresh()
+
+        /** A chapter's download button in the chapters sheet: a delete asks first. */
+        fun onChapterDownload(action: ChapterDownloadAction) {
+            val audiobook = playbackState.value.audiobook ?: return
+            val state = uiState.value
+            chapterDownloads
+                .onAction(
+                    viewModelScope,
+                    audiobook.libraryId,
+                    audiobook.id,
+                    action,
+                    state.chapters,
+                    state.chapterDownloads,
+                )?.let { pendingChapterDelete.value = it }
+        }
+
+        fun confirmChapterDelete() {
+            val audiobook = playbackState.value.audiobook ?: return
+            val target = pendingChapterDelete.value ?: return
             viewModelScope.launch {
-                bookmarks.delete(bookmark)
-                bookmarkFeedback.trySend(
-                    SnackbarMessage(
-                        text = UiText.Resource(R.string.bookmark_deleted),
-                        duration = SnackbarDuration.Long,
-                        action = SnackbarAction(UiText.Resource(R.string.bookmark_undo)) { restoreBookmark(bookmark) },
-                    ),
-                )
+                chapterDownloads.delete(audiobook.libraryId, audiobook.id, target.index)
+                pendingChapterDelete.value = null
             }
         }
 
-        private fun restoreBookmark(bookmark: Bookmark) {
-            viewModelScope.launch { bookmarks.restore(bookmark) }
-        }
-
-        /** Sends bookmark changes and reads ones made on other devices; offline, it waits for the background sync. */
-        fun refreshBookmarks() {
-            viewModelScope.launch { bookmarks.refresh() }
+        fun dismissChapterDelete() {
+            pendingChapterDelete.value = null
         }
 
         fun nextChapter() {
@@ -263,14 +297,31 @@ class NowPlayingViewModel
             playbackConnection.skipToPreviousChapter(chapters.value)
         }
 
+        /** Goes to a chapter's start, asking first when that would leave the listener's place. */
         fun playChapter(chapter: AudiobookChapter) {
-            playbackConnection.seekToBookSeconds(chapter.startInSeconds.toDouble())
+            playFrom.request(PlayFrom.Chapter(chapter), playbackState.value.currentBookPositionSeconds, ::goTo)
+        }
+
+        fun confirmPlayFrom() = playFrom.confirm(::goTo)
+
+        fun dismissPlayFrom() = playFrom.dismiss()
+
+        private fun goTo(target: PlayFrom) {
+            // a different book may have started while the question was open
+            if (target is PlayFrom.AtBookmark &&
+                playbackState.value.audiobook?.id != target.bookmark.audiobookId
+            ) {
+                return
+            }
+            playbackConnection.seekToBookSeconds(target.seconds)
         }
 
         private fun loadPlaying(audiobook: Audiobook) {
             refreshBookmarks()
             detailJob?.cancel()
             chapters.value = emptyList()
+            tracks.value = emptyList()
+            pendingChapterDelete.value = null
             totalSeconds.value = audiobook.durationInSeconds?.toDouble() ?: 0.0
             detailJob =
                 viewModelScope.launch {
@@ -288,6 +339,7 @@ class NowPlayingViewModel
                             .collect { detail ->
                                 if (detail != null) {
                                     chapters.value = detail.chapters
+                                    tracks.value = detail.tracks
                                     val total =
                                         detail.audiobook.durationInSeconds?.toDouble()
                                             ?: detail.tracks

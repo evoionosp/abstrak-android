@@ -32,6 +32,7 @@ import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookAbout
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakTheme
 import org.evoionosp.abstrak.presentation.designsystem.theme.ThemePreference
+import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadAction
 import org.evoionosp.abstrak.presentation.ui.download.DownloadButtonStatus
 import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
 import org.evoionosp.abstrak.presentation.ui.format.formatStorageSize
@@ -93,6 +94,7 @@ class BookDetailsContentTest {
 
     private var shown by mutableStateOf<BookDetailsUiState?>(null)
     private var coverTheme by mutableStateOf(true)
+    private var openSheet by mutableStateOf(BookSheet.NONE)
     private var appPrimary = Color.Unspecified
 
     /** Covers drawn the app's way (a generated cover for a book without one), as the app sets up Coil. */
@@ -126,8 +128,13 @@ class BookDetailsContentTest {
                             BookDetailsScreen(
                                 state = it,
                                 onBackClick = {},
-                                onAction = { action -> actions += action },
+                                onAction = { action ->
+                                    actions += action
+                                    // the sheet opens and closes as the route has it
+                                    if (action is BookDetailsAction.OpenSheet) openSheet = action.sheet
+                                },
                                 themeFromCover = coverTheme,
+                                openSheet = openSheet,
                             )
                         }
                     }
@@ -245,16 +252,39 @@ class BookDetailsContentTest {
     }
 
     @Test
-    fun `without bookmarks the list is a Chapters heading, with them a switch shows them`() {
+    fun `the chapters chip opens the chapters sheet, where a chapter plays and downloads`() {
+        show(state(progressSeconds = 150.0))
+        composeRule.onNode(hasText("3 chapters") and hasClickAction()).performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf<BookDetailsAction>(BookDetailsAction.OpenSheet(BookSheet.CHAPTERS)), actions)
+        // the listener's chapter, the second, says how far into it they are
+        composeRule.onNodeWithText("1:40 · 0:50\u202F/\u202F1:40").assertIsDisplayed()
+        composeRule.onAllNodesWithContentDescription(string(R.string.download_action))[2].performClick()
+        composeRule.onNodeWithText("The Farmer and The Stork").performClick()
+        assertEquals(
+            listOf(
+                BookDetailsAction.OpenSheet(BookSheet.CHAPTERS),
+                BookDetailsAction.ChapterDownload(ChapterDownloadAction.Download(2)),
+                BookDetailsAction.PlayChapter(chapters[2]),
+            ),
+            actions,
+        )
+    }
+
+    @Test
+    fun `with bookmarks, a bookmarks chip opens their sheet, without an add button`() {
         show(state())
-        composeRule.onNodeWithText(string(R.string.book_details_bookmarks_count, 0)).assertDoesNotExist()
+        composeRule.onNode(hasText("1 bookmark")).assertDoesNotExist()
         val bookmark = Bookmark("book-1", 42.0, "Grasshopper's lesson", 1L)
         show(state(bookmarks = listOf(bookmark)))
-        page.performScrollToNode(hasText(string(R.string.book_details_bookmarks_count, 1)))
-        composeRule.onNodeWithText(string(R.string.book_details_bookmarks_count, 1)).performClick()
-        page.performScrollToNode(hasText("Grasshopper's lesson"))
-        composeRule.onNodeWithText("Grasshopper's lesson").performClick()
-        assertEquals(listOf<BookDetailsAction>(BookDetailsAction.PlayBookmark(bookmark)), actions)
+        composeRule.onNode(hasText("1 bookmark") and hasClickAction()).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(string(R.string.bookmarks_add, "0:00")).assertDoesNotExist()
+        composeRule.onNode(hasText("Grasshopper's lesson") and hasClickAction()).performClick()
+        assertEquals(
+            listOf(BookDetailsAction.OpenSheet(BookSheet.BOOKMARKS), BookDetailsAction.PlayBookmark(bookmark)),
+            actions,
+        )
     }
 
     /** Real text measuring, so a long description wraps past its few lines. */
@@ -266,64 +296,6 @@ class BookDetailsContentTest {
         page.performScrollToNode(hasText(string(R.string.book_details_show_more)))
         composeRule.onNodeWithText(string(R.string.book_details_show_more)).performClick()
         composeRule.onNodeWithText(string(R.string.book_details_show_less)).assertExists()
-    }
-
-    /**
-     * The chapters chip scrolls in one motion: the chapter above the listener's own only ever moves
-     * up the screen, and comes to rest right under the top bar, with the listener's chapter after it.
-     */
-    @Test
-    fun `the chapters chip scrolls to the listener's chapter in one motion`() {
-        val many =
-            (0 until 25).map {
-                AudiobookChapter(
-                    title = "Fable number $it",
-                    startInSeconds = it * 100L,
-                    endInSeconds =
-                        (it + 1) * 100L,
-                )
-            }
-        show(
-            state(info = BookInfo(publishedYear = "1912"))
-                .copy(
-                    chapters = many,
-                    chapterDownloads =
-                        many.map {
-                            DownloadUiState()
-                        },
-                    totalSeconds = 2_500.0,
-                    progressSeconds = 1_050.0,
-                    currentChapterIndex = 10,
-                ),
-        )
-        composeRule.mainClock.autoAdvance = false
-        composeRule.onNode(hasText("25 chapters") and hasClickAction()).performClick()
-        val tops = mutableListOf<Float>()
-        repeat(180) {
-            composeRule.mainClock.advanceTimeByFrame()
-            composeRule.onAllNodes(hasText("Fable number 9")).fetchSemanticsNodes().firstOrNull()?.let {
-                tops += it.boundsInRoot.top
-            }
-        }
-        composeRule.mainClock.autoAdvance = true
-        composeRule.waitForIdle()
-        assertTrue("never reached the chapter", tops.isNotEmpty())
-        val backwards = tops.zipWithNext().filter { (before, after) -> after > before + 0.5f }
-        assertTrue("moved back down the screen: $backwards in $tops", backwards.isEmpty())
-        val density = composeRule.density.density
-        val previousTop =
-            composeRule
-                .onNodeWithText("Fable number 9")
-                .fetchSemanticsNode()
-                .boundsInRoot.top
-        val currentTop =
-            composeRule
-                .onNodeWithText("Fable number 10")
-                .fetchSemanticsNode()
-                .boundsInRoot.top
-        // the row starts at the bar's bottom
-        assertEquals(64 * density, previousTop, 2f * density)
-        assertTrue(currentTop > previousTop)
     }
 
     /** The description's Show more is there from its first frame, so nothing under it shifts a frame later. */

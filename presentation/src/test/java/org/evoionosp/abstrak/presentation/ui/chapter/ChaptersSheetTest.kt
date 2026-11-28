@@ -1,6 +1,5 @@
-package org.evoionosp.abstrak.presentation.player.sheets
+package org.evoionosp.abstrak.presentation.ui.chapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
-import org.evoionosp.abstrak.presentation.ui.chapter.chapterProgressLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

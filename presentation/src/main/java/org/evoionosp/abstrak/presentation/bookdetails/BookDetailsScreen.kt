@@ -9,6 +9,7 @@ import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicatorDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.runtime.Composable
@@ -35,6 +36,7 @@ import org.evoionosp.abstrak.presentation.designsystem.theme.colorMode
 import org.evoionosp.abstrak.presentation.ui.cover.CoverScheme
 import org.evoionosp.abstrak.presentation.ui.cover.animateCoverColorScheme
 import org.evoionosp.abstrak.presentation.ui.cover.rememberCoverScheme
+import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadAction
 import org.evoionosp.abstrak.presentation.ui.image.CoverArt
 
 sealed interface BookDetailsAction {
@@ -50,16 +52,14 @@ sealed interface BookDetailsAction {
 
     data object DeleteBookDownload : BookDetailsAction
 
-    data class DownloadChapter(
-        val index: Int,
+    /** A chapter's download button in the chapters sheet. */
+    data class ChapterDownload(
+        val action: ChapterDownloadAction,
     ) : BookDetailsAction
 
-    data class CancelChapterDownload(
-        val index: Int,
-    ) : BookDetailsAction
-
-    data class DeleteChapterDownload(
-        val index: Int,
+    /** Opens a sheet over the page, or closes it with [BookSheet.NONE]. */
+    data class OpenSheet(
+        val sheet: BookSheet,
     ) : BookDetailsAction
 
     data object MarkFinished : BookDetailsAction
@@ -95,6 +95,9 @@ internal fun BookDetailsScreen(
     modifier: Modifier = Modifier,
     miniTrailPadding: Dp = 0.dp,
     themeFromCover: Boolean = true,
+    openSheet: BookSheet = BookSheet.NONE,
+    bookmarkSnackbar: SnackbarHostState = remember { SnackbarHostState() },
+    overlays: @Composable () -> Unit = {},
 ) {
     val audiobook = state.audiobook
     val isLandscape =
@@ -140,7 +143,16 @@ internal fun BookDetailsScreen(
                 onBackClick = onBackClick,
                 onAction = onAction,
                 miniTrailPadding = miniTrailPadding,
-            )
+            ) {
+                // in the page's colors, like the page: its sheets, and the dialogs over them
+                BookDetailsSheets(
+                    openSheet = openSheet,
+                    state = state,
+                    bookmarkSnackbar = bookmarkSnackbar,
+                    onAction = onAction,
+                )
+                overlays()
+            }
         } else {
             BookDetailsLoading(onBackClick = onBackClick)
         }
@@ -166,6 +178,7 @@ private fun BookDetailsThemedPage(
     onBackClick: () -> Unit,
     onAction: (BookDetailsAction) -> Unit,
     miniTrailPadding: Dp,
+    overlays: @Composable () -> Unit,
 ) {
     val colorScheme = animateCoverColorScheme(coverScheme)
     val isDark = MaterialTheme.colorMode.isDark
@@ -193,6 +206,7 @@ private fun BookDetailsThemedPage(
                     )
                 }
             }
+            overlays()
         }
     }
 }

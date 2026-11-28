@@ -64,7 +64,11 @@ import org.evoionosp.abstrak.playback.PlaybackState
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.navigation.BOOK_DETAILS_ARG_AUDIOBOOK_ID
 import org.evoionosp.abstrak.presentation.navigation.BOOK_DETAILS_ARG_LIBRARY_ID
+import org.evoionosp.abstrak.presentation.ui.book.PlayFrom
 import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkInteractions
+import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadAction
+import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloads
+import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadTarget
 import org.evoionosp.abstrak.presentation.ui.download.DownloadButtonStatus
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.UiText
@@ -206,13 +210,17 @@ class BookDetailsViewModelTest {
                 fetchPlaybackProgress = fetchPlaybackProgress,
                 observeContinueListening = observeContinueListening,
                 getValidSessionUseCase = getValidSession,
-                observeBookDownloads = observeBookDownloads,
+                chapterDownloads =
+                    ChapterDownloads(
+                        observeBookDownloads = observeBookDownloads,
+                        downloadChapter = downloadChapter,
+                        cancelChapterDownload = cancelChapterDownload,
+                        deleteChapterDownload = deleteChapterDownload,
+                        scopeCalculator = DownloadScopeCalculator(),
+                    ),
                 downloadBook = downloadBook,
-                downloadChapter = downloadChapter,
                 cancelBookDownload = cancelBookDownload,
-                cancelChapterDownload = cancelChapterDownload,
                 deleteBookDownload = deleteBookDownload,
-                deleteChapterDownload = deleteChapterDownload,
                 scopeCalculator = DownloadScopeCalculator(),
                 setBookPosition = setBookPosition,
                 bookmarkInteractions =
@@ -397,7 +405,7 @@ class BookDetailsViewModelTest {
                 harness.viewModel.playChapter(chapters[1])
                 verify { harness.playbackConnection.play() }
                 verify(exactly = 0) { harness.playbackConnection.seekToBookSeconds(any()) }
-                assertNull(harness.viewModel.uiState.value.pendingChapterSwitch)
+                assertNull(harness.viewModel.uiState.value.pendingPlayFrom)
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -409,11 +417,11 @@ class BookDetailsViewModelTest {
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.chapters.isNotEmpty() && it.progressSeconds == 150.0 }
                 harness.viewModel.playChapter(chapters[2])
-                awaitSatisfying { it.pendingChapterSwitch == chapters[2] }
+                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter(chapters[2]) }
                 verify(exactly = 0) { harness.playbackConnection.seekToBookSeconds(any()) }
                 verify(exactly = 0) { harness.playbackConnection.play() }
-                harness.viewModel.confirmChapterSwitch()
-                awaitSatisfying { it.pendingChapterSwitch == null }
+                harness.viewModel.confirmPlayFrom()
+                awaitSatisfying { it.pendingPlayFrom == null }
                 verifyOrder {
                     harness.playbackConnection.seekToBookSeconds(200.0)
                     harness.playbackConnection.play()
@@ -429,9 +437,9 @@ class BookDetailsViewModelTest {
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.chapters.isNotEmpty() && it.progressSeconds == 150.0 }
                 harness.viewModel.playChapter(chapters[0])
-                awaitSatisfying { it.pendingChapterSwitch == chapters[0] }
-                harness.viewModel.dismissChapterSwitch()
-                awaitSatisfying { it.pendingChapterSwitch == null }
+                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter(chapters[0]) }
+                harness.viewModel.dismissPlayFrom()
+                awaitSatisfying { it.pendingPlayFrom == null }
                 verify(exactly = 0) { harness.playbackConnection.seekToBookSeconds(any()) }
                 verify(exactly = 0) { harness.playbackConnection.play() }
                 cancelAndIgnoreRemainingEvents()
@@ -446,7 +454,7 @@ class BookDetailsViewModelTest {
                 awaitSatisfying { it.chapters.isNotEmpty() }
                 harness.viewModel.playChapter(chapters[1])
                 verify { harness.playbackConnection.playAudiobook(book, 100.0) }
-                assertNull(harness.viewModel.uiState.value.pendingChapterSwitch)
+                assertNull(harness.viewModel.uiState.value.pendingPlayFrom)
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -498,9 +506,9 @@ class BookDetailsViewModelTest {
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.chapters.isNotEmpty() && it.progressSeconds == 150.0 }
                 harness.viewModel.playChapter(chapters[2])
-                awaitSatisfying { it.pendingChapterSwitch == chapters[2] }
+                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter(chapters[2]) }
                 assertEquals(emptyList<BookDetailsUiEvent>(), events)
-                harness.viewModel.confirmChapterSwitch()
+                harness.viewModel.confirmPlayFrom()
                 assertEquals(listOf(BookDetailsUiEvent.OpenPlayer), events)
                 cancelAndIgnoreRemainingEvents()
             }
@@ -514,9 +522,9 @@ class BookDetailsViewModelTest {
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.chapters.isNotEmpty() && it.progressSeconds == 150.0 }
                 harness.viewModel.playChapter(chapters[0])
-                awaitSatisfying { it.pendingChapterSwitch == chapters[0] }
-                harness.viewModel.dismissChapterSwitch()
-                awaitSatisfying { it.pendingChapterSwitch == null }
+                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter(chapters[0]) }
+                harness.viewModel.dismissPlayFrom()
+                awaitSatisfying { it.pendingPlayFrom == null }
                 assertEquals(emptyList<BookDetailsUiEvent>(), events)
                 cancelAndIgnoreRemainingEvents()
             }
@@ -588,8 +596,8 @@ class BookDetailsViewModelTest {
             val harness = createHarness()
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.audiobook != null }
-                harness.viewModel.downloadChapter(1)
-                harness.viewModel.cancelChapterDownload(2)
+                harness.viewModel.onChapterDownload(ChapterDownloadAction.Download(1))
+                harness.viewModel.onChapterDownload(ChapterDownloadAction.Cancel(2))
                 harness.viewModel.cancelBookDownload()
                 coVerify { harness.downloadChapter("lib-1", "book-1", 1, false) }
                 coVerify { harness.cancelChapterDownload("lib-1", "book-1", 2) }
@@ -611,7 +619,7 @@ class BookDetailsViewModelTest {
                 )
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.audiobook != null && it.chapterDownloads.any { s -> s.downloadedBytes > 0 } }
-                harness.viewModel.requestDeleteChapter(0)
+                harness.viewModel.onChapterDownload(ChapterDownloadAction.Delete(0))
                 assertEquals(
                     DeleteDownloadTarget.Chapter(0, "Ch 1", 120L),
                     awaitItem().pendingDelete,
@@ -803,9 +811,9 @@ class BookDetailsViewModelTest {
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.audiobook != null && it.progressSeconds > 0 && it.bookmarks == listOf(mark) }
                 harness.viewModel.playBookmark(mark)
-                awaitSatisfying { it.pendingBookmarkJump == mark }
-                harness.viewModel.confirmBookmarkJump()
-                awaitSatisfying { it.pendingBookmarkJump == null }
+                awaitSatisfying { it.pendingPlayFrom == PlayFrom.AtBookmark(mark) }
+                harness.viewModel.confirmPlayFrom()
+                awaitSatisfying { it.pendingPlayFrom == null }
                 verify { harness.playbackConnection.playAudiobook(book, startPositionSeconds = 210.0) }
                 cancelAndIgnoreRemainingEvents()
             }
@@ -825,7 +833,8 @@ class BookDetailsViewModelTest {
                 awaitSatisfying { it.bookmarkToRename == null && it.bookmarks.single().title == "Melange" }
                 harness.viewModel.deleteBookmark(repository.bookmarks.value.single())
                 awaitSatisfying { it.bookmarks.isEmpty() }
-                harness.snackbar.messages.test {
+                // in the bookmarks sheet while it's open, so through the screen's bookmark messages
+                harness.viewModel.bookmarkMessages.test {
                     val message = awaitItem()
                     assertEquals(UiText.Resource(R.string.bookmark_deleted), message.text)
                     message.action?.onAction?.invoke()

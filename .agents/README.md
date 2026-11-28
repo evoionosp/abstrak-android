@@ -12,7 +12,7 @@ Current implementation snapshot:
 - Continue Listening shows per-book time left at 1x, hydrated from the server progress API, and follows playback live (every progress save records it locally first, offline too).
 - The library syncs on its own once a day (pull to refresh any time); a status chip on the Library tab shows how fresh it is and opens an offline mode switch that makes the app act as if there were no network.
 - Bookmarks: add, jump to, rename and delete from Now Playing's Bookmarks sheet (and listed on Book Details); saved on the device first (offline too) and synced with the server.
-- Book Details takes its colors from the cover and can mark a book finished or reset its progress.
+- Book Details takes its colors from the cover and can mark a book finished or reset its progress. Its chapters and bookmarks open in the same sheets Now Playing uses (chapter downloads in both).
 - The app icon is switchable in Settings > Appearance (Forest or Island, light or dark). Every icon is generated at build time from one vector of the A, and the launcher switches to the chosen one when the app goes to the background.
 - Still not implemented: queue UI, filtering, Android Auto, and Wear OS.
 

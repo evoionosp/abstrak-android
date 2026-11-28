@@ -16,20 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookAbout
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookDetailsTopBar
@@ -37,19 +30,15 @@ import org.evoionosp.abstrak.presentation.bookdetails.components.BookDetailsTopB
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookHeadline
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookHeroCover
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookInfoChips
-import org.evoionosp.abstrak.presentation.bookdetails.components.BookList
-import org.evoionosp.abstrak.presentation.bookdetails.components.BookListSwitch
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookPrimaryActions
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookProgressSummary
-import org.evoionosp.abstrak.presentation.bookdetails.components.bookBookmarkItems
-import org.evoionosp.abstrak.presentation.bookdetails.components.bookChapterItems
 import org.evoionosp.abstrak.presentation.ui.book.BookCoverBackdrop
 
 private val PaneHorizontalPadding = 24.dp
 
 /**
  * Two panes: the header on its glow at the start, scrolling on its own if it must, and the
- * book's chips, description and chapters or bookmarks beside it.
+ * book's chips (the chapters and bookmarks ones open their sheets) and description beside it.
  */
 @Composable
 internal fun BookDetailsLandscape(
@@ -107,13 +96,7 @@ private fun BookDetailsSidePane(
     bottomPadding: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    var selected by rememberSaveable { mutableStateOf(BookList.CHAPTERS) }
-    val shown = if (state.bookmarks.isEmpty()) BookList.CHAPTERS else selected
-    val switchIndex = if (state.info.description != null) 2 else 1
     LazyColumn(
-        state = listState,
         modifier = modifier,
         contentPadding =
             PaddingValues(
@@ -124,21 +107,8 @@ private fun BookDetailsSidePane(
         item(key = "chips", contentType = "chips") {
             BookInfoChips(
                 state = state,
-                onChaptersClick = {
-                    selected = BookList.CHAPTERS
-                    val current = state.currentChapterIndex.takeIf { state.hasProgress || state.isPlayingBook } ?: -1
-                    scope.launch {
-                        listState.animateScrollToItem(
-                            if (current >
-                                0
-                            ) {
-                                switchIndex + current
-                            } else {
-                                switchIndex
-                            },
-                        )
-                    }
-                },
+                onChaptersClick = { onAction(BookDetailsAction.OpenSheet(BookSheet.CHAPTERS)) },
+                onBookmarksClick = { onAction(BookDetailsAction.OpenSheet(BookSheet.BOOKMARKS)) },
                 contentPadding = PaddingValues(horizontal = PaneHorizontalPadding),
             )
         }
@@ -154,18 +124,6 @@ private fun BookDetailsSidePane(
                         ),
                 )
             }
-        }
-        item(key = "lists", contentType = "lists") {
-            BookListSwitch(
-                selected = shown,
-                bookmarkCount = state.bookmarks.size,
-                onSelect = { selected = it },
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
-            )
-        }
-        when (shown) {
-            BookList.CHAPTERS -> bookChapterItems(state, onAction, horizontalPadding = PaneHorizontalPadding)
-            BookList.BOOKMARKS -> bookBookmarkItems(state, onAction, horizontalPadding = PaneHorizontalPadding)
         }
     }
 }

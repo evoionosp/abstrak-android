@@ -1,4 +1,4 @@
-package org.evoionosp.abstrak.presentation.player.sheets
+package org.evoionosp.abstrak.presentation.ui.bookmark
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.SnackbarHostState
@@ -35,17 +35,25 @@ class BookmarksSheetTest {
 
     private val snackbar = SnackbarHostState()
 
-    private fun show(bookmarks: List<Bookmark>) {
+    /** As Now Playing shows it, with its add button, or, [canAdd] false, as Book Details does. */
+    private fun show(
+        bookmarks: List<Bookmark>,
+        canAdd: Boolean = true,
+    ) {
         composeRule.setContent {
             BookmarksSheet(
                 snackbarHostState = snackbar,
                 bookmarks = bookmarks,
-                positionSeconds = 754.9,
-                onAdd = { events += "add" },
                 onOpen = { events += "open ${it.title}" },
                 onRename = { events += "rename ${it.title}" },
                 onDelete = { events += "delete ${it.title}" },
                 onDismiss = {},
+                addButton =
+                    if (canAdd) {
+                        { AddBookmarkButton(positionSeconds = 754.9, onClick = { events += "add" }) }
+                    } else {
+                        null
+                    },
             )
         }
         composeRule.waitForIdle()
@@ -68,6 +76,23 @@ class BookmarksSheetTest {
         show(emptyList())
         composeRule.onNodeWithText(string(R.string.bookmarks_empty_title)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.bookmarks_empty_body)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `where bookmarks can't be added there's no add button, and the empty sheet says where they're made`() {
+        show(emptyList(), canAdd = false)
+        composeRule.onNodeWithText(string(R.string.bookmarks_add, "12:34")).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.bookmarks_empty_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.bookmarks_empty_body_elsewhere)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `without the add button the bookmarks still open, rename and delete`() {
+        show(listOf(duel), canAdd = false)
+        composeRule.onNode(hasText("The duel") and hasClickAction()).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.bookmark_options_desc, "The duel")).performClick()
+        composeRule.onNodeWithText(string(R.string.bookmark_delete)).performClick()
+        assertEquals(listOf("open The duel", "delete The duel"), events)
     }
 
     @Test

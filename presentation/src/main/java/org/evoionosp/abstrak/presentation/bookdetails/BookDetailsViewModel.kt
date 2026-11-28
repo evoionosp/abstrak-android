@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -31,40 +32,26 @@ import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.download.DownloadScopeCalculator
 import org.evoionosp.abstrak.domain.download.model.TrackDownload
 import org.evoionosp.abstrak.domain.download.usecase.CancelBookDownloadUseCase
-import org.evoionosp.abstrak.domain.download.usecase.CancelChapterDownloadUseCase
 import org.evoionosp.abstrak.domain.download.usecase.DeleteBookDownloadUseCase
-import org.evoionosp.abstrak.domain.download.usecase.DeleteChapterDownloadUseCase
 import org.evoionosp.abstrak.domain.download.usecase.DownloadBookUseCase
-import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterUseCase
-import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.time.WallClock
 import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.navigation.BOOK_DETAILS_ARG_AUDIOBOOK_ID
 import org.evoionosp.abstrak.presentation.navigation.BOOK_DETAILS_ARG_LIBRARY_ID
+import org.evoionosp.abstrak.presentation.ui.book.PlayFrom
+import org.evoionosp.abstrak.presentation.ui.book.PlayFromConfirmation
 import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkInteractions
+import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkListController
+import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadAction
+import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloads
+import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadTarget
 import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarAction
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 import org.evoionosp.abstrak.presentation.ui.message.UiText
-
-sealed interface DeleteDownloadTarget {
-    val name: String
-    val bytes: Long
-
-    data class Chapter(
-        val index: Int,
-        override val name: String,
-        override val bytes: Long,
-    ) : DeleteDownloadTarget
-
-    data class Book(
-        override val name: String,
-        override val bytes: Long,
-    ) : DeleteDownloadTarget
-}
 
 /** What the server says about a book beyond its title and author. */
 data class BookInfo(
@@ -91,14 +78,15 @@ data class BookDetailsUiState(
     val finishedAtMillis: Long? = null,
     /** Whether this book is the one loaded in the player. */
     val isPlayingBook: Boolean = false,
+    /** Whether this book is playing now. */
+    val isPlaying: Boolean = false,
     val currentChapterIndex: Int = -1,
     val totalSeconds: Double = 0.0,
     val chapterDownloads: List<DownloadUiState> = emptyList(),
     val bookDownload: DownloadUiState = DownloadUiState(),
     val pendingDelete: DeleteDownloadTarget? = null,
-    val pendingChapterSwitch: AudiobookChapter? = null,
-    /** A bookmark to play from once the listener confirms leaving their place. */
-    val pendingBookmarkJump: Bookmark? = null,
+    /** A chapter or bookmark to play from once the listener confirms leaving their place. */
+    val pendingPlayFrom: PlayFrom? = null,
     /** The bookmark whose rename dialog is open. */
     val bookmarkToRename: Bookmark? = null,
 ) {
@@ -133,13 +121,10 @@ class BookDetailsViewModel
         private val fetchPlaybackProgress: FetchPlaybackProgressUseCase,
         private val observeContinueListening: ObserveContinueListeningUseCase,
         private val getValidSessionUseCase: GetValidSessionUseCase,
-        private val observeBookDownloads: ObserveBookDownloadsUseCase,
+        private val chapterDownloads: ChapterDownloads,
         private val downloadBook: DownloadBookUseCase,
-        private val downloadChapter: DownloadChapterUseCase,
         private val cancelBookDownload: CancelBookDownloadUseCase,
-        private val cancelChapterDownload: CancelChapterDownloadUseCase,
         private val deleteBookDownload: DeleteBookDownloadUseCase,
-        private val deleteChapterDownload: DeleteChapterDownloadUseCase,
         private val scopeCalculator: DownloadScopeCalculator,
         private val setBookPosition: SetBookPositionUseCase,
         private val bookmarkInteractions: BookmarkInteractions,
@@ -152,54 +137,40 @@ class BookDetailsViewModel
         private val book = MutableStateFlow<Audiobook?>(null)
         private val chapters = MutableStateFlow<List<AudiobookChapter>>(emptyList())
         private val tracks = MutableStateFlow<List<AudiobookTrack>>(emptyList())
-        private val downloads = observeBookDownloads(audiobookId)
+        private val downloads = chapterDownloads.observe(audiobookId)
         private val savedProgress = MutableStateFlow(0.0)
         private val totalSeconds = MutableStateFlow(0.0)
         private val isFinished = MutableStateFlow(false)
         private val finishedAt = MutableStateFlow<Long?>(null)
         private val pendingDelete = MutableStateFlow<DeleteDownloadTarget?>(null)
-        private val pendingChapterSwitch = MutableStateFlow<AudiobookChapter?>(null)
+        private val playFrom = PlayFromConfirmation()
         private val info = MutableStateFlow(BookInfo())
-        private val pendingBookmarkJump = MutableStateFlow<Bookmark?>(null)
-        private val bookmarkToRename = MutableStateFlow<Bookmark?>(null)
+        private val bookmarkList = BookmarkListController(bookmarkInteractions, viewModelScope)
+
+        /** What renaming or deleting a bookmark says, shown in the bookmarks sheet while it's open. */
+        val bookmarkMessages: Flow<SnackbarMessage> = bookmarkList.messages
 
         private data class Extras(
             val info: BookInfo,
             val bookmarks: List<Bookmark>,
-            val pendingChapterSwitch: AudiobookChapter?,
-            val pendingBookmarkJump: Bookmark?,
+            val pendingPlayFrom: PlayFrom?,
             val bookmarkToRename: Bookmark?,
             val finishedAtMillis: Long?,
         )
 
-        private val jumps =
-            combine(pendingChapterSwitch, pendingBookmarkJump) { chapter, bookmark ->
-                chapter to
-                    bookmark
-            }
-
         private val extras =
             combine(
                 info,
-                bookmarkInteractions.observe(audiobookId),
-                jumps,
-                bookmarkToRename,
+                bookmarkList.withRenaming(bookmarkInteractions.observe(audiobookId)),
+                playFrom.target,
                 finishedAt,
-            ) { bookInfo, bookmarkList, (chapterSwitch, bookmarkJump), renaming, finishedAtMillis ->
+            ) { bookInfo, bookmarkState, playFromTarget, finishedAtMillis ->
                 Extras(
                     info = bookInfo,
-                    bookmarks = bookmarkList,
-                    pendingChapterSwitch = chapterSwitch,
-                    pendingBookmarkJump = bookmarkJump,
+                    bookmarks = bookmarkState.bookmarks,
+                    pendingPlayFrom = playFromTarget,
                     finishedAtMillis = finishedAtMillis,
-                    // a bookmark deleted meanwhile, here or elsewhere, has nothing left to rename
-                    bookmarkToRename =
-                        renaming?.takeIf { target ->
-                            bookmarkList.any {
-                                it.timeSeconds ==
-                                    target.timeSeconds
-                            }
-                        },
+                    bookmarkToRename = bookmarkState.toRename,
                 )
             }
         private val _events = MutableSharedFlow<BookDetailsUiEvent>(extraBufferCapacity = 1)
@@ -250,15 +221,15 @@ class BookDetailsViewModel
                     // while the player has the book, its live position is the truth, even for one played again
                     isFinished = inputs.isFinished && !isPlayingBook,
                     isPlayingBook = isPlayingBook,
+                    isPlaying = isPlayingBook && playback.isPlaying,
                     currentChapterIndex = positionCalculator.chapterIndexAt(progress, chapterList),
                     totalSeconds = inputs.totalSeconds,
                     chapterDownloads =
-                        chapterDownloadUiStates(
-                            chapters = chapterList,
-                            tracks = inputs.tracks,
-                            downloads = inputs.downloads,
-                            totalSeconds = inputs.totalSeconds,
-                            calculator = scopeCalculator,
+                        chapterDownloads.states(
+                            chapterList,
+                            inputs.tracks,
+                            inputs.downloads,
+                            inputs.totalSeconds,
                         ),
                     bookDownload =
                         bookDownloadUiState(
@@ -275,8 +246,7 @@ class BookDetailsViewModel
                 state.copy(
                     info = extra.info,
                     bookmarks = extra.bookmarks,
-                    pendingChapterSwitch = extra.pendingChapterSwitch,
-                    pendingBookmarkJump = extra.pendingBookmarkJump,
+                    pendingPlayFrom = extra.pendingPlayFrom,
                     bookmarkToRename = extra.bookmarkToRename,
                     finishedAtMillis = extra.finishedAtMillis.takeIf { state.isFinished },
                 )
@@ -302,76 +272,40 @@ class BookDetailsViewModel
             _events.tryEmit(BookDetailsUiEvent.OpenPlayer)
         }
 
+        /**
+         * Plays from a chapter, asking first when that would leave the listener's place; their own
+         * chapter just continues.
+         */
         fun playChapter(chapter: AudiobookChapter) {
             val state = uiState.value
-            when {
-                chapter == state.chapters.getOrNull(state.currentChapterIndex) -> playBook()
-                state.progressSeconds > 0 -> pendingChapterSwitch.value = chapter
-                else -> startChapter(chapter)
+            if (chapter == state.chapters.getOrNull(state.currentChapterIndex)) {
+                playBook()
+            } else {
+                playFrom.request(PlayFrom.Chapter(chapter), state.progressSeconds) { startAt(it.seconds) }
             }
-        }
-
-        fun confirmChapterSwitch() {
-            val chapter = pendingChapterSwitch.value ?: return
-            pendingChapterSwitch.value = null
-            startChapter(chapter)
-        }
-
-        fun dismissChapterSwitch() {
-            pendingChapterSwitch.value = null
-        }
-
-        private fun startChapter(chapter: AudiobookChapter) {
-            startAt(chapter.startInSeconds.toDouble())
         }
 
         /** Plays from a bookmark, asking first when that would leave the listener's place. */
         fun playBookmark(bookmark: Bookmark) {
-            if (uiState.value.progressSeconds > 0) {
-                pendingBookmarkJump.value = bookmark
-            } else {
-                startAt(bookmark.timeSeconds)
-            }
+            playFrom.request(PlayFrom.AtBookmark(bookmark), uiState.value.progressSeconds) { startAt(it.seconds) }
         }
 
-        fun confirmBookmarkJump() {
-            val bookmark = pendingBookmarkJump.value ?: return
-            pendingBookmarkJump.value = null
-            startAt(bookmark.timeSeconds)
-        }
+        fun confirmPlayFrom() = playFrom.confirm { startAt(it.seconds) }
 
-        fun dismissBookmarkJump() {
-            pendingBookmarkJump.value = null
-        }
+        fun dismissPlayFrom() = playFrom.dismiss()
 
-        fun requestRenameBookmark(bookmark: Bookmark?) {
-            bookmarkToRename.value = bookmark
-        }
+        fun requestRenameBookmark(bookmark: Bookmark?) = bookmarkList.requestRename(bookmark)
 
         fun renameBookmark(
             bookmark: Bookmark,
             title: String,
-        ) {
-            bookmarkToRename.value = null
-            viewModelScope.launch { bookmarkInteractions.rename(bookmark, title) }
-        }
+        ) = bookmarkList.rename(bookmark, title)
 
-        /** Deletes a bookmark, with Undo on the snackbar. */
-        fun deleteBookmark(bookmark: Bookmark) {
-            viewModelScope.launch {
-                bookmarkInteractions.delete(bookmark)
-                snackbar.show(
-                    SnackbarMessage(
-                        text = UiText.Resource(R.string.bookmark_deleted),
-                        duration = SnackbarDuration.Long,
-                        action =
-                            SnackbarAction(UiText.Resource(R.string.bookmark_undo)) {
-                                viewModelScope.launch { bookmarkInteractions.restore(bookmark) }
-                            },
-                    ),
-                )
-            }
-        }
+        /** Deletes a bookmark, with Undo on the snackbar ([bookmarkMessages]). */
+        fun deleteBookmark(bookmark: Bookmark) = bookmarkList.delete(bookmark)
+
+        /** Sends bookmark changes and reads ones made elsewhere (the bookmarks sheet opening). */
+        fun refreshBookmarks() = bookmarkList.refresh()
 
         /** Marks the book finished, with Undo on the snackbar. Stops it first if the player has it. */
         fun markFinished() {
@@ -507,36 +441,13 @@ class BookDetailsViewModel
             }
         }
 
-        fun downloadChapter(index: Int) {
+        /** A chapter's download button in the chapters sheet: a delete asks first. */
+        fun onChapterDownload(action: ChapterDownloadAction) {
             val book = book.value ?: return
-            viewModelScope.launch {
-                downloadChapter(
-                    libraryId = libraryId,
-                    audiobookId = book.id,
-                    chapterIndex = index,
-                )
-            }
-        }
-
-        fun cancelChapterDownload(index: Int) {
-            val book = book.value ?: return
-            viewModelScope.launch {
-                cancelChapterDownload(
-                    libraryId = libraryId,
-                    audiobookId = book.id,
-                    chapterIndex = index,
-                )
-            }
-        }
-
-        fun requestDeleteChapter(index: Int) {
-            val chapter = chapters.value.getOrNull(index) ?: return
-            val bytes =
-                uiState.value.chapterDownloads
-                    .getOrNull(index)
-                    ?.downloadedBytes
-                    ?: 0L
-            pendingDelete.value = DeleteDownloadTarget.Chapter(index, chapter.title, bytes)
+            val state = uiState.value
+            chapterDownloads
+                .onAction(viewModelScope, libraryId, book.id, action, state.chapters, state.chapterDownloads)
+                ?.let { pendingDelete.value = it }
         }
 
         fun requestDeleteBook() {
@@ -551,11 +462,7 @@ class BookDetailsViewModel
             when (target) {
                 is DeleteDownloadTarget.Chapter -> {
                     viewModelScope.launch {
-                        deleteChapterDownload(
-                            libraryId = libraryId,
-                            audiobookId = book.id,
-                            chapterIndex = target.index,
-                        )
+                        chapterDownloads.delete(libraryId, book.id, target.index)
                         pendingDelete.value = null
                     }
                 }

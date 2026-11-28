@@ -177,6 +177,10 @@
     <string name="audiobook_detail_chapters_auth">Couldn\'t load chapters because your session was rejected by the server.</string>
     <string name="audiobook_detail_chapters_network">Couldn\'t load chapters. Check your connection and try again.</string>
     <string name="audiobook_detail_chapters_error">Couldn\'t load chapters right now.</string>
+    <plurals name="book_details_bookmarks_chip">
+        <item quantity="one">%d bookmark</item>
+        <item quantity="other">%d bookmarks</item>
+    </plurals>
     <plurals name="book_details_chapters_count">
         <item quantity="one">%d chapter</item>
         <item quantity="other">%d chapters</item>
@@ -184,7 +188,7 @@
     <string name="book_details_length_short_hours_minutes">%1$dh %2$dm</string>
     <string name="book_details_length_short_hours">%1$dh</string>
     <string name="book_details_length_short_minutes">%1$d min</string>
-    <string name="book_details_play_bookmark_message">Your current progress will be replaced, and the book will play from this bookmark.</string>
+    <string name="play_from_bookmark_message">Your current progress will be replaced, and the book will play from this bookmark.</string>
     <string name="book_details_continue_from">Continue · %1$s</string>
     <string name="book_details_listen_again">Listen again</string>
     <string name="book_details_mark_finished">Mark finished</string>
@@ -204,11 +208,9 @@
     <string name="book_details_about">About</string>
     <string name="book_details_show_more">Show more</string>
     <string name="book_details_show_less">Show less</string>
-    <string name="book_details_bookmarks_count">Bookmarks · %1$d</string>
-    <string name="book_details_lists_desc">Show chapters or bookmarks</string>
     <string name="book_details_download_book">Download book</string>
-    <string name="book_details_play_chapter_title">Play from “%1$s”?</string>
-    <string name="book_details_play_chapter_message">Your current progress will be replaced, and the book will play from the start of this chapter.</string>
+    <string name="play_from_title">Play from “%1$s”?</string>
+    <string name="play_from_chapter_message">Your current progress will be replaced, and the book will play from the start of this chapter.</string>
     <string name="audiobook_detail_author_label">Author</string>
     <string name="audiobook_detail_library_label">Library ID</string>
     <string name="audiobook_detail_duration_label">Duration</string>
@@ -236,6 +238,7 @@
     <string name="bookmarks_add">Add bookmark · %1$s</string>
     <string name="bookmarks_empty_title">No bookmarks yet</string>
     <string name="bookmarks_empty_body">Add one to come back to this moment.</string>
+    <string name="bookmarks_empty_body_elsewhere">Bookmark a moment while you listen, in Now Playing.</string>
     <string name="bookmark_added">Bookmark added</string>
     <string name="bookmark_already_here">This moment is already bookmarked</string>
     <string name="bookmark_deleted">Bookmark deleted</string>

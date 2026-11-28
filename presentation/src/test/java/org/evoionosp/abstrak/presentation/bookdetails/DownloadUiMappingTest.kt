@@ -5,6 +5,7 @@ import org.evoionosp.abstrak.domain.download.DownloadScopeCalculator
 import org.evoionosp.abstrak.domain.download.model.DownloadStatus
 import org.evoionosp.abstrak.domain.download.model.TrackDownload
 import org.evoionosp.abstrak.presentation.ui.download.DownloadButtonStatus
+import org.evoionosp.abstrak.presentation.ui.download.chapterDownloadUiStates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

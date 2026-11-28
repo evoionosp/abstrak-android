@@ -14,8 +14,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.CalendarToday
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Sell
@@ -38,13 +39,14 @@ import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsUiState
 import org.evoionosp.abstrak.presentation.ui.format.formatStorageSize
 
 /**
- * Facts about the book as a row of chips: length, chapters (which jumps to the chapter list), size,
- * year, series, genres and language. Only the chapters chip does anything.
+ * Facts about the book as a row of chips: length, chapters and bookmarks (which open their sheets),
+ * size, year, series, genres and language. Only the chapters and bookmarks chips do anything.
  */
 @Composable
 internal fun BookInfoChips(
     state: BookDetailsUiState,
     onChaptersClick: () -> Unit,
+    onBookmarksClick: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp),
 ) {
@@ -62,12 +64,13 @@ internal fun BookInfoChips(
                 .horizontalScroll(rememberScrollState())
                 .padding(contentPadding),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        // the chapters chip keeps a 48dp touch target around its 32dp chip; the others line up with its middle
+        // the chapters and bookmarks chips keep a 48dp touch target around their 32dp chip; the others line up with their middle
         verticalAlignment = Alignment.CenterVertically,
     ) {
         length?.let { InfoChip(icon = Icons.Rounded.Schedule, label = it) }
         if (state.chapters.isNotEmpty()) {
-            ChaptersChip(
+            SheetChip(
+                icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
                 label =
                     pluralStringResource(
                         R.plurals.book_details_chapters_count,
@@ -75,6 +78,19 @@ internal fun BookInfoChips(
                         state.chapters.size,
                     ),
                 onClick = onChaptersClick,
+            )
+        }
+        // bookmarks are added in Now Playing, so the chip shows once there are some
+        if (state.bookmarks.isNotEmpty()) {
+            SheetChip(
+                icon = Icons.Rounded.Bookmarks,
+                label =
+                    pluralStringResource(
+                        R.plurals.book_details_bookmarks_chip,
+                        state.bookmarks.size,
+                        state.bookmarks.size,
+                    ),
+                onClick = onBookmarksClick,
             )
         }
         info.sizeBytes?.let { InfoChip(icon = Icons.Rounded.Storage, label = formatStorageSize(it)) }
@@ -120,8 +136,10 @@ private fun InfoChip(
     }
 }
 
+/** A chip that opens a sheet: an assist chip, with a chevron that sets it apart from the facts. */
 @Composable
-private fun ChaptersChip(
+private fun SheetChip(
+    icon: ImageVector,
     label: String,
     onClick: () -> Unit,
 ) {
@@ -130,14 +148,14 @@ private fun ChaptersChip(
         label = { Text(text = label, maxLines = 1) },
         leadingIcon = {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                imageVector = icon,
                 contentDescription = null,
                 modifier = Modifier.size(AssistChipDefaults.IconSize),
             )
         },
         trailingIcon = {
             Icon(
-                imageVector = Icons.Rounded.KeyboardArrowDown,
+                imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
                 modifier = Modifier.size(AssistChipDefaults.IconSize),
             )

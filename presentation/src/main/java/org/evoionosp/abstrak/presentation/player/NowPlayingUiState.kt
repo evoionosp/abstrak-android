@@ -5,6 +5,9 @@ import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.playback.PlaybackState
 import org.evoionosp.abstrak.playback.SleepTimerState
+import org.evoionosp.abstrak.presentation.ui.book.PlayFrom
+import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadTarget
+import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
 
 data class NowPlayingUiState(
     val playback: PlaybackState = PlaybackState(),
@@ -22,6 +25,12 @@ data class NowPlayingUiState(
     val bookmarks: List<Bookmark> = emptyList(),
     /** The bookmark whose rename dialog is open. */
     val bookmarkToRename: Bookmark? = null,
+    /** Each chapter's download button, by index. */
+    val chapterDownloads: List<DownloadUiState> = emptyList(),
+    /** A chapter download the listener is asked to confirm deleting. */
+    val pendingChapterDelete: DeleteDownloadTarget.Chapter? = null,
+    /** A chapter or bookmark to go to once the listener confirms leaving their place. */
+    val pendingPlayFrom: PlayFrom? = null,
 )
 
 /**
