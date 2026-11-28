@@ -33,6 +33,12 @@ interface AudiobookDetailDao {
     )
     suspend fun getTracks(audiobookId: String): List<AudiobookTrackEntity>
 
+    /** Every track of a book with downloads, so each download can be checked against the server's version. */
+    @Query(
+        "SELECT * FROM audiobook_tracks WHERE audiobookId IN (SELECT audiobookId FROM track_downloads)",
+    )
+    fun observeDownloadedBookTracks(): Flow<List<AudiobookTrackEntity>>
+
     @Query(
         "SELECT remoteUrl FROM audiobook_tracks WHERE audiobookId = :audiobookId AND trackIndex = :trackIndex LIMIT 1",
     )

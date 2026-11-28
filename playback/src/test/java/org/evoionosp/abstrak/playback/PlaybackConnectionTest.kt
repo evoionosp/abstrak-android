@@ -489,9 +489,40 @@ class PlaybackConnectionTest {
             loadBook(graph)
             every { graph.controller.playbackState } returns Player.STATE_IDLE
             graph.connection.play()
+            runCurrent()
             verifyOrder {
                 graph.controller.prepare()
                 graph.controller.play()
+            }
+            // nothing downloaded since: the stream stays
+            verify(exactly = 0) { graph.controller.setMediaItems(any(), any(), any()) }
+        }
+
+    @Test
+    fun `play after an error plays the track it was on from the device once that's downloaded`() =
+        runTest {
+            mockkStatic(Uri::class)
+            try {
+                val parsed = mutableListOf<String>()
+                every { Uri.parse(capture(parsed)) } returns mockk(relaxed = true)
+                val graph = graph()
+                loadBook(graph)
+                parsed.clear()
+                // the track playing finished downloading while it streamed, then the stream failed
+                coEvery { graph.resolveLocalTracks("book-1", any()) } returns mapOf(1 to "/d/1.mp3")
+                every { graph.controller.currentMediaItemIndex } returns 1
+                every { graph.controller.currentPosition } returns 42_000L
+                every { graph.controller.playbackState } returns Player.STATE_IDLE
+                graph.connection.play()
+                runCurrent()
+                verifyOrder {
+                    graph.controller.setMediaItems(any(), 1, 42_000L)
+                    graph.controller.prepare()
+                    graph.controller.play()
+                }
+                assertTrue(parsed.any { it.endsWith("/d/1.mp3") })
+            } finally {
+                unmockkAll()
             }
         }
 

@@ -105,7 +105,9 @@ class DownloadRepositoryImplTest {
         )
     }
 
-    private fun playableFile(trackIndex: Int): String = tempDir.newFile("track_$trackIndex.mp3").apply { writeText("audio") }.absolutePath
+    private fun playableFile(trackIndex: Int): String = fileNamed("track_$trackIndex.mp3")
+
+    private fun fileNamed(name: String): String = tempDir.newFile(name).apply { writeText("audio") }.absolutePath
 
     @Test
     fun `enqueueTracks inserts queued rows and schedules fresh ones`() =
@@ -504,6 +506,7 @@ class DownloadRepositoryImplTest {
                         status = DownloadStatus.COMPLETED,
                         bytesDownloaded = 100,
                         totalBytes = 100,
+                        localPath = fileNamed("book-b-0.mp3"),
                     ),
                     testTrackDownloadEntity(
                         audiobookId = "book-b",
@@ -512,7 +515,12 @@ class DownloadRepositoryImplTest {
                         bytesDownloaded = 40,
                         totalBytes = 100,
                     ),
-                    testTrackDownloadEntity(audiobookId = "book-a", status = DownloadStatus.COMPLETED, bytesDownloaded = 7),
+                    testTrackDownloadEntity(
+                        audiobookId = "book-a",
+                        status = DownloadStatus.COMPLETED,
+                        bytesDownloaded = 7,
+                        localPath = fileNamed("book-a-0.mp3"),
+                    ),
                 ),
             )
             val books = repository.observeDownloadedBooks().first()
@@ -527,7 +535,7 @@ class DownloadRepositoryImplTest {
     fun `observeDownloadedBooks drops a book once its download is deleted`() =
         runTest {
             seedDetail(audiobookId = "book-1", libraryId = "lib-1", title = "Dune")
-            dao.upsert(testTrackDownloadEntity(status = DownloadStatus.COMPLETED, bytesDownloaded = 5))
+            dao.upsert(testTrackDownloadEntity(status = DownloadStatus.COMPLETED, bytesDownloaded = 5, localPath = playableFile(0)))
             repository.observeDownloadedBooks().test {
                 assertEquals(listOf("book-1"), awaitItem().map { it.audiobook.id })
                 repository.deleteBook("book-1")
@@ -800,6 +808,48 @@ class DownloadRepositoryImplTest {
                 cancelAndIgnoreRemainingEvents()
             }
             assertEquals(40L, repository.observeStorageUsage().first().cacheBytes)
+        }
+
+    @Test
+    fun `a finished download that can't play any more shows as failed, everywhere the app looks`() =
+        runTest {
+            seedTrackUrls(
+                0 to "https://abs.example.com/api/items/book-1/file/111",
+                1 to "https://abs.example.com/api/items/book-1/file/222",
+                2 to "https://abs.example.com/api/items/book-1/file/333",
+            )
+            dao.upsertAll(
+                listOf(
+                    testTrackDownloadEntity(
+                        trackIndex = 0,
+                        status = DownloadStatus.COMPLETED,
+                        localPath = playableFile(0),
+                        trackIno = "111",
+                    ),
+                    // its file is gone
+                    testTrackDownloadEntity(trackIndex = 1, status = DownloadStatus.COMPLETED, localPath = "/gone/1.mp3"),
+                    // the server has replaced the file it came from
+                    testTrackDownloadEntity(
+                        trackIndex = 2,
+                        status = DownloadStatus.COMPLETED,
+                        localPath = playableFile(2),
+                        trackIno = "old",
+                    ),
+                ),
+            )
+            assertEquals(
+                listOf(DownloadStatus.COMPLETED, DownloadStatus.FAILED, DownloadStatus.FAILED),
+                repository.observeTrackDownloads("book-1").first().map { it.status },
+            )
+            val summary =
+                repository
+                    .observeDownloadedBooks()
+                    .first()
+                    .single()
+                    .summary
+            assertEquals(1, summary.completedTracks)
+            assertEquals(2, summary.failedTracks)
+            assertEquals(setOf(0), repository.usableTrackIndexes("book-1"))
         }
 
     @Test

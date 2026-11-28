@@ -119,6 +119,7 @@ class PlaybackConnection
         private var secondsPlayedSinceLoad: Int = 0
         private var sleepJob: Job? = null
         private var prepareJob: Job? = null
+        private var retryJob: Job? = null
         private var loadedAudiobook: Audiobook? = null
         private var localTrackPaths: Map<Int, String> = emptyMap()
         private var localTracksJob: Job? = null
@@ -497,8 +498,32 @@ class PlaybackConnection
         fun play() {
             if (_playbackState.value.isPreparing) return
             val controller = mediaController ?: return
-            if (controller.playbackState == Player.STATE_IDLE) controller.prepare()
-            controller.play()
+            if (controller.playbackState != Player.STATE_IDLE) {
+                controller.play()
+                return
+            }
+            // After an error the player is idle: try again, from the device if the track it was on
+            // has finished downloading since (a track playing keeps streaming while its download ends).
+            retryJob?.cancel()
+            retryJob =
+                connectionScope.launch {
+                    playCurrentTrackFromDevice(controller)
+                    controller.prepare()
+                    controller.play()
+                }
+        }
+
+        /** Puts the downloaded file in place of the stream the player was on, when there is one now. */
+        private suspend fun playCurrentTrackFromDevice(controller: Player) {
+            val audiobookId = currentAudiobookId ?: return
+            val audiobook = loadedAudiobook ?: return
+            val position = controller.currentMediaItemIndex
+            val track = currentTracks.getOrNull(position)?.takeIf { it.index !in localTrackPaths } ?: return
+            val path = resolveLocalTracks(audiobookId, listOf(track))[track.index] ?: return
+            if (currentAudiobookId != audiobookId || controller.currentMediaItemIndex != position) return
+            localTrackPaths = localTrackPaths + (track.index to path)
+            val items = currentTracks.map { mediaItem(audiobook, it, currentChapters, localTrackPaths[it.index]) }
+            controller.setMediaItems(items, position, controller.currentPosition)
         }
 
         fun pause() {
@@ -540,6 +565,8 @@ class PlaybackConnection
         private fun stopNow() {
             prepareJob?.cancel()
             prepareJob = null
+            retryJob?.cancel()
+            retryJob = null
             localTracksJob?.cancel()
             localTracksJob = null
             localTrackPaths = emptyMap()
