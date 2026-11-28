@@ -56,7 +56,7 @@ class AudiobookRepositoryImpl
         private val serviceFactory: AudiobookshelfLibraryServiceFactory,
         private val connectivityObserver: ConnectivityObserver,
         @param:Named("io") private val ioDispatcher: CoroutineDispatcher,
-        private val sessionOwnership: SessionOwnership = SessionOwnership { true },
+        private val sessionOwnership: SessionOwnership,
     ) : AudiobookRepository {
         companion object {
             private const val TAG = "AudiobookRefresh"

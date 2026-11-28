@@ -39,7 +39,7 @@ class BookmarkRepositoryImpl
         private val connectivityObserver: ConnectivityObserver,
         private val clock: WallClock,
         @param:Named("io") private val ioDispatcher: CoroutineDispatcher,
-        private val sessionOwnership: SessionOwnership = SessionOwnership { true },
+        private val sessionOwnership: SessionOwnership,
     ) : BookmarkRepository {
         /** Local changes read and then write a row; one at a time keeps two from losing each other. */
         private val localChanges = Mutex()

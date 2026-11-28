@@ -50,6 +50,7 @@ class LibraryRepositoryImplTest {
                 serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
                 connectivityObserver = connectivity,
                 ioDispatcher = testDispatcher,
+                sessionOwnership = SessionOwnership { true },
             )
     }
 
@@ -240,6 +241,7 @@ class LibraryRepositoryImplTest {
                     serviceFactory = failingFactory,
                     connectivityObserver = connectivity,
                     ioDispatcher = testDispatcher,
+                    sessionOwnership = SessionOwnership { true },
                 )
             assertEquals(
                 DomainResult.Failure(CatalogError.UNKNOWN),

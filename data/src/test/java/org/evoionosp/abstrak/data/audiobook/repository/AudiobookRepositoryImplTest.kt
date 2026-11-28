@@ -68,6 +68,7 @@ class AudiobookRepositoryImplTest {
                 serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
                 connectivityObserver = connectivity,
                 ioDispatcher = testDispatcher,
+                sessionOwnership = SessionOwnership { true },
             )
     }
 
@@ -478,6 +479,7 @@ class AudiobookRepositoryImplTest {
                     serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
                     connectivityObserver = connectivity,
                     ioDispatcher = testDispatcher,
+                    sessionOwnership = SessionOwnership { true },
                 )
             repository.recordListeningProgress("lib1", "cached", positionSeconds = 9.0, isFinished = false)
             coVerify { fullDiskDao.upsert(any()) }
@@ -793,6 +795,7 @@ class AudiobookRepositoryImplTest {
                     serviceFactory = failingFactory,
                     connectivityObserver = connectivity,
                     ioDispatcher = testDispatcher,
+                    sessionOwnership = SessionOwnership { true },
                 )
             assertEquals(
                 DomainResult.Failure(CatalogError.UNKNOWN),
@@ -986,6 +989,7 @@ class AudiobookRepositoryImplTest {
                     serviceFactory = failingFactory,
                     connectivityObserver = connectivity,
                     ioDispatcher = testDispatcher,
+                    sessionOwnership = SessionOwnership { true },
                 )
             }
 

@@ -56,6 +56,7 @@ class BookmarkRepositoryImplTest {
                 connectivityObserver = connectivity,
                 clock = WallClock { now++ },
                 ioDispatcher = testDispatcher,
+                sessionOwnership = SessionOwnership { true },
             )
     }
 

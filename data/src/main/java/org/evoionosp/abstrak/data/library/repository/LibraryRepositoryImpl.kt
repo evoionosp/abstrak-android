@@ -38,7 +38,7 @@ class LibraryRepositoryImpl
         private val serviceFactory: AudiobookshelfLibraryServiceFactory,
         private val connectivityObserver: ConnectivityObserver,
         @param:Named("io") private val ioDispatcher: CoroutineDispatcher,
-        private val sessionOwnership: SessionOwnership = SessionOwnership { true },
+        private val sessionOwnership: SessionOwnership,
     ) : LibraryRepository {
         companion object {
             private const val TAG = "LibraryRefresh"
