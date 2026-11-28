@@ -576,12 +576,12 @@ class NowPlayingViewModelTest {
             val viewModel = viewModel(connection, observe, downloads = listOf(completed(1)))
             viewModel.uiState.test {
                 awaitSatisfying { it.chapterDownloads.size == 2 }
-                viewModel.onChapterDownload(ChapterDownloadAction.Download(0))
-                viewModel.onChapterDownload(ChapterDownloadAction.Cancel(0))
+                viewModel.onChapterDownload("book-1", ChapterDownloadAction.Download(0))
+                viewModel.onChapterDownload("book-1", ChapterDownloadAction.Cancel(0))
                 advanceUntilIdle()
                 coVerify { downloadChapter("lib-1", "book-1", 0, false) }
                 coVerify { cancelChapterDownload("lib-1", "book-1", 0) }
-                viewModel.onChapterDownload(ChapterDownloadAction.Delete(1))
+                viewModel.onChapterDownload("book-1", ChapterDownloadAction.Delete(1))
                 assertEquals(
                     DeleteDownloadTarget.Chapter(1, "Spice", 500L),
                     awaitSatisfying { it.pendingChapterDelete != null }.pendingChapterDelete,
@@ -602,7 +602,7 @@ class NowPlayingViewModelTest {
             val viewModel = viewModel(connection, observe, downloads = listOf(completed(1)))
             viewModel.uiState.test {
                 awaitSatisfying { it.chapterDownloads.size == 2 }
-                viewModel.onChapterDownload(ChapterDownloadAction.Delete(1))
+                viewModel.onChapterDownload("book-1", ChapterDownloadAction.Delete(1))
                 awaitSatisfying { it.pendingChapterDelete != null }
                 viewModel.dismissChapterDelete()
                 awaitSatisfying { it.pendingChapterDelete == null }
@@ -619,15 +619,15 @@ class NowPlayingViewModelTest {
             backgroundScope.launch { viewModel.uiState.collect {} }
             advanceUntilIdle()
             val chapter = AudiobookChapter("Spice", 250, 500)
-            viewModel.playChapter(chapter)
+            viewModel.playChapter("book-1", chapter)
             advanceUntilIdle()
-            assertEquals(PlayFrom.Chapter(chapter), viewModel.uiState.value.pendingPlayFrom)
+            assertEquals(PlayFrom.Chapter("book-1", chapter), viewModel.uiState.value.pendingPlayFrom)
             verify(exactly = 0) { connection.seekToBookSeconds(any()) }
             viewModel.dismissPlayFrom()
             advanceUntilIdle()
             assertNull(viewModel.uiState.value.pendingPlayFrom)
             verify(exactly = 0) { connection.seekToBookSeconds(any()) }
-            viewModel.playChapter(chapter)
+            viewModel.playChapter("book-1", chapter)
             viewModel.confirmPlayFrom()
             advanceUntilIdle()
             verify(exactly = 1) { connection.seekToBookSeconds(250.0) }
@@ -640,7 +640,7 @@ class NowPlayingViewModelTest {
             val viewModel = viewModel(connection, observe)
             backgroundScope.launch { viewModel.uiState.collect {} }
             advanceUntilIdle()
-            viewModel.playChapter(AudiobookChapter("Spice", 250, 500))
+            viewModel.playChapter("book-1", AudiobookChapter("Spice", 250, 500))
             advanceUntilIdle()
             assertNull(viewModel.uiState.value.pendingPlayFrom)
             verify(exactly = 1) { connection.seekToBookSeconds(250.0) }

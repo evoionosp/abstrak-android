@@ -282,7 +282,7 @@ class BookDetailsViewModel
             if (chapter == state.chapters.getOrNull(state.currentChapterIndex)) {
                 playBook()
             } else {
-                playFrom.request(PlayFrom.Chapter(chapter), state.progressSeconds) { startAt(it.seconds) }
+                playFrom.request(PlayFrom.Chapter(audiobookId, chapter), state.progressSeconds) { startAt(it.seconds) }
             }
         }
 

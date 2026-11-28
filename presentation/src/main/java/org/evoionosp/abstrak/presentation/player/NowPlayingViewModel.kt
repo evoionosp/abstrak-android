@@ -262,9 +262,12 @@ class NowPlayingViewModel
         /** Sends bookmark changes and reads ones made on other devices; offline, it waits for the background sync. */
         fun refreshBookmarks() = bookmarkList.refresh()
 
-        /** A chapter's download button in the chapters sheet: a delete asks first. */
-        fun onChapterDownload(action: ChapterDownloadAction) {
-            val audiobook = playbackState.value.audiobook ?: return
+        /** A chapter's download button in the chapters sheet showing [audiobookId]: a delete asks first. */
+        fun onChapterDownload(
+            audiobookId: String,
+            action: ChapterDownloadAction,
+        ) {
+            val audiobook = playbackState.value.audiobook?.takeIf { it.id == audiobookId } ?: return
             val state = uiState.value
             val book = ChapterDownloadBook(state.chapters, tracks.value, state.totalSeconds, state.chapterDownloads)
             chapterDownloads
@@ -293,9 +296,17 @@ class NowPlayingViewModel
             playbackConnection.skipToPreviousChapter(chapters.value)
         }
 
-        /** Goes to a chapter's start, asking first when that would leave the listener's place. */
-        fun playChapter(chapter: AudiobookChapter) {
-            playFrom.request(PlayFrom.Chapter(chapter), playbackState.value.currentBookPositionSeconds, ::goTo)
+        /**
+         * Goes to the start of a chapter of [audiobookId] picked in the chapters sheet, asking first
+         * when that would leave the listener's place.
+         */
+        fun playChapter(
+            audiobookId: String,
+            chapter: AudiobookChapter,
+        ) {
+            val playback = playbackState.value
+            if (playback.audiobook?.id != audiobookId) return
+            playFrom.request(PlayFrom.Chapter(audiobookId, chapter), playback.currentBookPositionSeconds, ::goTo)
         }
 
         fun confirmPlayFrom() = playFrom.confirm(::goTo)
@@ -303,12 +314,8 @@ class NowPlayingViewModel
         fun dismissPlayFrom() = playFrom.dismiss()
 
         private fun goTo(target: PlayFrom) {
-            // a different book may have started while the question was open
-            if (target is PlayFrom.AtBookmark &&
-                playbackState.value.audiobook?.id != target.bookmark.audiobookId
-            ) {
-                return
-            }
+            // a different book may have loaded while the question was open
+            if (playbackState.value.audiobook?.id != target.audiobookId) return
             playbackConnection.seekToBookSeconds(target.seconds)
         }
 
@@ -317,7 +324,9 @@ class NowPlayingViewModel
             detailJob?.cancel()
             chapters.value = emptyList()
             tracks.value = emptyList()
+            // questions asked about the last book don't carry over to this one
             pendingChapterDelete.value = null
+            playFrom.dismiss()
             totalSeconds.value = audiobook.durationInSeconds?.toDouble() ?: 0.0
             detailJob =
                 viewModelScope.launch {

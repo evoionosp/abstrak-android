@@ -9,7 +9,7 @@ import org.junit.Test
 class PlayFromConfirmationTest {
     private val gone = mutableListOf<PlayFrom>()
     private val confirmation = PlayFromConfirmation()
-    private val chapter = PlayFrom.Chapter(AudiobookChapter("The Two Frogs", 513, 575))
+    private val chapter = PlayFrom.Chapter("book", AudiobookChapter("The Two Frogs", 513, 575))
     private val bookmark = PlayFrom.AtBookmark(Bookmark("book", 790.5, "Mice bell idea", 1L))
 
     @Test

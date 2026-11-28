@@ -39,6 +39,8 @@ internal fun PlayerSheets(
         }
 
         PlayerSheet.CHAPTERS -> {
+            // the book these chapters are, so a pick made as another book loads is turned down
+            val bookId = state.playback.audiobook?.id
             ChaptersSheet(
                 chapters = state.chapters,
                 currentChapterIndex = state.currentChapterIndex,
@@ -46,8 +48,8 @@ internal fun PlayerSheets(
                 totalSeconds = state.totalSeconds,
                 isPlaying = state.playback.isPlaying,
                 chapterDownloads = state.chapterDownloads,
-                onChapterClick = { onAction(PlayerAction.PlayChapter(it)) },
-                onDownloadAction = { onAction(PlayerAction.ChapterDownload(it)) },
+                onChapterClick = { chapter -> bookId?.let { onAction(PlayerAction.PlayChapter(it, chapter)) } },
+                onDownloadAction = { action -> bookId?.let { onAction(PlayerAction.ChapterDownload(it, action)) } },
                 onDismiss = onDismiss,
             )
         }

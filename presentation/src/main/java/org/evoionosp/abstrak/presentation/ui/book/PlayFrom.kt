@@ -12,10 +12,13 @@ import org.evoionosp.abstrak.presentation.designsystem.component.dialog.ConfirmD
 
 /** A place in the book picked from its chapters or bookmarks, which would replace the listener's own. */
 sealed interface PlayFrom {
+    /** The book the place is in: a different book loaded meanwhile turns the place down. */
+    val audiobookId: String
     val title: String
     val seconds: Double
 
     data class Chapter(
+        override val audiobookId: String,
         val chapter: AudiobookChapter,
     ) : PlayFrom {
         override val title: String get() = chapter.title
@@ -25,6 +28,7 @@ sealed interface PlayFrom {
     data class AtBookmark(
         val bookmark: Bookmark,
     ) : PlayFrom {
+        override val audiobookId: String get() = bookmark.audiobookId
         override val title: String get() = bookmark.title
         override val seconds: Double get() = bookmark.timeSeconds
     }

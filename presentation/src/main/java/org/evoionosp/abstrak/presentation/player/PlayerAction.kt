@@ -18,7 +18,9 @@ sealed interface PlayerAction {
 
     data object NextChapter : PlayerAction
 
+    /** A chapter picked in the chapters sheet showing [audiobookId]'s chapters. */
     data class PlayChapter(
+        val audiobookId: String,
         val chapter: AudiobookChapter,
     ) : PlayerAction
 
@@ -63,8 +65,9 @@ sealed interface PlayerAction {
     /** Reads bookmarks made on other devices (the bookmarks sheet opening). */
     data object RefreshBookmarks : PlayerAction
 
-    /** A chapter's download button in the chapters sheet. */
+    /** A chapter's download button in the chapters sheet showing [audiobookId]'s chapters. */
     data class ChapterDownload(
+        val audiobookId: String,
         val action: ChapterDownloadAction,
     ) : PlayerAction
 
