@@ -5,6 +5,7 @@ import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
 import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginData
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
+import org.evoionosp.abstrak.domain.auth.repository.AuthRepository
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.testing.FakeAuthRepository
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
@@ -111,6 +112,31 @@ class GetValidSessionUseCaseTest {
                     SessionRefreshCoordinator(store, authRepository),
                 )()
             assertNull(result)
+        }
+
+    @Test
+    fun `a session another sign-in replaced while its refresh was out comes back as none, not as the new one`() =
+        runTest {
+            val store = FakeSessionStore(session(expiresInSeconds = -3600))
+            val someoneElse = session(expiresInSeconds = 3600).copy(accessToken = "theirs", userId = "user-9", signInId = "b")
+            // the refresh is answered after the user signed out and someone else signed in
+            val lateAnswer =
+                object : AuthRepository by FakeAuthRepository(LoginResult.Failure(AuthError.NETWORK)) {
+                    override suspend fun refreshSession(
+                        baseUrl: String,
+                        refreshToken: String,
+                    ): LoginResult {
+                        store.clearSession()
+                        store.saveSession(someoneElse)
+                        return LoginResult.Success(LoginData("new-access", "refresh-2", "user-1"))
+                    }
+                }
+            val result = GetValidSessionUseCase(store, SessionRefreshCoordinator(store, lateAnswer))()
+            // whatever the caller began for the last sign-in (a save, queued progress it read) stops
+            assertNull(result)
+            assertEquals(someoneElse, store.session.first())
+            // asking again starts with the one signed in now
+            assertEquals(someoneElse, GetValidSessionUseCase(store, SessionRefreshCoordinator(store, lateAnswer))())
         }
 
     private fun session(expiresInSeconds: Long?): LoginSession {

@@ -12,6 +12,12 @@ class GetValidSessionUseCase
         private val sessionStore: SessionStore,
         private val sessionRefreshCoordinator: SessionRefreshCoordinator,
     ) {
+        /**
+         * The signed-in session, its token refreshed first if it has expired. Null when no one is
+         * signed in, the server ended the session, or another sign-in replaced it while it was being
+         * refreshed: a caller that started out with the replaced one may be carrying its work (a
+         * playback save, queued progress it read), which must not go out as the next sign-in.
+         */
         suspend operator fun invoke(): LoginSession? {
             val session = sessionStore.session.first() ?: return null
             if (!session.isAccessTokenExpired(nowEpochSeconds())) return session
@@ -27,8 +33,9 @@ class GetValidSessionUseCase
 
                 TokenRefreshResult.Retryable -> session
 
-                // another sign-in replaced it meanwhile: that one is the valid session now
-                TokenRefreshResult.Superseded -> sessionStore.session.first()
+                // Another sign-in replaced it meanwhile, maybe another account's. Work begun for this
+                // one stops here; asking again starts with the session signed in now.
+                TokenRefreshResult.Superseded -> null
             }
         }
 
