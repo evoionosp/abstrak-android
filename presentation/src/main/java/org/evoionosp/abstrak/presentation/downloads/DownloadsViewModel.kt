@@ -110,8 +110,15 @@ class DownloadsViewModel
                     }
 
                     else -> {
+                        // each count with the plural of its own
                         snackbar.error(
-                            UiText.Plural(R.plurals.downloads_delete_partly_failed, failed, listOf(failed, succeeded)),
+                            UiText.Resource(
+                                R.string.downloads_delete_partly_failed,
+                                listOf(
+                                    UiText.Plural(R.plurals.downloads_delete_failed, failed),
+                                    UiText.Plural(R.plurals.downloads_deleted, succeeded),
+                                ),
+                            ),
                         )
                     }
                 }

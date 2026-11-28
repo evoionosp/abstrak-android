@@ -380,10 +380,8 @@
         <item quantity="one">Deleted %d download</item>
         <item quantity="other">Deleted %d downloads</item>
     </plurals>
-    <plurals name="downloads_delete_partly_failed">
-        <item quantity="one">Couldn\'t delete %1$d download. Deleted %2$d.</item>
-        <item quantity="other">Couldn\'t delete %1$d downloads. Deleted %2$d.</item>
-    </plurals>
+    <!-- A delete that failed for some downloads and not others: %1$s is downloads_delete_failed and %2$s downloads_deleted, each with its own count, e.g. "Couldn't delete 1 download. Deleted 2 downloads." -->
+    <string name="downloads_delete_partly_failed">%1$s. %2$s.</string>
     <plurals name="downloads_delete_failed">
         <item quantity="one">Couldn\'t delete %d download</item>
         <item quantity="other">Couldn\'t delete %d downloads</item>

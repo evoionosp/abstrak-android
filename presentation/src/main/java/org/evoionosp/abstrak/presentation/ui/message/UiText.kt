@@ -20,9 +20,13 @@ sealed interface UiText {
     ) : UiText
 }
 
+/** The text, in the language of [resources]; an argument that is itself a [UiText] is resolved first. */
 fun UiText.resolve(resources: Resources): String =
     when (this) {
         is UiText.Plain -> value
-        is UiText.Resource -> resources.getString(id, *args.toTypedArray())
-        is UiText.Plural -> resources.getQuantityString(id, count, *args.toTypedArray())
+        is UiText.Resource -> resources.getString(id, *args.resolvedIn(resources))
+        is UiText.Plural -> resources.getQuantityString(id, count, *args.resolvedIn(resources))
     }
+
+private fun List<Any>.resolvedIn(resources: Resources): Array<Any> =
+    map { if (it is UiText) it.resolve(resources) else it }.toTypedArray()

@@ -199,7 +199,13 @@ class DownloadsViewModelTest {
             snackbar.messages.test {
                 viewModel.confirmDelete()
                 assertEquals(
-                    SnackbarMessage(UiText.Plural(R.plurals.downloads_delete_partly_failed, 1, listOf(1, 2)), SnackbarType.ERROR),
+                    SnackbarMessage(
+                        UiText.Resource(
+                            R.string.downloads_delete_partly_failed,
+                            listOf(UiText.Plural(R.plurals.downloads_delete_failed, 1), UiText.Plural(R.plurals.downloads_deleted, 2)),
+                        ),
+                        SnackbarType.ERROR,
+                    ),
                     awaitItem(),
                 )
                 expectNoEvents()
