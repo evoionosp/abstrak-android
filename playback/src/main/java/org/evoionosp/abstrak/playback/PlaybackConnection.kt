@@ -151,6 +151,14 @@ class PlaybackConnection
         private var seekingHere = false
 
         /**
+         * Where this class's own seeks landed (track and position), until the session confirms them.
+         * A MediaController reports a seek it makes twice: at once, while seeking ([seekingHere]),
+         * and again when the session's update for it arrives, and that second report is the same
+         * seek, not one from outside the app.
+         */
+        private val ownSeekLandings = ArrayDeque<Pair<Int, Long>>()
+
+        /**
          * The loaded book sits where pulled progress put it, and nothing here has moved it since: the
          * server already has that place, dated when it was listened to, so saving it again (a pause,
          * a stop, switching books) would only echo it stamped now.
@@ -200,7 +208,9 @@ class PlaybackConnection
                     if (abs(target - currentAbsoluteSeconds(controller)) < SAME_POSITION_SECONDS) return@collect
                     val position = calculator.resolveSeekPosition(target, currentTracks)
                     // the server has this place already, dated when it was listened to: no save
-                    seekHere { controller.seekTo(position.trackIndex, position.offsetMs) }
+                    seekHere(position.trackIndex to position.offsetMs) {
+                        controller.seekTo(position.trackIndex, position.offsetMs)
+                    }
                     atPulledPlace = true
                     restartListeningSample(target)
                     _playbackState.update { it.copy(currentBookPositionSeconds = target) }
@@ -328,6 +338,7 @@ class PlaybackConnection
             restartListeningSample(startSeconds)
             positionUpdatedAtMs = lastTickAtMs
             atPulledPlace = false
+            ownSeekLandings.clear()
             finishedChapters.clear()
             secondsSinceServerSave = 0
             secondsPlayedSinceLoad = 0
@@ -627,6 +638,7 @@ class PlaybackConnection
             positionUpdatedAtMs = 0L
             atPulledPlace = false
             pickedStart = null
+            ownSeekLandings.clear()
             finishedChapters.clear()
             secondsSinceServerSave = 0
             secondsPlayedSinceLoad = 0
@@ -642,11 +654,20 @@ class PlaybackConnection
 
         fun seekTo(positionMs: Long) {
             val controller = controllerForSeek() ?: return
-            seekAndSave(controller) { controller.seekTo(positionMs) }
+            seekAndSave(controller, controller.currentMediaItemIndex to positionMs) { controller.seekTo(positionMs) }
         }
 
-        /** Runs [seek], a seek this class makes on the player, so the player's own seek event doesn't save it too. */
-        private inline fun seekHere(seek: () -> Unit) {
+        /**
+         * Runs [seek], a seek this class makes on the player to [landsAt] (track and position), so
+         * neither of the player's reports of it (one now, one when the session confirms it) saves it
+         * again.
+         */
+        private inline fun seekHere(
+            landsAt: Pair<Int, Long>,
+            seek: () -> Unit,
+        ) {
+            ownSeekLandings.addLast(landsAt)
+            while (ownSeekLandings.size > MAX_OWN_SEEKS_AWAITED) ownSeekLandings.removeFirst()
             seekingHere = true
             try {
                 seek()
@@ -655,16 +676,28 @@ class PlaybackConnection
             }
         }
 
+        /** Whether [position] is the session confirming one of this class's own seeks, which it then forgets. */
+        private fun confirmsOwnSeek(position: Player.PositionInfo): Boolean {
+            val landing =
+                ownSeekLandings.firstOrNull { (index, positionMs) ->
+                    index == position.mediaItemIndex && abs(positionMs - position.positionMs) <= SAME_LANDING_MS
+                } ?: return false
+            ownSeekLandings.remove(landing)
+            return true
+        }
+
         /**
-         * A seek the listener asked for: a new place, landing at [landsAtSeconds] in the book (read
-         * from the player when not given), that isn't listening, and is saved once.
+         * A seek the listener asked for, to [landsAt] (track and position): a new place, at
+         * [landsAtSeconds] in the book (read from the player when not given), that isn't listening,
+         * and is saved once.
          */
         private inline fun seekAndSave(
             controller: Player,
+            landsAt: Pair<Int, Long>,
             landsAtSeconds: Double? = null,
             seek: () -> Unit,
         ) {
-            seekHere(seek)
+            seekHere(landsAt, seek)
             atPulledPlace = false
             restartListeningSample(landsAtSeconds ?: currentAbsoluteSeconds(controller))
             markPositionUpdated()
@@ -699,14 +732,14 @@ class PlaybackConnection
             val controller = controllerForSeek() ?: return
             if (expectedAudiobookId != null && expectedAudiobookId != currentAudiobookId) return
             if (currentTracks.isEmpty()) {
-                seekHere { controller.seekTo((absoluteSeconds * 1000).toLong().coerceAtLeast(0L)) }
+                val positionMs = (absoluteSeconds * 1000).toLong().coerceAtLeast(0L)
+                seekHere(controller.currentMediaItemIndex to positionMs) { controller.seekTo(positionMs) }
                 return
             }
             val target = calculator.resolveSeekPosition(absoluteSeconds, currentTracks)
-            seekAndSave(
-                controller,
-                landsAtSeconds = absoluteSeconds,
-            ) { controller.seekTo(target.trackIndex, target.offsetMs) }
+            seekAndSave(controller, target.trackIndex to target.offsetMs, landsAtSeconds = absoluteSeconds) {
+                controller.seekTo(target.trackIndex, target.offsetMs)
+            }
         }
 
         fun skipToNextChapter(chapters: List<AudiobookChapter>) {
@@ -733,12 +766,14 @@ class PlaybackConnection
 
         fun seekForward(amountMs: Long = SEEK_FORWARD_MS) {
             val controller = controllerForSeek() ?: return
-            seekAndSave(controller) { controller.seekTo(controller.currentPosition + amountMs) }
+            val positionMs = controller.currentPosition + amountMs
+            seekAndSave(controller, controller.currentMediaItemIndex to positionMs) { controller.seekTo(positionMs) }
         }
 
         fun seekBackward(amountMs: Long = SEEK_BACKWARD_MS) {
             val controller = controllerForSeek() ?: return
-            seekAndSave(controller) { controller.seekTo((controller.currentPosition - amountMs).coerceAtLeast(0)) }
+            val positionMs = (controller.currentPosition - amountMs).coerceAtLeast(0)
+            seekAndSave(controller, controller.currentMediaItemIndex to positionMs) { controller.seekTo(positionMs) }
         }
 
         private fun startProgressUpdateLoop() {
@@ -907,6 +942,8 @@ class PlaybackConnection
                 reason: Int,
             ) {
                 if (reason != Player.DISCONTINUITY_REASON_SEEK || seekingHere) return
+                // the session confirming a seek made here, which saved (or not) for itself
+                if (confirmsOwnSeek(newPosition)) return
                 atPulledPlace = false
                 mediaController?.let { restartListeningSample(currentAbsoluteSeconds(it)) }
                 markPositionUpdated()
@@ -940,6 +977,12 @@ class PlaybackConnection
             const val SEEK_FORWARD_MS = 30_000L
             const val SEEK_BACKWARD_MS = 15_000L
             private const val SAME_POSITION_SECONDS = 1.0
+
+            /** How close the session's report of a seek is to where it landed here, for the same seek. */
+            private const val SAME_LANDING_MS = 1_000L
+
+            /** Own seeks awaiting the session's confirmation, the oldest dropped past this. */
+            private const val MAX_OWN_SEEKS_AWAITED = 4
             private val IO_ERROR_CODES = PlaybackException.ERROR_CODE_IO_UNSPECIFIED until 3000
         }
     }

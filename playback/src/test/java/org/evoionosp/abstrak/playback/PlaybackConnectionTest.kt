@@ -1612,20 +1612,31 @@ class PlaybackConnectionTest {
     }
 
     /**
-     * Makes the mocked player behave like a real controller on a seek: it lands where it was sent
-     * and tells its listeners about the seek while seeking, the app's own seeks included.
+     * Makes the mocked player behave like a real MediaController on a seek (see
+     * PlaybackConnectionControllerTest): it lands where it was sent and tells its listeners about
+     * the seek twice, while seeking and again once the session's update for it arrives.
      */
-    private fun reportOwnSeeks(graph: Graph) {
+    @OptIn(UnstableApi::class)
+    private fun TestScope.reportOwnSeeks(graph: Graph) {
         val listener = graph.connection.PlayerListener()
-        val position = mockk<Player.PositionInfo>(relaxed = true)
+
+        fun at(
+            index: Int,
+            offsetMs: Long,
+        ) = Player.PositionInfo(null, index, null, null, index, offsetMs, offsetMs, C.INDEX_UNSET, C.INDEX_UNSET)
 
         fun landAt(
             index: Int,
             offsetMs: Long,
         ) {
+            val before = at(graph.controller.currentMediaItemIndex, graph.controller.currentPosition)
             every { graph.controller.currentMediaItemIndex } returns index
             every { graph.controller.currentPosition } returns offsetMs
-            listener.onPositionDiscontinuity(position, position, Player.DISCONTINUITY_REASON_SEEK)
+            listener.onPositionDiscontinuity(before, at(index, offsetMs), Player.DISCONTINUITY_REASON_SEEK)
+            // the session confirms it a moment later
+            backgroundScope.launch {
+                listener.onPositionDiscontinuity(at(0, 0L), at(index, offsetMs), Player.DISCONTINUITY_REASON_SEEK)
+            }
         }
         every { graph.controller.seekTo(any<Int>(), any<Long>()) } answers { landAt(firstArg(), secondArg()) }
         every { graph.controller.seekTo(any<Long>()) } answers {
