@@ -236,6 +236,7 @@ class BookDetailsViewModelTest {
                 deleteBookDownload = deleteBookDownload,
                 scopeCalculator = DownloadScopeCalculator(),
                 placeEditor = BookPlaceEditor(playbackConnection, setBookPosition, appScope),
+                appScope = appScope,
                 bookmarkInteractions =
                     BookmarkInteractions(
                         observe = ObserveBookmarksUseCase(bookmarks),

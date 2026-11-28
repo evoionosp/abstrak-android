@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import javax.inject.Named
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -129,6 +131,7 @@ class BookDetailsViewModel
         private val deleteBookDownload: DeleteBookDownloadUseCase,
         private val scopeCalculator: DownloadScopeCalculator,
         private val placeEditor: BookPlaceEditor,
+        @param:Named("application_scope") private val appScope: CoroutineScope,
         private val bookmarkInteractions: BookmarkInteractions,
         private val snackbar: SnackbarController,
         private val clock: WallClock,
@@ -147,7 +150,7 @@ class BookDetailsViewModel
         private val pendingDelete = MutableStateFlow<DeleteDownloadTarget?>(null)
         private val playFrom = PlayFromConfirmation()
         private val info = MutableStateFlow(BookInfo())
-        private val bookmarkList = BookmarkListController(bookmarkInteractions, viewModelScope)
+        private val bookmarkList = BookmarkListController(bookmarkInteractions, viewModelScope, undoScope = appScope)
 
         /** What renaming or deleting a bookmark says, shown in the bookmarks sheet while it's open. */
         val bookmarkMessages: Flow<SnackbarMessage> = bookmarkList.messages

@@ -3,6 +3,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import javax.inject.Named
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -62,6 +64,7 @@ class NowPlayingViewModel
         private val snackbar: SnackbarController,
         private val bookmarks: BookmarkInteractions,
         private val chapterDownloads: ChapterDownloads,
+        @param:Named("application_scope") private val appScope: CoroutineScope,
         private val positionCalculator: PlaybackPositionCalculator = PlaybackPositionCalculator(),
     ) : ViewModel() {
         val playbackState: StateFlow<PlaybackState> = playbackConnection.playbackState
@@ -86,7 +89,7 @@ class NowPlayingViewModel
                 .map { it.toPlayerPreferences() }
                 .distinctUntilChanged()
                 .stateIn(viewModelScope, SharingStarted.Eagerly, PlayerPreferences())
-        private val bookmarkList = BookmarkListController(bookmarks, viewModelScope)
+        private val bookmarkList = BookmarkListController(bookmarks, viewModelScope, undoScope = appScope)
 
         /**
          * What adding or deleting a bookmark says ("Bookmark added · Rename", "Bookmark deleted · Undo"),

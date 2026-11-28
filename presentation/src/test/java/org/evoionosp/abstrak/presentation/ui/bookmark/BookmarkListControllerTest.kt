@@ -1,7 +1,10 @@
 package org.evoionosp.abstrak.presentation.ui.bookmark
 
 import app.cash.turbine.test
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
@@ -88,6 +91,21 @@ class BookmarkListControllerTest {
                 assertEquals(UiText.Resource(R.string.bookmark_deleted), message.text)
                 assertEquals(UiText.Resource(R.string.bookmark_undo), message.action?.label)
                 message.action?.onAction?.invoke()
+                assertEquals(listOf(mark), repository.bookmarks.value)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `an Undo tapped after the screen is gone still brings the bookmark back`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val screen = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+            val controller = BookmarkListController(interactions(), screen, undoScope = backgroundScope)
+            controller.messages.test {
+                controller.delete(mark)
+                val undo = awaitItem().action!!
+                screen.cancel()
+                undo.onAction()
                 assertEquals(listOf(mark), repository.bookmarks.value)
                 cancelAndIgnoreRemainingEvents()
             }

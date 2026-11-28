@@ -24,11 +24,13 @@ data class BookmarkListState(
  * What a screen listing a book's bookmarks does with them, the same in Now Playing and on Book
  * Details: renaming through a dialog, deleting with Undo, and the snackbars those show, which
  * [ShowBookmarkMessages] puts in the bookmarks sheet while it's open. Works in [scope], a view
- * model's.
+ * model's, except an Undo, which runs in [undoScope] (the app's) so it still works after the screen
+ * that offered it is gone.
  */
 class BookmarkListController(
     private val interactions: BookmarkInteractions,
     private val scope: CoroutineScope,
+    private val undoScope: CoroutineScope = scope,
 ) {
     private val renaming = MutableStateFlow<Bookmark?>(null)
     private val feedback = Channel<SnackbarMessage>(Channel.BUFFERED)
@@ -66,7 +68,7 @@ class BookmarkListController(
                     action =
                         SnackbarAction(
                             UiText.Resource(R.string.bookmark_undo),
-                        ) { scope.launch { interactions.restore(bookmark) } },
+                        ) { undoScope.launch { interactions.restore(bookmark) } },
                 ),
             )
         }
