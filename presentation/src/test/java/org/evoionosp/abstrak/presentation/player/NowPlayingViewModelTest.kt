@@ -679,6 +679,63 @@ class NowPlayingViewModelTest {
         }
 
     @Test
+    fun `a chapter question still open when another book loads is dropped, and confirming it goes nowhere`() =
+        runTest {
+            val (connection, observe) = playingBook(positionSeconds = 10.0)
+            val viewModel = viewModel(connection, observe)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            viewModel.playChapter("book-1", AudiobookChapter("Spice", 250, 500))
+            advanceUntilIdle()
+            assertEquals(
+                "book-1",
+                viewModel.uiState.value.pendingPlayFrom
+                    ?.audiobookId,
+            )
+            // the listener starts another book while the question is open
+            (connection.playbackState as MutableStateFlow<PlaybackState>).value =
+                PlaybackState(audiobook = testAudiobook(id = "book-2"), isPreparing = true)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.pendingPlayFrom)
+            viewModel.confirmPlayFrom()
+            advanceUntilIdle()
+            verify(exactly = 0) { connection.seekToBookSeconds(any(), any()) }
+        }
+
+    @Test
+    fun `a chapter confirmed just as another book shows doesn't move that book`() =
+        runTest {
+            val (connection, observe) = playingBook(positionSeconds = 10.0)
+            val viewModel = viewModel(connection, observe)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            viewModel.playChapter("book-1", AudiobookChapter("Spice", 250, 500))
+            advanceUntilIdle()
+            // the next book shows, and the listener confirms before the question is taken down
+            (connection.playbackState as MutableStateFlow<PlaybackState>).value =
+                PlaybackState(audiobook = testAudiobook(id = "book-2"), isPreparing = true)
+            viewModel.confirmPlayFrom()
+            advanceUntilIdle()
+            verify(exactly = 0) { connection.seekToBookSeconds(any(), any()) }
+        }
+
+    @Test
+    fun `a chapter picked from the last book's sheet once another plays asks nothing and goes nowhere`() =
+        runTest {
+            val (connection, observe) = playingBook(positionSeconds = 10.0)
+            val viewModel = viewModel(connection, observe)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            (connection.playbackState as MutableStateFlow<PlaybackState>).value =
+                PlaybackState(audiobook = testAudiobook(id = "book-2"), currentBookPositionSeconds = 10.0)
+            advanceUntilIdle()
+            viewModel.playChapter("book-1", AudiobookChapter("Spice", 250, 500))
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.pendingPlayFrom)
+            verify(exactly = 0) { connection.seekToBookSeconds(any(), any()) }
+        }
+
+    @Test
     fun `at the very start of a book there's no place to lose, so it goes straight there`() =
         runTest {
             val (connection, observe) = playingBook(positionSeconds = 0.0)
