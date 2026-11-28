@@ -3,6 +3,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,7 +55,7 @@ class AuthViewModel
         }
 
         fun onProtocolChange(value: String) {
-            _uiState.update { it.copy(protocol = value).withUrlValidity() }
+            _uiState.update { it.copy(protocol = value).withUrlValidity().forgettingCheckIfUrlChanged(it) }
         }
 
         fun onBaseUrlChange(value: String) {
@@ -75,7 +76,18 @@ class AuthViewModel
                         protocol = newProtocol,
                         baseUrl = newBaseUrl,
                     ).withUrlValidity()
+                    .forgettingCheckIfUrlChanged(it)
             }
+        }
+
+        /**
+         * A check made for another URL doesn't vouch for this one: a different URL stops a check
+         * still running and hides the sign-in fields until it's checked.
+         */
+        private fun AuthUiState.forgettingCheckIfUrlChanged(before: AuthUiState): AuthUiState {
+            if (protocol + baseUrl == before.protocol + before.baseUrl) return this
+            checkJob?.cancel()
+            return copy(isChecking = false, showLoginFields = false, serverStatus = null, verifiedBaseUrl = null)
         }
 
         private fun AuthUiState.withUrlValidity(): AuthUiState =
@@ -106,6 +118,8 @@ class AuthViewModel
             _uiState.update { it.copy(password = value) }
         }
 
+        private var checkJob: Job? = null
+
         private fun getBaseUrl(): String = (_uiState.value.protocol + _uiState.value.baseUrl).trim()
 
         fun checkLoginSetup() {
@@ -118,36 +132,39 @@ class AuthViewModel
                 setLoginSetupError(R.string.error_invalid_base_url)
                 return
             }
-            viewModelScope.launch {
-                _uiState.update { it.copy(isChecking = true) }
-                when (val checkResult = serverPingUseCase(baseUrl)) {
-                    is ServerCheckResult.Failure -> {
-                        setLoginSetupError(toLoginCheckErrorRes(checkResult.error))
-                    }
+            checkJob?.cancel()
+            checkJob =
+                viewModelScope.launch {
+                    _uiState.update { it.copy(isChecking = true) }
+                    when (val checkResult = serverPingUseCase(baseUrl)) {
+                        is ServerCheckResult.Failure -> {
+                            setLoginSetupError(toLoginCheckErrorRes(checkResult.error))
+                        }
 
-                    is ServerCheckResult.Success -> {
-                        when (val healthResult = serverHealthCheckUseCase(baseUrl)) {
-                            is ServerCheckResult.Failure -> {
-                                setLoginSetupError(toLoginCheckErrorRes(healthResult.error))
-                            }
+                        is ServerCheckResult.Success -> {
+                            when (val healthResult = serverHealthCheckUseCase(baseUrl)) {
+                                is ServerCheckResult.Failure -> {
+                                    setLoginSetupError(toLoginCheckErrorRes(healthResult.error))
+                                }
 
-                            is ServerCheckResult.Success -> {
-                                if (healthResult.data) {
-                                    _uiState.update {
-                                        it.copy(
-                                            isChecking = false,
-                                            showLoginFields = true,
-                                            serverStatus = checkResult.data,
-                                        )
+                                is ServerCheckResult.Success -> {
+                                    if (healthResult.data) {
+                                        _uiState.update {
+                                            it.copy(
+                                                isChecking = false,
+                                                showLoginFields = true,
+                                                serverStatus = checkResult.data,
+                                                verifiedBaseUrl = baseUrl,
+                                            )
+                                        }
+                                    } else {
+                                        setLoginSetupError(R.string.error_healthcheck_failed)
                                     }
-                                } else {
-                                    setLoginSetupError(R.string.error_healthcheck_failed)
                                 }
                             }
                         }
                     }
                 }
-            }
         }
 
         fun login() {
@@ -160,7 +177,8 @@ class AuthViewModel
                 setLoginError(R.string.error_password_required)
                 return
             }
-            val baseUrl = (currentState.protocol + currentState.baseUrl).trim()
+            // the URL the server check passed for, never one typed since
+            val baseUrl = currentState.verifiedBaseUrl ?: return
             viewModelScope.launch {
                 _uiState.update { it.copy(isLoggingIn = true) }
                 when (
@@ -205,6 +223,7 @@ class AuthViewModel
                     isLoggingIn = false,
                     showLoginFields = false,
                     serverStatus = null,
+                    verifiedBaseUrl = null,
                 )
             }
         }
