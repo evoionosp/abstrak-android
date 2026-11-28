@@ -25,7 +25,7 @@ class LogoutUserUseCase
             // Until then it stays the account's: another account's sign-in removes it first, or
             // doesn't sign in.
             if (notCleared.isEmpty()) {
-                runStep(LogoutStep.CLEAR_SESSION, failedSteps) { sessionStore.clearDataOwner() }
+                runStep(LogoutStep.FORGET_DATA_OWNER, failedSteps) { sessionStore.clearDataOwner() }
             }
             return LogoutResult(failedSteps.distinct())
         }

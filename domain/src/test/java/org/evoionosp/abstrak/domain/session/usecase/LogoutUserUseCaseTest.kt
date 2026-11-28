@@ -45,6 +45,13 @@ class LogoutUserUseCaseTest {
                 invocations += LogoutStep.CLEAR_SESSION
                 sessionState.value = null
             }
+
+            var forgetFailsWith: Exception? = null
+
+            override suspend fun clearDataOwner() {
+                invocations += LogoutStep.FORGET_DATA_OWNER
+                forgetFailsWith?.let { throw it }
+            }
         }
     private val downloadStore =
         object : DownloadStore {
@@ -89,6 +96,7 @@ class LogoutUserUseCaseTest {
                     LogoutStep.DELETE_DOWNLOADS,
                     LogoutStep.CLEAR_COVER_ART_CACHE,
                     LogoutStep.CLEAR_CATALOG_CACHE,
+                    LogoutStep.FORGET_DATA_OWNER,
                 ),
                 invocations,
             )
@@ -102,11 +110,21 @@ class LogoutUserUseCaseTest {
             playerLogoutHandler.failWith = RuntimeException("player boom")
             coverArtCache.failWith = RuntimeException("cache boom")
             val result = useCase()
-            assertEquals(LogoutStep.values().toList(), invocations)
+            // the data wasn't all removed, so it stays the account's: its owner isn't forgotten
+            assertEquals(LogoutStep.values().toList() - LogoutStep.FORGET_DATA_OWNER, invocations)
             assertEquals(
                 listOf(LogoutStep.STOP_PLAYBACK, LogoutStep.CLEAR_COVER_ART_CACHE),
                 result.failedSteps,
             )
+            assertNull(sessionStore.session.first())
+        }
+
+    @Test
+    fun `failing to forget the data owner is reported as that, not as clearing the session`() =
+        runTest {
+            sessionStore.forgetFailsWith = IllegalStateException("disk full")
+            val result = useCase()
+            assertEquals(listOf(LogoutStep.FORGET_DATA_OWNER), result.failedSteps)
             assertNull(sessionStore.session.first())
         }
 
