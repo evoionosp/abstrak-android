@@ -193,6 +193,30 @@ class AudiobookRepositoryImplTest {
         }
 
     @Test
+    fun `a library refresh begun before the session ended leaves no sync state behind`() =
+        runTest(testDispatcher) {
+            val signedOut =
+                AudiobookRepositoryImpl(
+                    database = database,
+                    audiobookDao = database.audiobookDao(),
+                    audiobookDetailDao = database.audiobookDetailDao(),
+                    continueListeningDao = database.continueListeningDao(),
+                    pendingProgressDao = database.pendingProgressDao(),
+                    syncStateDao = database.librarySyncStateDao(),
+                    serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
+                    connectivityObserver = connectivity,
+                    ioDispatcher = testDispatcher,
+                    sessionOwnership = SessionOwnership { false },
+                )
+            // neither the syncing row nor a failure's lands in the next account's data
+            serverRule.enqueueJson(500, "{}")
+            signedOut.refreshAudiobooks(serverRule.baseUrl(), "token", "lib1")
+            connectivity.setConnected(false)
+            signedOut.refreshAudiobooks(serverRule.baseUrl(), "token", "lib1")
+            assertNull(database.librarySyncStateDao().getSyncState("lib1"))
+        }
+
+    @Test
     fun `refreshAudiobookDetail maps not found and rejects non-books`() =
         runTest(testDispatcher) {
             serverRule.enqueueJson(404, "{}")
