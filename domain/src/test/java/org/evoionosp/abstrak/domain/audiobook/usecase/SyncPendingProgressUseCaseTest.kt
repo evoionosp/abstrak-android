@@ -304,7 +304,8 @@ class SyncPendingProgressUseCaseTest {
             val syncing = launch { sync() }
             applying.await()
             // the sync has taken the queued row off and is putting the server's place on the shelf
-            val reset = launch { save("https://example.com", "access-1", "lib-1", "book-1", 0.0, 7_200.0, updatedAtMillis = 10L) }
+            val reset =
+                launch { save("https://example.com", "access-1", "lib-1", "book-1", 0.0, 7_200.0, updatedAtMillis = 10L, readOrder = 1) }
             advanceUntilIdle()
             gate.complete(Unit)
             syncing.join()

@@ -5,7 +5,7 @@ import javax.inject.Named
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import org.evoionosp.abstrak.domain.audiobook.usecase.SetBookPositionResult
+import org.evoionosp.abstrak.domain.audiobook.usecase.ProgressSaveResult
 import org.evoionosp.abstrak.domain.audiobook.usecase.SetBookPositionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetCurrentSessionUseCase
 import org.evoionosp.abstrak.playback.PlaybackConnection
@@ -19,7 +19,7 @@ data class BookPlace(
 
 /** What became of a move, and the sign-in it was made for: an Undo of it has to be for the same one. */
 data class BookPlaceMove(
-    val result: SetBookPositionResult,
+    val result: ProgressSaveResult,
     val signInKey: String?,
 )
 
@@ -60,7 +60,7 @@ class BookPlaceEditor
             scope.launch {
                 val forSignIn =
                     signInKey ?: getCurrentSession()?.signInKey
-                        ?: return@launch onResult(BookPlaceMove(SetBookPositionResult.NOT_SAVED, null))
+                        ?: return@launch onResult(BookPlaceMove(ProgressSaveResult.NOT_SAVED, null))
                 // a finished book is saved at its end, so its position says so on every device
                 val position = if (place.isFinished && totalSeconds != null) totalSeconds else place.positionSeconds
                 val result =

@@ -7,33 +7,14 @@ import org.evoionosp.abstrak.data.audiobook.local.entity.PendingProgressEntity
 
 @Dao
 interface PendingProgressDao {
+    /**
+     * Queues a save in place of whatever is queued for its book. Which save is the newer one is
+     * decided before it gets here, by the order positions were read in
+     * (`SavePlaybackProgressUseCase`), not by comparing the wall-clock times stored here: a clock set
+     * back would make the newest save look older than the one queued.
+     */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: PendingProgressEntity)
-
-    /**
-     * Queues a save unless a newer one is already queued for the book, in one statement: a save that
-     * arrives late, read before the queued one (a delayed playback save after Reset), must not
-     * replace it.
-     */
-    @Query(
-        """
-        INSERT OR REPLACE INTO pending_progress
-            (audiobookId, libraryId, currentTimeSeconds, durationSeconds, isFinished, savedAtMillis, finishedAtMillis)
-        SELECT :audiobookId, :libraryId, :currentTimeSeconds, :durationSeconds, :isFinished, :savedAtMillis, :finishedAtMillis
-        WHERE NOT EXISTS (
-            SELECT 1 FROM pending_progress WHERE audiobookId = :audiobookId AND savedAtMillis > :savedAtMillis
-        )
-        """,
-    )
-    suspend fun upsertUnlessNewerQueued(
-        audiobookId: String,
-        libraryId: String,
-        currentTimeSeconds: Double,
-        durationSeconds: Double?,
-        isFinished: Boolean,
-        savedAtMillis: Long,
-        finishedAtMillis: Long?,
-    )
 
     @Query("SELECT * FROM pending_progress WHERE audiobookId = :audiobookId")
     suspend fun get(audiobookId: String): PendingProgressEntity?

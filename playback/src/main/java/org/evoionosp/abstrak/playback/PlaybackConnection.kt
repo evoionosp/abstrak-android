@@ -36,6 +36,7 @@ import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookTrack
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
+import org.evoionosp.abstrak.domain.audiobook.playback.ProgressReadOrder
 import org.evoionosp.abstrak.domain.audiobook.playback.ProgressSyncPolicy
 import org.evoionosp.abstrak.domain.audiobook.sync.PulledProgressEvents
 import org.evoionosp.abstrak.domain.audiobook.usecase.PlaybackPreparation
@@ -104,6 +105,7 @@ class PlaybackConnection
         private val observeBookDownloads: ObserveBookDownloadsUseCase,
         private val pulledProgressEvents: PulledProgressEvents,
         private val connectivityObserver: ConnectivityObserver,
+        private val progressReadOrder: ProgressReadOrder,
     ) {
         private val _playbackState = MutableStateFlow(PlaybackState())
         val playbackState = _playbackState.asStateFlow()
@@ -455,6 +457,8 @@ class PlaybackConnection
             val absoluteSeconds: Double,
             val totalSeconds: Double?,
             val takenAtMs: Long,
+            /** Where this read falls among every progress read in the app ([ProgressReadOrder]). */
+            val readOrder: Long,
         )
 
         private fun progressToSave(force: Boolean): ProgressSnapshot? {
@@ -473,6 +477,7 @@ class PlaybackConnection
                 absoluteSeconds = absoluteSeconds,
                 totalSeconds = currentTotalDurationSeconds.takeIf { it > 0 },
                 takenAtMs = takenAtMs,
+                readOrder = progressReadOrder.next(),
             )
         }
 
@@ -487,6 +492,7 @@ class PlaybackConnection
                 absoluteSeconds = snapshot.absoluteSeconds,
                 totalSeconds = snapshot.totalSeconds,
                 updatedAtMillis = snapshot.takenAtMs,
+                readOrder = snapshot.readOrder,
             )
         }
 

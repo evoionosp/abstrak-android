@@ -28,8 +28,8 @@ import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculato
 import org.evoionosp.abstrak.domain.audiobook.usecase.FetchPlaybackProgressUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveContinueListeningUseCase
+import org.evoionosp.abstrak.domain.audiobook.usecase.ProgressSaveResult
 import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshAudiobookDetailUseCase
-import org.evoionosp.abstrak.domain.audiobook.usecase.SetBookPositionResult
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.download.DownloadScopeCalculator
 import org.evoionosp.abstrak.domain.download.model.TrackDownload
@@ -367,7 +367,7 @@ class BookDetailsViewModel
             val previous = currentPlace()
             showPlace(place)
             placeEditor.move(libraryId, audiobookId, from = previous, place = place, totalSeconds) { moved ->
-                if (moved.result == SetBookPositionResult.NOT_SAVED) {
+                if (moved.result == ProgressSaveResult.NOT_SAVED) {
                     showPlace(previous)
                     snackbar.error(R.string.book_details_change_not_saved)
                     return@move
@@ -388,7 +388,7 @@ class BookDetailsViewModel
                                     totalSeconds,
                                     signInKey = moved.signInKey,
                                 ) { undone ->
-                                    if (undone.result == SetBookPositionResult.NOT_SAVED) {
+                                    if (undone.result == ProgressSaveResult.NOT_SAVED) {
                                         showPlace(place)
                                         snackbar.error(R.string.book_details_undo_not_saved)
                                     }

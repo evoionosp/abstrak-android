@@ -25,16 +25,18 @@ class PendingProgressStoreImpl
             progress: PlaybackProgress,
         ) {
             bestEffort("Queueing progress of $audiobookId", Unit) {
-                dao.upsertUnlessNewerQueued(
-                    audiobookId = audiobookId,
-                    libraryId = libraryId,
-                    currentTimeSeconds = progress.currentTimeSeconds,
-                    durationSeconds = progress.durationSeconds,
-                    isFinished = progress.isFinished,
-                    // The save's own time, so merges and the server's lastUpdate see when the
-                    // listening happened. Undated progress is stamped now, as before.
-                    savedAtMillis = progress.lastUpdateMillis.takeIf { it > 0L } ?: System.currentTimeMillis(),
-                    finishedAtMillis = progress.finishedAtMillis.takeIf { progress.isFinished },
+                dao.upsert(
+                    PendingProgressEntity(
+                        audiobookId = audiobookId,
+                        libraryId = libraryId,
+                        currentTimeSeconds = progress.currentTimeSeconds,
+                        durationSeconds = progress.durationSeconds,
+                        isFinished = progress.isFinished,
+                        // The save's own time, so merges and the server's lastUpdate see when the
+                        // listening happened. Undated progress is stamped now, as before.
+                        savedAtMillis = progress.lastUpdateMillis.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                        finishedAtMillis = progress.finishedAtMillis.takeIf { progress.isFinished },
+                    ),
                 )
             }
         }

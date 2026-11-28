@@ -35,8 +35,8 @@ import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.usecase.FetchPlaybackProgressUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveContinueListeningUseCase
+import org.evoionosp.abstrak.domain.audiobook.usecase.ProgressSaveResult
 import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshAudiobookDetailUseCase
-import org.evoionosp.abstrak.domain.audiobook.usecase.SetBookPositionResult
 import org.evoionosp.abstrak.domain.audiobook.usecase.SetBookPositionUseCase
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkUseCase
@@ -217,7 +217,7 @@ class BookDetailsViewModelTest {
         coEvery { deleteChapterDownload(any(), any(), any()) } returns DeleteChapterDownloadResult.Deleted(1)
         val setBookPosition =
             setBookPosition ?: mockk<SetBookPositionUseCase>().also {
-                coEvery { it(any(), any(), any(), any(), any(), any(), any()) } returns SetBookPositionResult.SAVED
+                coEvery { it(any(), any(), any(), any(), any(), any(), any()) } returns ProgressSaveResult.SAVED
             }
         val snackbar = SnackbarController()
         val scheduler = FakeBookmarkSyncScheduler()
@@ -819,7 +819,7 @@ class BookDetailsViewModelTest {
             val setBookPosition = mockk<SetBookPositionUseCase>()
             coEvery { setBookPosition(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
                 gate.await()
-                SetBookPositionResult.SAVED
+                ProgressSaveResult.SAVED
             }
             val harness = createHarness(setBookPosition = setBookPosition)
             harness.viewModel.uiState.test {
@@ -862,7 +862,7 @@ class BookDetailsViewModelTest {
     fun `a change the server turns down goes back, and says so`() =
         runTest {
             val setBookPosition = mockk<SetBookPositionUseCase>()
-            coEvery { setBookPosition(any(), any(), any(), any(), any(), any(), any()) } returns SetBookPositionResult.NOT_SAVED
+            coEvery { setBookPosition(any(), any(), any(), any(), any(), any(), any()) } returns ProgressSaveResult.NOT_SAVED
             val harness = createHarness(setBookPosition = setBookPosition)
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.audiobook != null && it.totalSeconds > 0 }
@@ -883,7 +883,7 @@ class BookDetailsViewModelTest {
             val setBookPosition = mockk<SetBookPositionUseCase>()
             // the change is saved; by the time Undo is tapped, it's another sign-in's
             coEvery { setBookPosition(any(), any(), any(), any(), any(), any(), any()) } returnsMany
-                listOf(SetBookPositionResult.SAVED, SetBookPositionResult.NOT_SAVED)
+                listOf(ProgressSaveResult.SAVED, ProgressSaveResult.NOT_SAVED)
             val harness =
                 createHarness(
                     playback = PlaybackState(audiobook = book, currentBookPositionSeconds = 150.0),

@@ -219,8 +219,6 @@ class FakePendingProgressStore : PendingProgressStore {
         progress: PlaybackProgress,
     ) {
         val dated = if (progress.lastUpdateMillis > 0L) progress else progress.copy(lastUpdateMillis = ++lastTick)
-        // like the real store: a save older than the one already queued doesn't replace it
-        if ((rows[audiobookId]?.progress?.lastUpdateMillis ?: Long.MIN_VALUE) > dated.lastUpdateMillis) return
         rows[audiobookId] = PendingProgress(libraryId, audiobookId, dated)
     }
 
