@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import okhttp3.Call
 import org.evoionosp.abstrak.appicon.AppIconCoordinator
 import org.evoionosp.abstrak.catalog.CatalogSyncCoordinator
 import org.evoionosp.abstrak.data.network.ManagedOkHttpClients
@@ -125,6 +124,6 @@ class AbstrakApplication :
         ImageLoader
             .Builder(this)
             .components { add(newCoverArtInterceptor()) }
-            .callFactory(Call.Factory { request -> httpClients.apiClient.newCall(request) })
+            .callFactory(httpClients.apiCallFactory)
             .build()
 }

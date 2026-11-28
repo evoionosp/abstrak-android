@@ -21,7 +21,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import okhttp3.Call
 import org.evoionosp.abstrak.data.network.ManagedOkHttpClients
 import org.evoionosp.abstrak.domain.session.PlayerLogoutHandler
 import org.evoionosp.abstrak.domain.session.SessionStore
@@ -45,9 +44,7 @@ object PlaybackModule {
         httpClients: ManagedOkHttpClients,
     ): DataSource.Factory {
         val upstreamFactory =
-            OkHttpDataSource.Factory(
-                Call.Factory { request -> httpClients.apiClient.newCall(request) },
-            )
+            OkHttpDataSource.Factory(httpClients.apiCallFactory)
         val authorizedHttp =
             ResolvingDataSource.Factory(upstreamFactory) { dataSpec ->
                 val token = runBlocking { sessionStore.currentAccessToken() }

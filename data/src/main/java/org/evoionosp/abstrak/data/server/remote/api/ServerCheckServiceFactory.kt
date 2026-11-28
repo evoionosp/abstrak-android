@@ -15,14 +15,6 @@ class ServerCheckServiceFactory
     ) {
         private val serviceCache = mutableMapOf<String, ServerCheckApiService>()
 
-        init {
-            httpClients.registerInvalidator {
-                synchronized(this) {
-                    serviceCache.clear()
-                }
-            }
-        }
-
         @Synchronized
         fun create(baseUrl: String): ServerCheckApiService {
             val normalizedBaseUrl = UrlUtils.normalizeBaseUrl(baseUrl)
@@ -30,7 +22,7 @@ class ServerCheckServiceFactory
                 Retrofit
                     .Builder()
                     .baseUrl(normalizedBaseUrl)
-                    .client(httpClients.authClient)
+                    .callFactory(httpClients.authCallFactory)
                     .addConverterFactory(ScalarsConverterFactory.create())
                     .addConverterFactory(GsonConverterFactory.create())
                     .build()

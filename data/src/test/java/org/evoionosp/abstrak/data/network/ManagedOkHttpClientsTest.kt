@@ -11,7 +11,6 @@ import org.evoionosp.abstrak.data.connectivity.OfflineModeState
 import org.evoionosp.abstrak.data.test.FakeConnectionSettingsStore
 import org.evoionosp.abstrak.domain.connection.model.ConnectionSettings
 import org.evoionosp.abstrak.domain.connection.model.ServerRequestHeader
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
@@ -69,13 +68,33 @@ class ManagedOkHttpClientsTest {
     }
 
     @Test
-    fun `rebuild runs registered invalidators once per security change`() {
+    fun `the call factories follow a rebuild, so what holds them never goes stale`() {
         val holder = newHolder()
-        var invalidations = 0
-        holder.registerInvalidator { invalidations++ }
+        val request = Request.Builder().url("http://127.0.0.1:9/api/libraries").build()
+        val before = holder.apiClient
         emit(storeCurrent().copy(bypassSsl = true))
-        emit(storeCurrent().copy(userAgent = "Other/1.0"))
-        assertEquals(1, invalidations)
+        assertNotSame(before, holder.apiClient)
+        // a call made after the rebuild is the new client's: offline mode, which every client checks
+        // first, fails it without a request
+        isOffline = true
+        assertThrows(OfflineModeException::class.java) { holder.apiCallFactory.newCall(request).execute() }
+        assertThrows(OfflineModeException::class.java) { holder.authCallFactory.newCall(request).execute() }
+    }
+
+    @Test
+    fun `building services while the clients rebuild on another thread never deadlocks`() {
+        val holder = newHolder()
+        val factory =
+            org.evoionosp.abstrak.data.library.remote.api
+                .AudiobookshelfLibraryServiceFactory(holder)
+        val rebuilds = Thread { repeat(200) { i -> emit(storeCurrent().copy(bypassSsl = i % 2 == 0)) } }
+        val builds = Thread { repeat(200) { i -> factory.create("http://server-$i.example/") } }
+        listOf(rebuilds, builds).forEach {
+            it.isDaemon = true
+            it.start()
+        }
+        listOf(rebuilds, builds).forEach { it.join(10_000) }
+        assertTrue("both threads finished", listOf(rebuilds, builds).none { it.isAlive })
     }
 
     private fun storeCurrent(): ConnectionSettings = runBlocking { store.settings.first() }

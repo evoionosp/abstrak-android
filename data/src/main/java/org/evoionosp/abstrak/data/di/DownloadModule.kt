@@ -45,7 +45,7 @@ abstract class DownloadModule {
 
         @Provides
         @Named("downloadHttpClient")
-        fun provideDownloadHttpClient(clients: ManagedOkHttpClients): Call.Factory = clients.apiClient
+        fun provideDownloadHttpClient(clients: ManagedOkHttpClients): Call.Factory = clients.apiCallFactory
 
         private const val DOWNLOADS_DIR = "downloads"
     }

@@ -2,7 +2,6 @@ package org.evoionosp.abstrak.data.network
 import android.content.Context
 import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
@@ -13,6 +12,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import org.evoionosp.abstrak.data.connectivity.OfflineModeState
 import org.evoionosp.abstrak.domain.connection.ConnectionSettingsStore
@@ -37,7 +37,6 @@ class ManagedOkHttpClients
 
         @Volatile
         private var current: ClientPair? = null
-        private val invalidators = CopyOnWriteArrayList<() -> Unit>()
 
         init {
             scope.launch {
@@ -52,9 +51,15 @@ class ManagedOkHttpClients
         val authClient: OkHttpClient
             get() = ensureCurrent().auth
 
-        fun registerInvalidator(invalidator: () -> Unit) {
-            invalidators.add(invalidator)
-        }
+        /**
+         * Calls go through whichever client is current at the time, so whatever caches a Retrofit
+         * service or a downloader keeps working across a rebuild, with nothing to invalidate and no
+         * second lock taken while this one is held.
+         */
+        val apiCallFactory: Call.Factory = Call.Factory { request -> apiClient.newCall(request) }
+
+        /** [apiCallFactory] for the unauthenticated client: login and server checks. */
+        val authCallFactory: Call.Factory = Call.Factory { request -> authClient.newCall(request) }
 
         @Synchronized
         private fun ensureCurrent(): ClientPair =
@@ -82,7 +87,6 @@ class ManagedOkHttpClients
                         ),
                 )
             current = pair
-            invalidators.forEach { it() }
             return pair
         }
     }

@@ -8,6 +8,7 @@ fun testManagedClients(client: OkHttpClient = OkHttpClient()): ManagedOkHttpClie
     val clients = mockk<ManagedOkHttpClients>()
     every { clients.apiClient } returns client
     every { clients.authClient } returns client
-    every { clients.registerInvalidator(any()) } returns Unit
+    every { clients.apiCallFactory } returns client
+    every { clients.authCallFactory } returns client
     return clients
 }
