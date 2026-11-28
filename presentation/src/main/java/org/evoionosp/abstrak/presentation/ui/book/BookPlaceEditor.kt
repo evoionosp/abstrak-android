@@ -5,6 +5,7 @@ import javax.inject.Named
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import org.evoionosp.abstrak.domain.audiobook.usecase.SetBookPositionResult
 import org.evoionosp.abstrak.domain.audiobook.usecase.SetBookPositionUseCase
 import org.evoionosp.abstrak.playback.PlaybackConnection
 
@@ -35,7 +36,7 @@ class BookPlaceEditor
             audiobookId: String,
             place: BookPlace,
             totalSeconds: Double?,
-            onResult: (Boolean) -> Unit = {},
+            onResult: (SetBookPositionResult) -> Unit = {},
         ) {
             if (playbackConnection.playbackState.value.audiobook
                     ?.id == audiobookId

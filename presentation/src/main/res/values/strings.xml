@@ -196,6 +196,7 @@
     <string name="book_details_reset_progress">Reset progress</string>
     <string name="book_details_marked_finished">Marked as finished</string>
     <string name="book_details_marked_not_finished">Marked as not finished</string>
+    <string name="book_details_change_not_saved">Couldn\'t save that change. The server turned it down.</string>
     <string name="book_details_progress_reset">Progress reset</string>
     <string name="book_details_read_by">Read by %1$s</string>
     <string name="book_details_more_narrators">%1$s +%2$d</string>

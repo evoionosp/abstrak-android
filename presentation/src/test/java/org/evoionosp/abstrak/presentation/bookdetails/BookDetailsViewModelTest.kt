@@ -35,6 +35,7 @@ import org.evoionosp.abstrak.domain.audiobook.usecase.FetchPlaybackProgressUseCa
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveContinueListeningUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshAudiobookDetailUseCase
+import org.evoionosp.abstrak.domain.audiobook.usecase.SetBookPositionResult
 import org.evoionosp.abstrak.domain.audiobook.usecase.SetBookPositionUseCase
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkUseCase
@@ -204,7 +205,7 @@ class BookDetailsViewModelTest {
         coEvery { deleteChapterDownload(any(), any(), any()) } returns DeleteChapterDownloadResult.Deleted(1)
         val setBookPosition =
             setBookPosition ?: mockk<SetBookPositionUseCase>().also {
-                coEvery { it(any(), any(), any(), any(), any()) } returns true
+                coEvery { it(any(), any(), any(), any(), any()) } returns SetBookPositionResult.SAVED
             }
         val snackbar = SnackbarController()
         val scheduler = FakeBookmarkSyncScheduler()
@@ -771,7 +772,7 @@ class BookDetailsViewModelTest {
             val setBookPosition = mockk<SetBookPositionUseCase>()
             coEvery { setBookPosition(any(), any(), any(), any(), any()) } coAnswers {
                 gate.await()
-                true
+                SetBookPositionResult.SAVED
             }
             val harness = createHarness(setBookPosition = setBookPosition)
             harness.viewModel.uiState.test {
@@ -789,6 +790,25 @@ class BookDetailsViewModelTest {
                     .first()
                     .text,
             )
+        }
+
+    @Test
+    fun `a change the server turns down goes back, and says so`() =
+        runTest {
+            val setBookPosition = mockk<SetBookPositionUseCase>()
+            coEvery { setBookPosition(any(), any(), any(), any(), any()) } returns SetBookPositionResult.NOT_SAVED
+            val harness = createHarness(setBookPosition = setBookPosition)
+            harness.viewModel.uiState.test {
+                awaitSatisfying { it.audiobook != null && it.totalSeconds > 0 }
+                harness.viewModel.markFinished()
+                awaitSatisfying { !it.isFinished }
+                harness.snackbar.messages.test {
+                    val message = awaitItem()
+                    assertEquals(UiText.Resource(R.string.book_details_change_not_saved), message.text)
+                    assertNull(message.action)
+                }
+                cancelAndIgnoreRemainingEvents()
+            }
         }
 
     @Test

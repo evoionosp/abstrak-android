@@ -1,8 +1,22 @@
 package org.evoionosp.abstrak.domain.audiobook.usecase
 
 import javax.inject.Inject
+import org.evoionosp.abstrak.domain.audiobook.repository.PendingProgressStore
+import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.time.WallClock
+
+/** What became of a change to where a book is. */
+enum class SetBookPositionResult {
+    /** The server has it. */
+    SAVED,
+
+    /** It waits on the device until the server can be reached. */
+    QUEUED,
+
+    /** Nothing was kept: no one is signed in, or the server turned it down for good. */
+    NOT_SAVED,
+}
 
 /**
  * Puts a book at a place as if it was listened to just now: Mark finished (at its end), Reset
@@ -16,30 +30,33 @@ class SetBookPositionUseCase
     constructor(
         private val savePlaybackProgress: SavePlaybackProgressUseCase,
         private val getValidSessionUseCase: GetValidSessionUseCase,
+        private val pendingProgressStore: PendingProgressStore,
         private val clock: WallClock,
     ) {
-        /**
-         * False when no one is signed in, so nothing could be saved. [finishedAtMillis] keeps an
-         * earlier finish time when finishing it again (Undo); by default it finished now.
-         */
+        /** [finishedAtMillis] keeps an earlier finish time when finishing it again (Undo); by default it finished now. */
         suspend operator fun invoke(
             libraryId: String,
             audiobookId: String,
             positionSeconds: Double,
             totalSeconds: Double?,
             finishedAtMillis: Long? = null,
-        ): Boolean {
-            val session = getValidSessionUseCase() ?: return false
-            savePlaybackProgress(
-                baseUrl = session.baseUrl,
-                accessToken = session.accessToken,
-                libraryId = libraryId,
-                audiobookId = audiobookId,
-                absoluteSeconds = positionSeconds.coerceAtLeast(0.0),
-                totalSeconds = totalSeconds,
-                updatedAtMillis = clock.nowMillis(),
-                finishedAtMillis = finishedAtMillis,
-            )
-            return true
+        ): SetBookPositionResult {
+            val session = getValidSessionUseCase() ?: return SetBookPositionResult.NOT_SAVED
+            val result =
+                savePlaybackProgress(
+                    baseUrl = session.baseUrl,
+                    accessToken = session.accessToken,
+                    libraryId = libraryId,
+                    audiobookId = audiobookId,
+                    absoluteSeconds = positionSeconds.coerceAtLeast(0.0),
+                    totalSeconds = totalSeconds,
+                    updatedAtMillis = clock.nowMillis(),
+                    finishedAtMillis = finishedAtMillis,
+                )
+            return when {
+                pendingProgressStore.get(audiobookId) != null -> SetBookPositionResult.QUEUED
+                result is DomainResult.Success -> SetBookPositionResult.SAVED
+                else -> SetBookPositionResult.NOT_SAVED
+            }
         }
     }

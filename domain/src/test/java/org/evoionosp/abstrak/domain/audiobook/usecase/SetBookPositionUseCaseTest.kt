@@ -30,7 +30,7 @@ class SetBookPositionUseCaseTest {
     @Test
     fun `marking finished saves the book at its end, finished, stamped now, and takes it off the shelf`() =
         runTest {
-            assertTrue(useCase()("lib-1", "book-1", positionSeconds = 300.0, totalSeconds = 300.0))
+            assertEquals(SetBookPositionResult.SAVED, useCase()("lib-1", "book-1", positionSeconds = 300.0, totalSeconds = 300.0))
             val saved = repository.savedProgress.single()
             assertTrue(saved.isFinished)
             assertEquals(300.0, saved.currentTimeSeconds, 0.0)
@@ -62,9 +62,17 @@ class SetBookPositionUseCaseTest {
     fun `offline, the change waits in the queue for the server`() =
         runTest {
             repository.saveProgressResult = DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE)
-            useCase()("lib-1", "book-1", positionSeconds = 300.0, totalSeconds = 300.0)
+            assertEquals(SetBookPositionResult.QUEUED, useCase()("lib-1", "book-1", positionSeconds = 300.0, totalSeconds = 300.0))
             assertTrue(store.get("book-1")!!.progress.isFinished)
             assertEquals(1, scheduler.scheduleCount)
+        }
+
+    @Test
+    fun `a change the server turns down for good isn't kept`() =
+        runTest {
+            repository.saveProgressResult = DomainResult.Failure(CatalogError.NOT_FOUND)
+            assertEquals(SetBookPositionResult.NOT_SAVED, useCase()("lib-1", "book-1", positionSeconds = 0.0, totalSeconds = 300.0))
+            assertEquals(null, store.get("book-1"))
         }
 
     @Test
@@ -77,7 +85,10 @@ class SetBookPositionUseCaseTest {
     @Test
     fun `signed out, nothing is saved`() =
         runTest {
-            assertFalse(useCase(signedIn = false)("lib-1", "book-1", positionSeconds = 0.0, totalSeconds = 300.0))
+            assertEquals(
+                SetBookPositionResult.NOT_SAVED,
+                useCase(signedIn = false)("lib-1", "book-1", positionSeconds = 0.0, totalSeconds = 300.0),
+            )
             assertTrue(repository.savedProgress.isEmpty())
         }
 
@@ -101,6 +112,7 @@ class SetBookPositionUseCaseTest {
                     calculator = PlaybackPositionCalculator(),
                 ),
             getValidSessionUseCase = getValidSession,
+            pendingProgressStore = store,
             clock = WallClock { NOW },
         )
     }

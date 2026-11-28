@@ -29,6 +29,7 @@ import org.evoionosp.abstrak.domain.audiobook.usecase.FetchPlaybackProgressUseCa
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveContinueListeningUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshAudiobookDetailUseCase
+import org.evoionosp.abstrak.domain.audiobook.usecase.SetBookPositionResult
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.download.DownloadScopeCalculator
 import org.evoionosp.abstrak.domain.download.model.TrackDownload
@@ -344,7 +345,7 @@ class BookDetailsViewModel
         /**
          * Shows [place] at once and saves it through [placeEditor], in the app's scope: leaving the
          * page neither cancels the save nor the Undo, which also runs there and puts the book back
-         * where it was.
+         * where it was. A change the server turned down goes back, and says so.
          */
         private fun change(
             audiobookId: String,
@@ -354,7 +355,12 @@ class BookDetailsViewModel
         ) {
             val previous = currentPlace()
             showPlace(place)
-            placeEditor.move(libraryId, audiobookId, place, totalSeconds) {
+            placeEditor.move(libraryId, audiobookId, place, totalSeconds) { result ->
+                if (result == SetBookPositionResult.NOT_SAVED) {
+                    showPlace(previous)
+                    snackbar.error(R.string.book_details_change_not_saved)
+                    return@move
+                }
                 snackbar.show(
                     SnackbarMessage(
                         text = UiText.Resource(message),
