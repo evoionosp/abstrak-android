@@ -1,6 +1,5 @@
 package org.evoionosp.abstrak.data.audiobook.repository
 import android.util.Log
-import androidx.room.withTransaction
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Named
@@ -32,6 +31,7 @@ import org.evoionosp.abstrak.data.library.remote.mapper.toContinueListeningEntit
 import org.evoionosp.abstrak.data.library.remote.mapper.toDetailEntity
 import org.evoionosp.abstrak.data.library.remote.mapper.toEntity
 import org.evoionosp.abstrak.data.library.remote.mapper.toTrackEntities
+import org.evoionosp.abstrak.data.session.withTransactionIfOwned
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
@@ -40,6 +40,7 @@ import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
+import org.evoionosp.abstrak.domain.session.SessionOwnership
 import retrofit2.HttpException
 
 @Singleton
@@ -55,6 +56,7 @@ class AudiobookRepositoryImpl
         private val serviceFactory: AudiobookshelfLibraryServiceFactory,
         private val connectivityObserver: ConnectivityObserver,
         @param:Named("io") private val ioDispatcher: CoroutineDispatcher,
+        private val sessionOwnership: SessionOwnership = SessionOwnership { true },
     ) : AudiobookRepository {
         companion object {
             private const val TAG = "AudiobookRefresh"
@@ -147,7 +149,8 @@ class AudiobookRepositoryImpl
                                 baseUrl = baseUrl,
                                 audiobookId = detail.audiobookId,
                             )
-                        database.withTransaction {
+                        // an answer for a session that has since ended has nothing left to update
+                        database.withTransactionIfOwned(sessionOwnership, accessToken) {
                             audiobookDao.upsertAudiobooks(listOf(summary))
                             audiobookDetailDao.upsertDetail(detail)
                             audiobookDetailDao.deleteChapters(detail.audiobookId)
@@ -218,7 +221,7 @@ class AudiobookRepositoryImpl
                                 fallbackLibraryId = libraryId,
                             )
                         }
-                    database.withTransaction {
+                    database.withTransactionIfOwned(sessionOwnership, accessToken) {
                         audiobookDao.deleteByLibraryId(libraryId)
                         if (audiobooks.isNotEmpty()) {
                             audiobookDao.upsertAudiobooks(audiobooks)
@@ -323,7 +326,7 @@ class AudiobookRepositoryImpl
                             item.toContinueListeningEntity(fallbackLibraryId = libraryId)
                         }
                     val hydratedItems = hydrateCurrentTime(service, accessToken, continueItems)
-                    database.withTransaction {
+                    database.withTransactionIfOwned(sessionOwnership, accessToken) {
                         if (audiobooks.isNotEmpty()) {
                             audiobookDao.upsertAudiobooks(audiobooks)
                         }

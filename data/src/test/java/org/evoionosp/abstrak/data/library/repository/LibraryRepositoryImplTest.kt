@@ -16,9 +16,11 @@ import org.evoionosp.abstrak.data.test.TestDatabase
 import org.evoionosp.abstrak.data.test.testManagedClients
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.session.SessionOwnership
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -87,6 +89,26 @@ class LibraryRepositoryImplTest {
             )
             assertEquals(listOf("lib1"), database.libraryDao().getLibraries().map { it.id })
             assertEquals("lib1", database.libraryDao().getSelectedLibrary()?.id)
+        }
+
+    @Test
+    fun `libraries answered after the session ended aren't written`() =
+        runTest(testDispatcher) {
+            val signedOut =
+                LibraryRepositoryImpl(
+                    database = database,
+                    libraryDao = database.libraryDao(),
+                    audiobookDao = database.audiobookDao(),
+                    syncStateDao = database.librarySyncStateDao(),
+                    serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
+                    connectivityObserver = connectivity,
+                    ioDispatcher = testDispatcher,
+                    sessionOwnership = SessionOwnership { false },
+                )
+            serverRule.enqueueJson(200, """{"libraries": [{"id": "lib1", "name": "Audiobooks", "displayOrder": 1, "mediaType": "book"}]}""")
+            // nothing left to update: the previous account's libraries stay out of the emptied database
+            assertEquals(DomainResult.Success(Unit), signedOut.refreshLibraries(serverRule.baseUrl(), "token"))
+            assertTrue(database.libraryDao().getLibraries().isEmpty())
         }
 
     @Test

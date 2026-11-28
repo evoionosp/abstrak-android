@@ -8,6 +8,7 @@ import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.auth.repository.AuthRepository
 import org.evoionosp.abstrak.domain.session.LoginSession
+import org.evoionosp.abstrak.domain.session.SessionOwnership
 import org.evoionosp.abstrak.domain.session.SessionStore
 
 sealed interface TokenRefreshResult {
@@ -32,7 +33,7 @@ class SessionRefreshCoordinator
     constructor(
         private val sessionStore: SessionStore,
         private val authRepository: AuthRepository,
-    ) {
+    ) : SessionOwnership {
         private val mutex = Mutex()
 
         /** Access tokens this coordinator replaced, with the account they belonged to (the latest few). */
@@ -47,7 +48,7 @@ class SessionRefreshCoordinator
                     // Another request already refreshed this account's token: retry with the new one.
                     // A token this account never had belongs to a session since replaced, whose
                     // request must not go out again as someone else.
-                    return@withLock if (rotatedFrom[staleAccessToken] == current.accountKey) {
+                    return@withLock if (accountOf(staleAccessToken) == current.accountKey) {
                         TokenRefreshResult.Refreshed(current)
                     } else {
                         TokenRefreshResult.Superseded
@@ -70,6 +71,15 @@ class SessionRefreshCoordinator
                     }
                 }
             }
+
+        /** The signed-in session's token, or one this coordinator rotated away from for that account. */
+        override suspend fun isCurrent(accessToken: String): Boolean {
+            val current = sessionStore.session.first() ?: return false
+            return accessToken == current.accessToken || accountOf(accessToken) == current.accountKey
+        }
+
+        // read without the refresh lock, which a refresh holds across its request
+        private fun accountOf(replacedToken: String): String? = synchronized(rotatedFrom) { rotatedFrom[replacedToken] }
 
         private fun isUnrecoverable(failure: LoginResult.Failure): Boolean {
             if (failure.error == AuthError.INVALID_BASE_URL) return true
@@ -100,8 +110,10 @@ class SessionRefreshCoordinator
                 )
             // A logout or another sign-in while the request was out wins over this answer.
             if (!sessionStore.replaceSessionIfCurrent(expected = current, session = rotated)) return replaced()
-            rotatedFrom[current.accessToken] = current.accountKey
-            while (rotatedFrom.size > MAX_REMEMBERED_TOKENS) rotatedFrom.remove(rotatedFrom.keys.first())
+            synchronized(rotatedFrom) {
+                rotatedFrom[current.accessToken] = current.accountKey
+                while (rotatedFrom.size > MAX_REMEMBERED_TOKENS) rotatedFrom.remove(rotatedFrom.keys.first())
+            }
             return TokenRefreshResult.Refreshed(sessionStore.session.first() ?: rotated)
         }
 

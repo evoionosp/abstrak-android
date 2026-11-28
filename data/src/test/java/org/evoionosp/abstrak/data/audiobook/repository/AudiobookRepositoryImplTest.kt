@@ -6,6 +6,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
@@ -26,6 +27,7 @@ import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
+import org.evoionosp.abstrak.domain.session.SessionOwnership
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -166,6 +168,27 @@ class AudiobookRepositoryImplTest {
                         .endsWith("/audio/1.mp3"),
                 )
             }
+        }
+
+    @Test
+    fun `a book's detail answered after the session ended isn't written`() =
+        runTest(testDispatcher) {
+            val signedOut =
+                AudiobookRepositoryImpl(
+                    database = database,
+                    audiobookDao = database.audiobookDao(),
+                    audiobookDetailDao = database.audiobookDetailDao(),
+                    continueListeningDao = database.continueListeningDao(),
+                    pendingProgressDao = database.pendingProgressDao(),
+                    syncStateDao = database.librarySyncStateDao(),
+                    serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
+                    connectivityObserver = connectivity,
+                    ioDispatcher = testDispatcher,
+                    sessionOwnership = SessionOwnership { false },
+                )
+            serverRule.enqueueJson(200, fullBookJson())
+            signedOut.refreshAudiobookDetail(serverRule.baseUrl(), "token", "lib1", "item1")
+            assertNull(signedOut.observeAudiobookDetail("lib1", "item1").first())
         }
 
     @Test

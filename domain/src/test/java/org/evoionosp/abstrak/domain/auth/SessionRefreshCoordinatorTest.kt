@@ -12,6 +12,7 @@ import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.testing.FakeAuthRepository
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -104,6 +105,26 @@ class SessionRefreshCoordinatorTest {
             val second = coordinator.refresh(staleAccessToken = "access-1")
             assertEquals("access-2", (second as TokenRefreshResult.Refreshed).session.accessToken)
             assertEquals(1, auth.refreshCallCount)
+        }
+
+    @Test
+    fun `a token speaks for the session while it's current or rotated from it, never once signed out or for another account`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val store = FakeSessionStore(session(refreshToken = "refresh-1"))
+            val auth = GatedAuthRepository().apply { answer.complete(rotated) }
+            val coordinator = SessionRefreshCoordinator(store, auth)
+            assertTrue(coordinator.isCurrent("access-1"))
+            coordinator.refresh()
+            // a request still out with the token it rotated away from speaks for the same account
+            assertTrue(coordinator.isCurrent("access-1"))
+            assertTrue(coordinator.isCurrent("access-2"))
+            assertFalse(coordinator.isCurrent("never-issued"))
+            store.saveSession(otherAccount)
+            assertFalse(coordinator.isCurrent("access-1"))
+            assertFalse(coordinator.isCurrent("access-2"))
+            assertTrue(coordinator.isCurrent("other-access"))
+            store.clearSession()
+            assertFalse(coordinator.isCurrent("other-access"))
         }
 
     @Test
