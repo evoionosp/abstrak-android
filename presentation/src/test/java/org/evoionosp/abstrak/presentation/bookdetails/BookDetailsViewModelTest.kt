@@ -64,6 +64,7 @@ import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.session.LoginSession
+import org.evoionosp.abstrak.domain.session.usecase.GetCurrentSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
@@ -171,6 +172,7 @@ class BookDetailsViewModelTest {
         fetchProgress: FetchPlaybackProgressUseCase? = null,
         setBookPosition: SetBookPositionUseCase? = null,
         cached: Boolean = true,
+        signedInWhenAsked: LoginSession? = this.session.copy(signInId = SIGN_IN),
     ): Harness {
         val playbackConnection = mockk<PlaybackConnection>(relaxUnitFun = true)
         val playbackState = MutableStateFlow(playback)
@@ -215,7 +217,7 @@ class BookDetailsViewModelTest {
         coEvery { deleteChapterDownload(any(), any(), any()) } returns DeleteChapterDownloadResult.Deleted(1)
         val setBookPosition =
             setBookPosition ?: mockk<SetBookPositionUseCase>().also {
-                coEvery { it(any(), any(), any(), any(), any(), any()) } returns SetBookPositionResult.SAVED
+                coEvery { it(any(), any(), any(), any(), any(), any(), any()) } returns SetBookPositionResult.SAVED
             }
         val snackbar = SnackbarController()
         val scheduler = FakeBookmarkSyncScheduler()
@@ -246,7 +248,13 @@ class BookDetailsViewModelTest {
                 cancelBookDownload = cancelBookDownload,
                 deleteBookDownload = deleteBookDownload,
                 scopeCalculator = DownloadScopeCalculator(),
-                placeEditor = BookPlaceEditor(playbackConnection, setBookPosition, appScope),
+                placeEditor =
+                    BookPlaceEditor(
+                        playbackConnection,
+                        setBookPosition,
+                        mockk<GetCurrentSessionUseCase> { coEvery { this@mockk.invoke() } returns signedInWhenAsked },
+                        appScope,
+                    ),
                 appScope = appScope,
                 bookmarkInteractions =
                     BookmarkInteractions(
@@ -801,7 +809,7 @@ class BookDetailsViewModelTest {
                     .action!!
             harness.viewModel.viewModelScope.cancel() // Back: the page is gone, its snackbar isn't
             undo.onAction()
-            coVerify { harness.setBookPosition("lib-1", "book-1", 150.0, 300.0, null, true) }
+            coVerify { harness.setBookPosition("lib-1", "book-1", 150.0, 300.0, null, true, SIGN_IN) }
         }
 
     @Test
@@ -809,7 +817,7 @@ class BookDetailsViewModelTest {
         runTest {
             val gate = CompletableDeferred<Unit>()
             val setBookPosition = mockk<SetBookPositionUseCase>()
-            coEvery { setBookPosition(any(), any(), any(), any(), any(), any()) } coAnswers {
+            coEvery { setBookPosition(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
                 gate.await()
                 SetBookPositionResult.SAVED
             }
@@ -854,7 +862,7 @@ class BookDetailsViewModelTest {
     fun `a change the server turns down goes back, and says so`() =
         runTest {
             val setBookPosition = mockk<SetBookPositionUseCase>()
-            coEvery { setBookPosition(any(), any(), any(), any(), any(), any()) } returns SetBookPositionResult.NOT_SAVED
+            coEvery { setBookPosition(any(), any(), any(), any(), any(), any(), any()) } returns SetBookPositionResult.NOT_SAVED
             val harness = createHarness(setBookPosition = setBookPosition)
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.audiobook != null && it.totalSeconds > 0 }
@@ -870,6 +878,49 @@ class BookDetailsViewModelTest {
         }
 
     @Test
+    fun `an Undo is for the sign-in that made the change, and one that can't be kept goes back and says so`() =
+        runTest {
+            val setBookPosition = mockk<SetBookPositionUseCase>()
+            // the change is saved; by the time Undo is tapped, it's another sign-in's
+            coEvery { setBookPosition(any(), any(), any(), any(), any(), any(), any()) } returnsMany
+                listOf(SetBookPositionResult.SAVED, SetBookPositionResult.NOT_SAVED)
+            val harness =
+                createHarness(
+                    playback = PlaybackState(audiobook = book, currentBookPositionSeconds = 150.0),
+                    setBookPosition = setBookPosition,
+                )
+            harness.viewModel.uiState.test {
+                awaitSatisfying { it.audiobook != null && it.totalSeconds > 0 }
+                harness.viewModel.markFinished()
+                awaitSatisfying { it.isFinished }
+                harness.snackbar.messages.test {
+                    awaitItem().action!!.onAction()
+                    assertEquals(UiText.Resource(R.string.book_details_undo_not_saved), awaitItem().text)
+                }
+                coVerify { setBookPosition("lib-1", "book-1", 150.0, 300.0, null, true, SIGN_IN) }
+                // the change stands, so the page shows it again
+                awaitSatisfying { it.isFinished }
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `with no one signed in when it's asked for, a change isn't tried and goes back`() =
+        runTest {
+            val harness = createHarness(signedInWhenAsked = null)
+            harness.viewModel.uiState.test {
+                awaitSatisfying { it.audiobook != null && it.totalSeconds > 0 }
+                harness.viewModel.markFinished()
+                harness.snackbar.messages.test {
+                    assertEquals(UiText.Resource(R.string.book_details_change_not_saved), awaitItem().text)
+                }
+                assertFalse(harness.viewModel.uiState.value.isFinished)
+                coVerify(exactly = 0) { harness.setBookPosition(any(), any(), any(), any(), any(), any(), any()) }
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
     fun `marking finished stops the player that has the book, saves the end, and Undo puts the place back`() =
         runTest {
             val harness =
@@ -880,7 +931,7 @@ class BookDetailsViewModelTest {
                 awaitSatisfying { it.audiobook != null && it.totalSeconds > 0 }
                 harness.viewModel.markFinished()
                 verify { harness.playbackConnection.stopWithoutSaving() }
-                coVerify { harness.setBookPosition("lib-1", "book-1", 300.0, 300.0, NOW_MILLIS) }
+                coVerify { harness.setBookPosition("lib-1", "book-1", 300.0, 300.0, NOW_MILLIS, false, SIGN_IN) }
                 assertEquals(NOW_MILLIS, awaitSatisfying { it.isFinished }.finishedAtMillis)
                 harness.snackbar.messages.test {
                     val message = awaitItem()
@@ -888,7 +939,7 @@ class BookDetailsViewModelTest {
                     assertEquals(UiText.Resource(R.string.undo), message.action?.label)
                     message.action?.onAction?.invoke()
                 }
-                coVerify { harness.setBookPosition("lib-1", "book-1", 150.0, 300.0, null, true) }
+                coVerify { harness.setBookPosition("lib-1", "book-1", 150.0, 300.0, null, true, SIGN_IN) }
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -908,7 +959,7 @@ class BookDetailsViewModelTest {
                 val reset = awaitSatisfying { !it.isFinished }
                 assertEquals(0.0, reset.progressSeconds, 0.0)
                 verify(exactly = 0) { harness.playbackConnection.stopWithoutSaving() }
-                coVerify { harness.setBookPosition("lib-1", "book-1", 0.0, 300.0, null) }
+                coVerify { harness.setBookPosition("lib-1", "book-1", 0.0, 300.0, null, false, SIGN_IN) }
                 assertNull(reset.finishedAtMillis)
                 harness.snackbar.messages.test {
                     assertEquals(UiText.Resource(R.string.book_details_marked_not_finished), awaitItem().text)
@@ -933,7 +984,7 @@ class BookDetailsViewModelTest {
                 harness.snackbar.messages.test { awaitItem().action?.onAction?.invoke() }
                 val restored = awaitSatisfying { it.isFinished }
                 assertEquals(4L, restored.finishedAtMillis)
-                coVerify { harness.setBookPosition("lib-1", "book-1", 300.0, 300.0, 4L) }
+                coVerify { harness.setBookPosition("lib-1", "book-1", 300.0, 300.0, 4L, false, SIGN_IN) }
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -984,5 +1035,6 @@ class BookDetailsViewModelTest {
 
     private companion object {
         const val NOW_MILLIS = 1_795_000_000_000L
+        const val SIGN_IN = "sign-in-1"
     }
 }

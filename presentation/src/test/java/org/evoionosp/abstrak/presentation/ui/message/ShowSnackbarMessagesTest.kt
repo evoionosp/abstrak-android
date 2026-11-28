@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.presentation.ui.message
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.assertIsDisplayed
@@ -61,5 +62,27 @@ class ShowSnackbarMessagesTest {
         composeRule.waitForIdle()
         assertEquals(1, undone)
         composeRule.onNodeWithText("Bookmark deleted").assertDoesNotExist()
+    }
+
+    @Test
+    fun `clearing dismisses the snackbar showing, action and all`() {
+        showHost()
+        var undone = 0
+        controller.show(
+            SnackbarMessage(
+                UiText.Plain("Marked finished"),
+                duration = SnackbarDuration.Indefinite,
+                action = SnackbarAction(UiText.Plain("Undo")) { undone++ },
+            ),
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Undo").assertIsDisplayed()
+        controller.clear()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Marked finished").assertDoesNotExist()
+        assertEquals(0, undone)
+        controller.info(UiText.Plain("Signed out"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Signed out").assertIsDisplayed()
     }
 }

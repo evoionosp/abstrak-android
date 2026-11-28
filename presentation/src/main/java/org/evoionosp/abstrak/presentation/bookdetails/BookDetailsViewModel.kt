@@ -355,7 +355,8 @@ class BookDetailsViewModel
         /**
          * Shows [place] at once and saves it through [placeEditor], in the app's scope: leaving the
          * page neither cancels the save nor the Undo, which also runs there and puts the book back
-         * where it was. A change the server turned down goes back, and says so.
+         * where it was, for the same sign-in only. A change, or an Undo, that couldn't be kept goes back,
+         * and says so.
          */
         private fun change(
             audiobookId: String,
@@ -365,8 +366,8 @@ class BookDetailsViewModel
         ) {
             val previous = currentPlace()
             showPlace(place)
-            placeEditor.move(libraryId, audiobookId, from = previous, place = place, totalSeconds) { result ->
-                if (result == SetBookPositionResult.NOT_SAVED) {
+            placeEditor.move(libraryId, audiobookId, from = previous, place = place, totalSeconds) { moved ->
+                if (moved.result == SetBookPositionResult.NOT_SAVED) {
                     showPlace(previous)
                     snackbar.error(R.string.book_details_change_not_saved)
                     return@move
@@ -378,7 +379,20 @@ class BookDetailsViewModel
                         action =
                             SnackbarAction(UiText.Resource(R.string.undo)) {
                                 showPlace(previous)
-                                placeEditor.move(libraryId, audiobookId, from = place, place = previous, totalSeconds)
+                                // for the sign-in that made the change, or not at all
+                                placeEditor.move(
+                                    libraryId,
+                                    audiobookId,
+                                    from = place,
+                                    place = previous,
+                                    totalSeconds,
+                                    signInKey = moved.signInKey,
+                                ) { undone ->
+                                    if (undone.result == SetBookPositionResult.NOT_SAVED) {
+                                        showPlace(place)
+                                        snackbar.error(R.string.book_details_undo_not_saved)
+                                    }
+                                }
                             },
                     ),
                 )

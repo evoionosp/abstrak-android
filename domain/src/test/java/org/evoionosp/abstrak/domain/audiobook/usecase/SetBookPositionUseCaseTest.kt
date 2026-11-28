@@ -85,6 +85,17 @@ class SetBookPositionUseCaseTest {
         }
 
     @Test
+    fun `an Undo for a sign-in since replaced saves nothing, while one for the same sign-in does`() =
+        runTest {
+            val stale = useCase()("lib-1", "book-1", 120.0, 300.0, expectedSignInKey = "an-earlier-sign-in")
+            assertEquals(SetBookPositionResult.NOT_SAVED, stale)
+            assertTrue(repository.savedProgress.isEmpty())
+            assertTrue(store.queued.isEmpty())
+            val current = useCase()("lib-1", "book-1", 120.0, 300.0, expectedSignInKey = session().signInKey)
+            assertEquals(SetBookPositionResult.SAVED, current)
+        }
+
+    @Test
     fun `signed out, nothing is saved`() =
         runTest {
             assertEquals(

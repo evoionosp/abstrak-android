@@ -22,6 +22,10 @@ import org.evoionosp.abstrak.domain.session.usecase.ClearAccountDataUseCase
 import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarAction
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
+import org.evoionosp.abstrak.presentation.ui.message.UiText
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -51,6 +55,19 @@ class ProfileViewModelTest {
                 assertEquals(ProfileUiState(username = "abstrak", serverUrl = "https://example.com"), awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }
+        }
+
+    @Test
+    fun `logging out clears the snackbars shown for the account that left`() =
+        runTest {
+            val snackbar = SnackbarController()
+            val viewModel = viewModel(FakeSessionStore(signedInSession()), snackbar = snackbar)
+            snackbar.show(SnackbarMessage(UiText.Plain("Marked finished"), action = SnackbarAction(UiText.Plain("Undo")) { }))
+            viewModel.logout()
+            advanceUntilIdle()
+            assertEquals(1, snackbar.clears.value)
+            snackbar.info(UiText.Plain("next"))
+            assertEquals(UiText.Plain("next"), snackbar.messages.first().text)
         }
 
     @Test
@@ -114,6 +131,7 @@ class ProfileViewModelTest {
     private fun viewModel(
         sessionStore: SessionStore,
         playerLogoutHandler: PlayerLogoutHandler = PlayerLogoutHandler { },
+        snackbar: SnackbarController = SnackbarController(),
     ) = ProfileViewModel(
         observeSessionUseCase = ObserveSessionUseCase(sessionStore),
         logoutUserUseCase =
@@ -129,6 +147,7 @@ class ProfileViewModelTest {
                         AccountDataLock(),
                     ),
             ),
+        snackbar = snackbar,
     )
 
     private fun signedInSession() =

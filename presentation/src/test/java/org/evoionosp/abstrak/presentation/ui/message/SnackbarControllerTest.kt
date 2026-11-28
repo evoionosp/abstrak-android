@@ -1,4 +1,5 @@
 package org.evoionosp.abstrak.presentation.ui.message
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
@@ -25,5 +26,16 @@ class SnackbarControllerTest {
                 ),
                 controller.messages.take(4).toList(),
             )
+        }
+
+    @Test
+    fun `clearing drops the messages still waiting, and later ones still arrive`() =
+        runTest {
+            val controller = SnackbarController()
+            controller.show(SnackbarMessage(UiText.Plain("Marked finished"), action = SnackbarAction(UiText.Plain("Undo")) { }))
+            controller.clear()
+            controller.info(UiText.Plain("Signed in"))
+            assertEquals(UiText.Plain("Signed in"), controller.messages.first().text)
+            assertEquals(1, controller.clears.value)
         }
 }

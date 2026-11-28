@@ -14,7 +14,10 @@ enum class SetBookPositionResult {
     /** It waits on the device until the server can be reached. */
     QUEUED,
 
-    /** Nothing was kept: no one is signed in, or the server turned it down for good. */
+    /**
+     * Nothing was kept: no one is signed in, the change belongs to a sign-in since replaced, or
+     * the server turned it down for good.
+     */
     NOT_SAVED,
 }
 
@@ -37,6 +40,8 @@ class SetBookPositionUseCase
          * [finishedAtMillis] keeps an earlier finish time when finishing it again (Undo); by default
          * it finished now. [unfinishFirst]: the book is finished and this puts it back at a place in
          * it (Undo of Mark finished), which Audiobookshelf takes only in two steps.
+         * [expectedSignInKey] ties the change to the sign-in it was made for (an Undo of a change made
+         * earlier): signed in since as anyone else, even the same account again, nothing is saved.
          */
         suspend operator fun invoke(
             libraryId: String,
@@ -45,8 +50,14 @@ class SetBookPositionUseCase
             totalSeconds: Double?,
             finishedAtMillis: Long? = null,
             unfinishFirst: Boolean = false,
+            expectedSignInKey: String? = null,
         ): SetBookPositionResult {
             val session = getValidSessionUseCase() ?: return SetBookPositionResult.NOT_SAVED
+            if (expectedSignInKey != null &&
+                session.signInKey != expectedSignInKey
+            ) {
+                return SetBookPositionResult.NOT_SAVED
+            }
             val result =
                 savePlaybackProgress(
                     baseUrl = session.baseUrl,

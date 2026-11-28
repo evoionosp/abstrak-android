@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 
 /** The signed-in account for the profile sheet and the Profile page, and logging out of it. */
 @HiltViewModel
@@ -23,6 +24,7 @@ class ProfileViewModel
     constructor(
         observeSessionUseCase: ObserveSessionUseCase,
         private val logoutUserUseCase: LogoutUserUseCase,
+        private val snackbar: SnackbarController,
     ) : ViewModel() {
         val uiState: StateFlow<ProfileUiState> =
             observeSessionUseCase()
@@ -53,6 +55,8 @@ class ProfileViewModel
                 } finally {
                     _isLoggingOut.value = false
                 }
+                // nothing shown for the account that left stays on screen, its Undo least of all
+                snackbar.clear()
                 _loggedOut.send(Unit)
             }
         }

@@ -9,6 +9,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.AbstrakSnackbarVisuals
 
 @Composable
@@ -20,6 +22,7 @@ fun ShowSnackbarMessages(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(controller, hostState, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch { controller.clears.drop(1).collect { hostState.currentSnackbarData?.dismiss() } }
             controller.messages.collectLatest { message -> hostState.showMessage(message, resources) }
         }
     }

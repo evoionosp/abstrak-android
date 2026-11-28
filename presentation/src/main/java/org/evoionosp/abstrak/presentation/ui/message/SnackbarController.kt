@@ -6,7 +6,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
 
 data class SnackbarMessage(
@@ -28,9 +32,22 @@ class SnackbarController
     constructor() {
         private val queue = Channel<SnackbarMessage>(Channel.BUFFERED)
         val messages: Flow<SnackbarMessage> = queue.receiveAsFlow()
+        private val clearCount = MutableStateFlow(0)
+
+        /** Moves on with every [clear]: the app's snackbar host dismisses what it shows then. */
+        val clears: StateFlow<Int> = clearCount.asStateFlow()
 
         fun show(message: SnackbarMessage) {
             queue.trySend(message)
+        }
+
+        /**
+         * Drops every message still waiting and dismisses the one showing, with its action: after a
+         * logout, an Undo or Rename made for the account that left mustn't stay on screen.
+         */
+        fun clear() {
+            while (queue.tryReceive().isSuccess) Unit
+            clearCount.update { it + 1 }
         }
 
         fun info(text: UiText) = show(SnackbarMessage(text, SnackbarType.INFO))
