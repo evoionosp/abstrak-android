@@ -11,7 +11,9 @@ import org.evoionosp.abstrak.domain.audiobook.sync.PulledProgress
 import org.evoionosp.abstrak.domain.audiobook.sync.PulledProgressEvents
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.LoginSession
+import org.evoionosp.abstrak.domain.session.SessionOwnership
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 
 enum class ProgressSyncResult {
@@ -20,6 +22,14 @@ enum class ProgressSyncResult {
     SIGNED_OUT,
 }
 
+/**
+ * Delivers queued progress: each book's queued save goes to the server if it's newer than the
+ * server's, and otherwise the server's place replaces it on the device. The queue is read once the
+ * session that sends it is in hand (a sign-in to another account empties it before its session is
+ * stored), and each book is sent only while that session still speaks for the signed-in account.
+ * Settling a row on the device runs under [AccountDataLock], so a save made meanwhile either comes
+ * first, and keeps its row, or after.
+ */
 @Singleton
 class SyncPendingProgressUseCase
     @Inject
@@ -28,15 +38,17 @@ class SyncPendingProgressUseCase
         private val audiobookRepository: AudiobookRepository,
         private val getValidSessionUseCase: GetValidSessionUseCase,
         private val pulledProgressEvents: PulledProgressEvents,
+        private val sessionOwnership: SessionOwnership,
+        private val accountDataLock: AccountDataLock,
     ) {
         private val mutex = Mutex()
 
         suspend operator fun invoke(audiobookId: String? = null): ProgressSyncResult =
             mutex.withLock {
-                val queued = queued(audiobookId)
-                if (queued.isEmpty()) return@withLock ProgressSyncResult.DONE
+                // nothing queued: done, without waking the session up
+                if (queued(audiobookId).isEmpty()) return@withLock ProgressSyncResult.DONE
                 val session = getValidSessionUseCase() ?: return@withLock ProgressSyncResult.SIGNED_OUT
-                for (pending in queued) {
+                for (pending in queued(audiobookId)) {
                     val result = sync(session, pending)
                     if (result != ProgressSyncResult.DONE) return@withLock result
                 }
@@ -54,6 +66,8 @@ class SyncPendingProgressUseCase
             session: LoginSession,
             pending: PendingProgress,
         ): ProgressSyncResult {
+            // another sign-in since the session was read: the queue is its own now, for its own run
+            if (!sessionOwnership.isCurrent(session.accessToken)) return ProgressSyncResult.RETRY
             val server =
                 when (
                     val result =
@@ -63,14 +77,17 @@ class SyncPendingProgressUseCase
                     is DomainResult.Failure -> return result.error.toSyncResult()
                 }
             if (server != null && !ProgressMerge.isDeviceNewer(pending.progress, server)) {
-                if (pendingProgressStore.remove(pending)) {
-                    audiobookRepository.recordListeningProgress(
-                        libraryId = pending.libraryId,
-                        audiobookId = pending.audiobookId,
-                        positionSeconds = server.currentTimeSeconds,
-                        isFinished = server.isFinished,
-                    )
-                    pulledProgressEvents.publish(PulledProgress(pending.audiobookId, server))
+                accountDataLock.withLock {
+                    // a save made since owns the book now; the server's older place must not undo it
+                    if (pendingProgressStore.remove(pending)) {
+                        audiobookRepository.recordListeningProgress(
+                            libraryId = pending.libraryId,
+                            audiobookId = pending.audiobookId,
+                            positionSeconds = server.currentTimeSeconds,
+                            isFinished = server.isFinished,
+                        )
+                        pulledProgressEvents.publish(PulledProgress(pending.audiobookId, server))
+                    }
                 }
                 return ProgressSyncResult.DONE
             }
@@ -104,7 +121,12 @@ class SyncPendingProgressUseCase
 
                 is DomainResult.Failure -> {
                     if (result.error == CatalogError.NOT_FOUND) {
-                        pendingProgressStore.remove(pending)
+                        // turned down for good (gone, or no longer the user's): neither queued nor shelved
+                        accountDataLock.withLock {
+                            if (pendingProgressStore.remove(pending)) {
+                                audiobookRepository.dropFromContinueListening(pending.audiobookId)
+                            }
+                        }
                         ProgressSyncResult.DONE
                     } else {
                         result.error.toSyncResult()
@@ -112,6 +134,14 @@ class SyncPendingProgressUseCase
                 }
             }
 
-        private fun CatalogError.toSyncResult(): ProgressSyncResult =
-            if (this == CatalogError.AUTH) ProgressSyncResult.SIGNED_OUT else ProgressSyncResult.RETRY
+        /**
+         * A 401 is the session's end only once it's really gone: the authenticator leaves one in
+         * place when the refresh itself failed for now, and then the queue tries again.
+         */
+        private suspend fun CatalogError.toSyncResult(): ProgressSyncResult =
+            when {
+                this != CatalogError.AUTH -> ProgressSyncResult.RETRY
+                getValidSessionUseCase() != null -> ProgressSyncResult.RETRY
+                else -> ProgressSyncResult.SIGNED_OUT
+            }
     }

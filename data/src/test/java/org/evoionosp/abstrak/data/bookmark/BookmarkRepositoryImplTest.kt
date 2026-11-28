@@ -236,6 +236,25 @@ class BookmarkRepositoryImplTest {
         }
 
     @Test
+    fun `changes aren't sent with a session that no longer speaks for the signed-in account`() =
+        runTest(testDispatcher) {
+            val replaced =
+                BookmarkRepositoryImpl(
+                    database = database,
+                    bookmarkDao = database.bookmarkDao(),
+                    serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
+                    connectivityObserver = connectivity,
+                    clock = WallClock { now++ },
+                    ioDispatcher = testDispatcher,
+                    sessionOwnership = SessionOwnership { false },
+                )
+            replaced.addBookmark(bookmark)
+            assertEquals(BookmarkSyncResult.SIGNED_OUT, replaced.sync(serverRule.baseUrl(), "token", pull = false))
+            assertEquals(0, serverRule.server.requestCount)
+            assertEquals(BookmarkSyncState.PENDING_CREATE, row()?.syncState)
+        }
+
+    @Test
     fun `bookmarks read after the session ended stay out of the database`() =
         runTest(testDispatcher) {
             val signedOut =

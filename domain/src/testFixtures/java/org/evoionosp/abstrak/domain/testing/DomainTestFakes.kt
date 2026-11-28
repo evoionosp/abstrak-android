@@ -89,6 +89,13 @@ class FakeAudiobookRepository(
     val fetchedProgressBooks = mutableListOf<String>()
     val recordedProgress = mutableListOf<RecordedListeningProgress>()
 
+    /** The local Continue Listening shelf as the saves left it: each book's position, finished or reset books off it. */
+    val shelf = LinkedHashMap<String, Double>()
+    val droppedFromShelf = mutableListOf<String>()
+
+    /** Runs before a recording lands, so a test can hold it there. */
+    var beforeRecord: (suspend (RecordedListeningProgress) -> Unit)? = null
+
     fun setAudiobooks(
         libraryId: String,
         books: List<Audiobook>,
@@ -173,7 +180,15 @@ class FakeAudiobookRepository(
         positionSeconds: Double,
         isFinished: Boolean,
     ) {
-        recordedProgress += RecordedListeningProgress(libraryId, audiobookId, positionSeconds, isFinished)
+        val recording = RecordedListeningProgress(libraryId, audiobookId, positionSeconds, isFinished)
+        beforeRecord?.invoke(recording)
+        recordedProgress += recording
+        if (isFinished || positionSeconds <= 0.0) shelf.remove(audiobookId) else shelf[audiobookId] = positionSeconds
+    }
+
+    override suspend fun dropFromContinueListening(audiobookId: String) {
+        droppedFromShelf += audiobookId
+        shelf.remove(audiobookId)
     }
 
     override suspend fun saveProgress(

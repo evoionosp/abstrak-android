@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.bookmark.sync.PendingBookmarksFlusher
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
@@ -73,7 +74,7 @@ class LogoutUserUseCaseTest {
             playerLogoutHandler = playerLogoutHandler,
             sessionStore = sessionStore,
             pendingBookmarksFlusher = pendingBookmarksFlusher,
-            clearAccountData = ClearAccountDataUseCase(downloadStore, coverArtCache, localCatalogCleaner),
+            clearAccountData = ClearAccountDataUseCase(downloadStore, coverArtCache, localCatalogCleaner, AccountDataLock()),
         )
 
     @Test

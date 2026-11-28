@@ -400,6 +400,8 @@ private class FakeAudiobookRepository(
         isFinished: Boolean,
     ) = Unit
 
+    override suspend fun dropFromContinueListening(audiobookId: String) = Unit
+
     override suspend fun saveProgress(
         baseUrl: String,
         accessToken: String,

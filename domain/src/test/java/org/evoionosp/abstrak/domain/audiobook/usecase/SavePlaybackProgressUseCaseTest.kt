@@ -14,6 +14,7 @@ import org.evoionosp.abstrak.domain.auth.model.LoginData
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
@@ -31,6 +32,8 @@ class SavePlaybackProgressUseCaseTest {
     private val repository = FakeAudiobookRepository()
     private val store = FakePendingProgressStore()
     private val scheduler = FakeProgressSyncScheduler()
+    private val sessionStore by lazy { FakeSessionStore(testSession()) }
+    private val lock = AccountDataLock()
 
     @Test
     fun `marks progress finished near the end of the book`() =
@@ -200,14 +203,50 @@ class SavePlaybackProgressUseCaseTest {
         }
 
     @Test
-    fun `does not queue progress the server refused for good`() =
+    fun `a save the server turns down for good leaves the queue and the shelf`() =
         runTest {
-            for (error in listOf(CatalogError.AUTH, CatalogError.NOT_FOUND)) {
-                repository.saveProgressResult = DomainResult.Failure(error)
-                save(absoluteSeconds = 60.0, totalSeconds = TOTAL)
-            }
+            repository.saveProgressResult = DomainResult.Failure(CatalogError.NOT_FOUND)
+            assertEquals(DomainResult.Failure(CatalogError.NOT_FOUND), save(absoluteSeconds = 60.0, totalSeconds = TOTAL))
             assertTrue(store.queued.isEmpty())
+            assertTrue(repository.shelf.isEmpty())
+            assertEquals(listOf("book-1"), repository.droppedFromShelf)
             assertEquals(0, scheduler.scheduleCount)
+        }
+
+    @Test
+    fun `a save answered with a 401 stays queued for when the session comes back`() =
+        runTest {
+            repository.saveProgressResult = DomainResult.Failure(CatalogError.AUTH)
+            save(absoluteSeconds = 60.0, totalSeconds = TOTAL)
+            assertEquals(
+                60.0,
+                store.queued
+                    .single()
+                    .progress.currentTimeSeconds,
+                0.0,
+            )
+            assertEquals(60.0, repository.shelf.getValue("book-1"), 0.0)
+            assertEquals(1, scheduler.scheduleCount)
+        }
+
+    @Test
+    fun `a save whose session ended while it waited writes and sends nothing`() =
+        runTest {
+            sessionStore.clearSession()
+            assertEquals(DomainResult.Failure(CatalogError.AUTH), save(absoluteSeconds = 60.0, totalSeconds = TOTAL))
+            assertTrue(store.queued.isEmpty())
+            assertTrue(repository.recordedProgress.isEmpty())
+            assertTrue(repository.savedProgress.isEmpty())
+        }
+
+    @Test
+    fun `a save made for a sign-in since replaced writes nothing into the next account's data`() =
+        runTest {
+            sessionStore.clearSession()
+            sessionStore.saveSession(testSession().copy(accessToken = "theirs", userId = "user-9"))
+            assertEquals(DomainResult.Failure(CatalogError.AUTH), save(absoluteSeconds = 60.0, totalSeconds = TOTAL))
+            assertTrue(store.queued.isEmpty())
+            assertTrue(repository.shelf.isEmpty())
         }
 
     @Test
@@ -257,8 +296,8 @@ class SavePlaybackProgressUseCaseTest {
     ): DomainResult<Unit> = useCase()(BASE_URL, TOKEN, "lib-1", audiobookId, absoluteSeconds, totalSeconds, SAVED_AT)
 
     private fun useCase(audiobookRepository: AudiobookRepository = repository): SavePlaybackProgressUseCase {
-        val sessionStore = FakeSessionStore(testSession())
         val auth = FakeAuthRepository(LoginResult.Success(LoginData("new-access", "refresh-2", "user-1")))
+        val coordinator = SessionRefreshCoordinator(sessionStore, auth)
         return SavePlaybackProgressUseCase(
             audiobookRepository = audiobookRepository,
             pendingProgressStore = store,
@@ -266,12 +305,15 @@ class SavePlaybackProgressUseCaseTest {
                 SyncPendingProgressUseCase(
                     pendingProgressStore = store,
                     audiobookRepository = repository,
-                    getValidSessionUseCase =
-                        GetValidSessionUseCase(sessionStore, SessionRefreshCoordinator(sessionStore, auth)),
+                    getValidSessionUseCase = GetValidSessionUseCase(sessionStore, coordinator),
                     pulledProgressEvents = PulledProgressEvents(),
+                    sessionOwnership = coordinator,
+                    accountDataLock = lock,
                 ),
             progressSyncScheduler = scheduler,
             calculator = PlaybackPositionCalculator(),
+            sessionOwnership = coordinator,
+            accountDataLock = lock,
         )
     }
 

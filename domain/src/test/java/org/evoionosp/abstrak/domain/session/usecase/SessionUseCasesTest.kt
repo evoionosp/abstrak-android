@@ -1,9 +1,13 @@
 package org.evoionosp.abstrak.domain.session.usecase
 import app.cash.turbine.test
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.bookmark.sync.PendingBookmarksFlusher
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
@@ -135,6 +139,7 @@ class SessionUseCasesTest {
                         DownloadStore { },
                         CoverArtCache { },
                         LocalCatalogCleaner { throw IllegalStateException("disk full") },
+                        AccountDataLock(),
                     ),
             )()
             assertNull(store.session.first())
@@ -142,6 +147,32 @@ class SessionUseCasesTest {
             var cleared = 0
             testSaveSessionUseCase(store, catalogCleaner = { cleared++ })(session.copy(userId = "someone-else"))
             assertEquals(1, cleared)
+        }
+
+    @Test
+    fun `the wipe waits for a progress write already under way`() =
+        runTest {
+            val lock = AccountDataLock()
+            val writing = CompletableDeferred<Unit>()
+            val finish = CompletableDeferred<Unit>()
+            val events = mutableListOf<String>()
+            val write =
+                launch {
+                    lock.withLock {
+                        writing.complete(Unit)
+                        finish.await()
+                        events += "write"
+                    }
+                }
+            writing.await()
+            val wipe =
+                launch { ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, LocalCatalogCleaner { events += "wipe" }, lock)() }
+            advanceUntilIdle()
+            assertEquals(emptyList<String>(), events)
+            finish.complete(Unit)
+            write.join()
+            wipe.join()
+            assertEquals(listOf("write", "wipe"), events)
         }
 
     @Test
@@ -200,6 +231,6 @@ class SessionUseCasesTest {
             playerLogoutHandler = PlayerLogoutHandler { },
             sessionStore = sessionStore,
             pendingBookmarksFlusher = PendingBookmarksFlusher { },
-            clearAccountData = ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, LocalCatalogCleaner { }),
+            clearAccountData = ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, LocalCatalogCleaner { }, AccountDataLock()),
         )
 }

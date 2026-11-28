@@ -9,6 +9,7 @@ import org.evoionosp.abstrak.domain.auth.repository.AuthRepository
 import org.evoionosp.abstrak.domain.bookmark.repository.BookmarkRepository
 import org.evoionosp.abstrak.domain.bookmark.sync.BookmarkSyncScheduler
 import org.evoionosp.abstrak.domain.bookmark.usecase.SchedulePendingBookmarkSyncUseCase
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
@@ -78,7 +79,17 @@ fun testSaveSessionUseCase(
 ): SaveSessionUseCase =
     SaveSessionUseCase(
         sessionStore = sessionStore,
-        clearAccountData = ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, catalogCleaner),
-        schedulePendingProgressSync = SchedulePendingProgressSyncUseCase(pendingProgressStore, progressSyncScheduler),
+        clearAccountData =
+            ClearAccountDataUseCase(
+                DownloadStore { },
+                CoverArtCache { },
+                catalogCleaner,
+                AccountDataLock(),
+            ),
+        schedulePendingProgressSync =
+            SchedulePendingProgressSyncUseCase(
+                pendingProgressStore,
+                progressSyncScheduler,
+            ),
         schedulePendingBookmarkSync = SchedulePendingBookmarkSyncUseCase(bookmarkRepository, bookmarkSyncScheduler),
     )

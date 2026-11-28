@@ -440,8 +440,11 @@ class AudiobookRepositoryImpl
                     )
                 } catch (exception: HttpException) {
                     when (exception.code()) {
-                        404 -> DomainResult.Success(null)
-                        401, 403 -> DomainResult.Failure(CatalogError.AUTH)
+                        // no progress to read: none yet, the book is gone, or it's no longer the user's
+                        403, 404 -> DomainResult.Success(null)
+
+                        401 -> DomainResult.Failure(CatalogError.AUTH)
+
                         else -> DomainResult.Failure(CatalogError.UNKNOWN)
                     }
                 } catch (exception: IllegalArgumentException) {
@@ -486,6 +489,18 @@ class AudiobookRepositoryImpl
             }
         }
 
+        override suspend fun dropFromContinueListening(audiobookId: String) {
+            withContext(ioDispatcher) {
+                try {
+                    continueListeningDao.deleteByAudiobookId(audiobookId)
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: Exception) {
+                    Log.w(TAG, "Dropping $audiobookId from Continue Listening failed", exception)
+                }
+            }
+        }
+
         override suspend fun saveProgress(
             baseUrl: String,
             accessToken: String,
@@ -524,22 +539,10 @@ class AudiobookRepositoryImpl
                     if (response.isSuccessful) {
                         DomainResult.Success(Unit)
                     } else {
-                        val error =
-                            when (response.code()) {
-                                401, 403 -> CatalogError.AUTH
-                                404 -> CatalogError.NOT_FOUND
-                                else -> CatalogError.UNKNOWN
-                            }
-                        DomainResult.Failure(error)
+                        DomainResult.Failure(saveProgressError(response.code()))
                     }
                 } catch (exception: HttpException) {
-                    val error =
-                        when (exception.code()) {
-                            401, 403 -> CatalogError.AUTH
-                            404 -> CatalogError.NOT_FOUND
-                            else -> CatalogError.UNKNOWN
-                        }
-                    DomainResult.Failure(error)
+                    DomainResult.Failure(saveProgressError(exception.code()))
                 } catch (exception: IllegalArgumentException) {
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 } catch (exception: IOException) {
@@ -551,6 +554,17 @@ class AudiobookRepositoryImpl
                 }
             }
         }
+
+        /**
+         * A 403 says this user may not have the book (any more), which no retry changes: like a
+         * 404 it turns the save down for good, rather than reading as a session to sign in again.
+         */
+        private fun saveProgressError(code: Int): CatalogError =
+            when (code) {
+                401 -> CatalogError.AUTH
+                403, 404 -> CatalogError.NOT_FOUND
+                else -> CatalogError.UNKNOWN
+            }
 
         private suspend fun markSyncFailure(
             libraryId: String,

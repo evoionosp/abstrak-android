@@ -25,6 +25,7 @@ import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.domain.library.repository.LibraryRepository
 import org.evoionosp.abstrak.domain.library.usecase.BootstrapHomeCatalogUseCase
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
@@ -304,7 +305,7 @@ private fun logoutUseCase(sessionStore: SessionStore) =
         playerLogoutHandler = PlayerLogoutHandler { },
         sessionStore = sessionStore,
         pendingBookmarksFlusher = PendingBookmarksFlusher { },
-        clearAccountData = ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, LocalCatalogCleaner { }),
+        clearAccountData = ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, LocalCatalogCleaner { }, AccountDataLock()),
     )
 
 private class FakeLibraryRepository(
@@ -388,6 +389,8 @@ private class FakeAudiobookRepository(
         positionSeconds: Double,
         isFinished: Boolean,
     ) = Unit
+
+    override suspend fun dropFromContinueListening(audiobookId: String) = Unit
 
     override suspend fun saveProgress(
         baseUrl: String,

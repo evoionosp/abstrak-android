@@ -167,6 +167,8 @@ class BookmarkRepositoryImpl
                     val pending = bookmarkDao.getPending()
                     if (pending.isEmpty()) break
                     for (row in pending) {
+                        // a change made under another sign-in isn't this session's to send
+                        if (!sessionOwnership.isCurrent(accessToken)) return@withContext BookmarkSyncResult.SIGNED_OUT
                         when (send(service, authorization, row)) {
                             SendOutcome.SETTLED -> Unit
                             SendOutcome.RETRY -> return@withContext BookmarkSyncResult.RETRY

@@ -113,6 +113,17 @@ class BookmarkUseCasesTest {
         }
 
     @Test
+    fun `a run that ends signed out while a session is still there tries again`() =
+        runTest {
+            repository.pendingChanges = true
+            repository.syncResult = BookmarkSyncResult.SIGNED_OUT
+            // a 401 the authenticator couldn't fix for now: the session is still there
+            assertEquals(BookmarkSyncResult.RETRY, SyncBookmarksUseCase(repository, getValidSession())(pull = false))
+            val endsSignedOut = mockk<GetValidSessionUseCase> { coEvery { this@mockk.invoke() } returnsMany listOf(session, null) }
+            assertEquals(BookmarkSyncResult.SIGNED_OUT, SyncBookmarksUseCase(repository, endsSignedOut)(pull = false))
+        }
+
+    @Test
     fun `a refresh that can't reach the server leaves the queued changes to the background sync`() =
         runTest {
             repository.pendingChanges = true

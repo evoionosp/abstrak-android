@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.evoionosp.abstrak.domain.bookmark.sync.PendingBookmarksFlusher
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
@@ -120,7 +121,13 @@ class ProfileViewModelTest {
                 playerLogoutHandler = playerLogoutHandler,
                 sessionStore = sessionStore,
                 pendingBookmarksFlusher = PendingBookmarksFlusher { },
-                clearAccountData = ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, LocalCatalogCleaner { }),
+                clearAccountData =
+                    ClearAccountDataUseCase(
+                        DownloadStore { },
+                        CoverArtCache { },
+                        LocalCatalogCleaner { },
+                        AccountDataLock(),
+                    ),
             ),
     )
 

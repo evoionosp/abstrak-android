@@ -528,6 +528,39 @@ class AudiobookRepositoryImplTest {
         }
 
     @Test
+    fun `a 403 turns progress down for good instead of reading as a session to sign in again`() =
+        runTest(testDispatcher) {
+            serverRule.enqueueJson(403, "{}")
+            assertEquals(
+                DomainResult.Success(null),
+                repository.fetchProgress(baseUrl = serverRule.baseUrl(), accessToken = "token", audiobookId = "item1"),
+            )
+            serverRule.enqueueJson(403, "{}")
+            assertEquals(
+                DomainResult.Failure(CatalogError.NOT_FOUND),
+                repository.saveProgress(
+                    baseUrl = serverRule.baseUrl(),
+                    accessToken = "token",
+                    audiobookId = "item1",
+                    progress = PlaybackProgress(1.0, 2.0, false),
+                ),
+            )
+        }
+
+    @Test
+    fun `dropping a book from Continue Listening leaves the rest of the shelf`() =
+        runTest(testDispatcher) {
+            repository.recordListeningProgress("lib1", "item1", 60.0, isFinished = false)
+            repository.recordListeningProgress("lib1", "item2", 90.0, isFinished = false)
+            repository.dropFromContinueListening("item1")
+            val shelf =
+                database.openHelper.readableDatabase
+                    .query("SELECT audiobookId FROM continue_listening_items")
+                    .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+            assertEquals(listOf("item2"), shelf)
+        }
+
+    @Test
     fun `saveProgress sends when the position was recorded as lastUpdate`() =
         runTest(testDispatcher) {
             serverRule.enqueueJson(200, "{}")

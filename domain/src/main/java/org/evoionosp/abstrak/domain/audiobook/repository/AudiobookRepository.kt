@@ -57,6 +57,12 @@ interface AudiobookRepository {
         isFinished: Boolean,
     )
 
+    /**
+     * Takes a book off the local Continue Listening shelf: the server turned down its progress for
+     * good (the book is gone, or the user may no longer have it), so its shelf won't list it either.
+     */
+    suspend fun dropFromContinueListening(audiobookId: String)
+
     suspend fun saveProgress(
         baseUrl: String,
         accessToken: String,

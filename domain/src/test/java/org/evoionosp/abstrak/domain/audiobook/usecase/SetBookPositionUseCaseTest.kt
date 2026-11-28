@@ -8,6 +8,7 @@ import org.evoionosp.abstrak.domain.auth.model.LoginData
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
@@ -26,6 +27,7 @@ class SetBookPositionUseCaseTest {
     private val repository = FakeAudiobookRepository()
     private val store = FakePendingProgressStore()
     private val scheduler = FakeProgressSyncScheduler()
+    private val lock = AccountDataLock()
 
     @Test
     fun `marking finished saves the book at its end, finished, stamped now, and takes it off the shelf`() =
@@ -95,7 +97,8 @@ class SetBookPositionUseCaseTest {
     private fun useCase(signedIn: Boolean = true): SetBookPositionUseCase {
         val sessionStore = FakeSessionStore(if (signedIn) session() else null)
         val auth = FakeAuthRepository(LoginResult.Success(LoginData("new-access", "refresh-2", "user-1")))
-        val getValidSession = GetValidSessionUseCase(sessionStore, SessionRefreshCoordinator(sessionStore, auth))
+        val coordinator = SessionRefreshCoordinator(sessionStore, auth)
+        val getValidSession = GetValidSessionUseCase(sessionStore, coordinator)
         return SetBookPositionUseCase(
             savePlaybackProgress =
                 SavePlaybackProgressUseCase(
@@ -107,9 +110,13 @@ class SetBookPositionUseCaseTest {
                             audiobookRepository = repository,
                             getValidSessionUseCase = getValidSession,
                             pulledProgressEvents = PulledProgressEvents(),
+                            sessionOwnership = coordinator,
+                            accountDataLock = lock,
                         ),
                     progressSyncScheduler = scheduler,
                     calculator = PlaybackPositionCalculator(),
+                    sessionOwnership = coordinator,
+                    accountDataLock = lock,
                 ),
             getValidSessionUseCase = getValidSession,
             pendingProgressStore = store,

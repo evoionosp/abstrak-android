@@ -11,12 +11,18 @@ import org.evoionosp.abstrak.domain.audiobook.repository.PendingProgressStore
 import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSyncScheduler
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.session.AccountDataLock
+import org.evoionosp.abstrak.domain.session.SessionOwnership
 
 /**
  * Saves where a book is, on the device first and to the server, queued when it can't be reached.
  * One save runs at a time, and a save read before the newest one already made for its book (a
  * playback save that was still waiting when the book was reset or marked finished) is dropped, so
  * an older place can never overwrite a newer one, here or on the server.
+ *
+ * The device's writes (the Continue Listening shelf, then the queued row) happen together under
+ * [AccountDataLock], and only while the save's session still speaks for the signed-in account: a
+ * save still waiting when its account signed out, or another signed in, writes nothing.
  */
 @Singleton
 class SavePlaybackProgressUseCase
@@ -27,6 +33,8 @@ class SavePlaybackProgressUseCase
         private val syncPendingProgress: SyncPendingProgressUseCase,
         private val progressSyncScheduler: ProgressSyncScheduler,
         private val calculator: PlaybackPositionCalculator,
+        private val sessionOwnership: SessionOwnership,
+        private val accountDataLock: AccountDataLock,
     ) {
         private val mutex = Mutex()
 
@@ -80,12 +88,6 @@ class SavePlaybackProgressUseCase
             finishedAtMillis: Long?,
         ): DomainResult<Unit> {
             val isFinished = calculator.isFinished(absoluteSeconds, totalSeconds)
-            audiobookRepository.recordListeningProgress(
-                libraryId = libraryId,
-                audiobookId = audiobookId,
-                positionSeconds = absoluteSeconds,
-                isFinished = isFinished,
-            )
             val progress =
                 PlaybackProgress(
                     currentTimeSeconds = absoluteSeconds,
@@ -94,10 +96,22 @@ class SavePlaybackProgressUseCase
                     lastUpdateMillis = updatedAtMillis,
                     finishedAtMillis = if (isFinished) finishedAtMillis ?: updatedAtMillis else null,
                 )
-            val alreadyQueued = pendingProgressStore.get(audiobookId) != null
-            // Device first: the save is queued before it's sent, so a send that's cancelled or a
-            // process that dies mid-request still goes out later. A delivered save leaves the queue.
-            pendingProgressStore.put(libraryId, audiobookId, progress)
+            val alreadyQueued =
+                accountDataLock.withLock {
+                    // signed out, or someone else signed in, while this save waited: it's no one's now
+                    if (!sessionOwnership.isCurrent(accessToken)) return@withLock null
+                    audiobookRepository.recordListeningProgress(
+                        libraryId = libraryId,
+                        audiobookId = audiobookId,
+                        positionSeconds = absoluteSeconds,
+                        isFinished = isFinished,
+                    )
+                    val queuedBefore = pendingProgressStore.get(audiobookId) != null
+                    // Device first: the save is queued before it's sent, so a send that's cancelled or a
+                    // process that dies mid-request still goes out later. A delivered save leaves the queue.
+                    pendingProgressStore.put(libraryId, audiobookId, progress)
+                    queuedBefore
+                } ?: return DomainResult.Failure(CatalogError.AUTH)
             if (alreadyQueued) {
                 progressSyncScheduler.schedule()
                 return when (syncPendingProgress(audiobookId)) {
@@ -115,16 +129,30 @@ class SavePlaybackProgressUseCase
                 )
             val queued = PendingProgress(libraryId, audiobookId, progress)
             when {
-                result is DomainResult.Failure && result.error.isWorthRetrying() -> progressSyncScheduler.schedule()
+                result is DomainResult.Success -> {
+                    pendingProgressStore.remove(queued)
+                }
 
-                // sent, or turned down for good (no access, the book is gone): nothing left to send
-                else -> pendingProgressStore.remove(queued)
+                // Turned down for good: the book is gone, or the user may no longer have it. It leaves
+                // the shelf too, as it will the server's, unless a newer save took the row meanwhile.
+                (result as DomainResult.Failure).error == CatalogError.NOT_FOUND -> {
+                    accountDataLock.withLock {
+                        if (pendingProgressStore.remove(
+                                queued,
+                            )
+                        ) {
+                            audiobookRepository.dropFromContinueListening(audiobookId)
+                        }
+                    }
+                }
+
+                // Kept for later: offline, a failing server, or a 401 the authenticator couldn't fix
+                // now. The session may come back (a refresh that failed for now, the same account
+                // signing in again), and the save with it; another account's sign-in removes it.
+                else -> {
+                    progressSyncScheduler.schedule()
+                }
             }
             return result
         }
-
-        private fun CatalogError.isWorthRetrying(): Boolean =
-            this == CatalogError.CONNECTIVITY_UNAVAILABLE ||
-                this == CatalogError.NETWORK ||
-                this == CatalogError.UNKNOWN
     }
