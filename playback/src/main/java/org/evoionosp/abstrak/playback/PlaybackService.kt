@@ -87,15 +87,22 @@ class PlaybackService : MediaLibraryService() {
         override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
-        ): MediaSession.ConnectionResult =
-            MediaSession.ConnectionResult
+        ): MediaSession.ConnectionResult {
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+            // bookmarking is for the media notification and lock screen, car and watch apps and the
+            // app itself, not for any app that connects
+            if (session.isMediaNotificationController(controller) ||
+                session.isAutoCompanionController(controller) ||
+                session.isAutomotiveController(controller) ||
+                controller.isTrusted
+            ) {
+                commands.add(PlaybackCommands.ADD_BOOKMARK)
+            }
+            return MediaSession.ConnectionResult
                 .AcceptedResultBuilder(session)
-                .setAvailableSessionCommands(
-                    MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
-                        .buildUpon()
-                        .add(PlaybackCommands.ADD_BOOKMARK)
-                        .build(),
-                ).build()
+                .setAvailableSessionCommands(commands.build())
+                .build()
+        }
 
         override fun onCustomCommand(
             session: MediaSession,
