@@ -184,7 +184,14 @@ class BookDetailsViewModel
             val totalSeconds: Double,
             val isFinished: Boolean,
             val pendingDelete: DeleteDownloadTarget?,
+            val chapterStates: List<DownloadUiState> = emptyList(),
         )
+
+        // computed when the chapters, tracks or downloads change, not on every playback tick
+        private val chapterDownloadStates: Flow<List<DownloadUiState>> =
+            combine(chapters, tracks, downloads, totalSeconds) { chapterList, trackList, downloadList, total ->
+                chapterDownloads.states(chapterList, trackList, downloadList, total)
+            }
 
         private val downloadInputs: StateFlow<DownloadInputs> =
             combine(
@@ -195,11 +202,12 @@ class BookDetailsViewModel
                 pendingDelete,
             ) { trackList, downloadList, total, finished, deleteTarget ->
                 DownloadInputs(trackList, downloadList, total, finished, deleteTarget)
-            }.stateIn(
-                viewModelScope,
-                SharingStarted.WhileSubscribed(5_000),
-                DownloadInputs(emptyList(), emptyList(), 0.0, false, null),
-            )
+            }.combine(chapterDownloadStates) { inputs, states -> inputs.copy(chapterStates = states) }
+                .stateIn(
+                    viewModelScope,
+                    SharingStarted.WhileSubscribed(5_000),
+                    DownloadInputs(emptyList(), emptyList(), 0.0, false, null),
+                )
         val uiState: StateFlow<BookDetailsUiState> =
             combine(
                 playbackConnection.playbackState,
@@ -225,13 +233,7 @@ class BookDetailsViewModel
                     isPlaying = isPlayingBook && playback.isPlaying,
                     currentChapterIndex = positionCalculator.chapterIndexAt(progress, chapterList),
                     totalSeconds = inputs.totalSeconds,
-                    chapterDownloads =
-                        chapterDownloads.states(
-                            chapterList,
-                            inputs.tracks,
-                            inputs.downloads,
-                            inputs.totalSeconds,
-                        ),
+                    chapterDownloads = inputs.chapterStates,
                     bookDownload =
                         bookDownloadUiState(
                             chapters = chapterList,

@@ -43,6 +43,7 @@ import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadAction
 import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadBook
 import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloads
 import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadTarget
+import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarAction
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
@@ -109,6 +110,12 @@ class NowPlayingViewModel
         private val playingDownloads: Flow<List<TrackDownload>> =
             playingBookId.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else chapterDownloads.observe(id) }
         private var detailJob: Job? = null
+
+        // computed when the book's chapters, tracks or downloads change, not on every playback tick
+        private val chapterDownloadStates: Flow<List<DownloadUiState>> =
+            combine(chapters, tracks, playingDownloads, totalSeconds) { chapterList, trackList, downloads, total ->
+                chapterDownloads.states(chapterList, trackList, downloads, total)
+            }
         val uiState: StateFlow<NowPlayingUiState> =
             combine(
                 playbackConnection.playbackState,
@@ -120,20 +127,14 @@ class NowPlayingViewModel
                 nowPlayingUiState(playback, total, chapterList, positionCalculator, playerPreferences)
                     .copy(bookmarks = bookmarkState.bookmarks, bookmarkToRename = bookmarkState.toRename)
             }.combine(
-                combine(tracks, playingDownloads, pendingChapterDelete, ::Triple),
-            ) { state, (trackList, downloads, deleting) ->
+                combine(chapterDownloadStates, pendingChapterDelete, playFrom.target, ::Triple),
+            ) { state, (downloadStates, deleting, playFromTarget) ->
                 state.copy(
-                    chapterDownloads =
-                        chapterDownloads.states(
-                            state.chapters,
-                            trackList,
-                            downloads,
-                            state.totalSeconds,
-                        ),
+                    chapterDownloads = downloadStates,
                     pendingChapterDelete = deleting,
+                    pendingPlayFrom = playFromTarget,
                 )
-            }.combine(playFrom.target) { state, target -> state.copy(pendingPlayFrom = target) }
-                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NowPlayingUiState())
+            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NowPlayingUiState())
 
         init {
             viewModelScope.launch {
