@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -133,7 +134,8 @@ internal fun PlayerSeekBar(
             )
         } else {
             val sliderState = rememberSliderState(value = displayFraction)
-            if (dragValue == null) sliderState.value = displayFraction
+            // follows playback outside of composition, and only while not being dragged
+            SideEffect { if (dragValue == null) sliderState.value = displayFraction }
             Slider(
                 state = sliderState,
                 onValueChange = { newFraction ->
