@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import coil.Coil
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.materialkolor.hct.Hct
 import com.materialkolor.quantize.QuantizerCelebi
@@ -72,6 +73,9 @@ internal fun rememberArtColorsLoad(request: ImageRequest): ArtColorsLoad {
                                 .newBuilder()
                                 .allowHardware(false)
                                 .size(SAMPLE_DECODE_PX, SAMPLE_DECODE_PX)
+                                // a tiny decode, kept apart from the cover's own cache entry: the
+                                // colors are cached on their own, and it would replace the full cover
+                                .memoryCachePolicy(CachePolicy.DISABLED)
                                 .build(),
                         )
                     (result.drawable as? BitmapDrawable)?.bitmap?.let(::artColorsOf)
