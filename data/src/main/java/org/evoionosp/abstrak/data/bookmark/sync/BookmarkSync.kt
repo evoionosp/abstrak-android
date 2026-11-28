@@ -54,6 +54,9 @@ class WorkManagerBookmarkSyncScheduler
         private val workManager: WorkManager by lazy { WorkManager.getInstance(context) }
 
         override fun schedule() {
+            // Appended, not kept: a run already sending won't see a change made after it read the
+            // queue, so the change gets a run of its own after it. The extra runs are cheap: the
+            // worker only sends, and returns before any request when nothing is pending.
             workManager.enqueueUniqueWork(UNIQUE_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, syncRequest())
         }
 
