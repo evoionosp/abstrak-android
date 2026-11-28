@@ -143,6 +143,19 @@ class PlaybackConnection
 
         /** True while this class pauses the player itself and saves for that pause on its own. */
         private var pausingHere = false
+
+        /**
+         * True while this class seeks the player itself: it saves for that seek on its own, once, or
+         * not at all for a move to pulled progress, so the player's own seek event mustn't save it.
+         */
+        private var seekingHere = false
+
+        /**
+         * The loaded book sits where pulled progress put it, and nothing here has moved it since: the
+         * server already has that place, dated when it was listened to, so saving it again (a pause,
+         * a stop, switching books) would only echo it stamped now.
+         */
+        private var atPulledPlace = false
         private val finishedChapters = mutableSetOf<Int>()
         private var autoDeleteFinishedDownloads: Boolean = false
 
@@ -180,7 +193,9 @@ class PlaybackConnection
                     // Already there, as with an echo of a save made here: nothing to move or say.
                     if (abs(target - currentAbsoluteSeconds(controller)) < SAME_POSITION_SECONDS) return@collect
                     val position = calculator.resolveSeekPosition(target, currentTracks)
-                    controller.seekTo(position.trackIndex, position.offsetMs)
+                    // the server has this place already, dated when it was listened to: no save
+                    seekHere { controller.seekTo(position.trackIndex, position.offsetMs) }
+                    atPulledPlace = true
                     restartListeningSample(target)
                     _playbackState.update { it.copy(currentBookPositionSeconds = target) }
                     _notices.trySend(PlaybackNotice.MovedToServerProgress(target))
@@ -296,6 +311,7 @@ class PlaybackConnection
                 calculator.totalDurationSeconds(audiobook, detail.tracks)
             restartListeningSample(startSeconds)
             positionUpdatedAtMs = lastTickAtMs
+            atPulledPlace = false
             finishedChapters.clear()
             secondsSinceServerSave = 0
             secondsPlayedSinceLoad = 0
@@ -468,6 +484,7 @@ class PlaybackConnection
             if (currentTracks.isEmpty()) return null
             if (controller.currentMediaItemIndex == C.INDEX_UNSET) return null
             if (!force && secondsPlayedSinceLoad < ProgressSyncPolicy.INTERVAL_SECONDS) return null
+            if (atPulledPlace) return null
             val absoluteSeconds = currentAbsoluteSeconds(controller)
             val takenAtMs = clock.nowMs()
             markPositionUpdated(takenAtMs)
@@ -587,6 +604,7 @@ class PlaybackConnection
             currentTracks = emptyList()
             currentTotalDurationSeconds = 0.0
             positionUpdatedAtMs = 0L
+            atPulledPlace = false
             finishedChapters.clear()
             secondsSinceServerSave = 0
             secondsPlayedSinceLoad = 0
@@ -602,9 +620,33 @@ class PlaybackConnection
 
         fun seekTo(positionMs: Long) {
             val controller = controllerForSeek() ?: return
-            controller.seekTo(positionMs)
-            restartListeningSample(currentAbsoluteSeconds(controller))
+            seekAndSave(controller) { controller.seekTo(positionMs) }
+        }
+
+        /** Runs [seek], a seek this class makes on the player, so the player's own seek event doesn't save it too. */
+        private inline fun seekHere(seek: () -> Unit) {
+            seekingHere = true
+            try {
+                seek()
+            } finally {
+                seekingHere = false
+            }
+        }
+
+        /**
+         * A seek the listener asked for: a new place, landing at [landsAtSeconds] in the book (read
+         * from the player when not given), that isn't listening, and is saved once.
+         */
+        private inline fun seekAndSave(
+            controller: Player,
+            landsAtSeconds: Double? = null,
+            seek: () -> Unit,
+        ) {
+            seekHere(seek)
+            atPulledPlace = false
+            restartListeningSample(landsAtSeconds ?: currentAbsoluteSeconds(controller))
             markPositionUpdated()
+            saveCurrentProgressAsync()
         }
 
         /** A seek isn't listening: the next sample measures from where it landed, so it can't finish a chapter. */
@@ -625,14 +667,14 @@ class PlaybackConnection
             val controller = controllerForSeek() ?: return
             if (expectedAudiobookId != null && expectedAudiobookId != currentAudiobookId) return
             if (currentTracks.isEmpty()) {
-                controller.seekTo((absoluteSeconds * 1000).toLong().coerceAtLeast(0L))
+                seekHere { controller.seekTo((absoluteSeconds * 1000).toLong().coerceAtLeast(0L)) }
                 return
             }
             val target = calculator.resolveSeekPosition(absoluteSeconds, currentTracks)
-            controller.seekTo(target.trackIndex, target.offsetMs)
-            restartListeningSample(absoluteSeconds)
-            markPositionUpdated()
-            saveCurrentProgressAsync()
+            seekAndSave(
+                controller,
+                landsAtSeconds = absoluteSeconds,
+            ) { controller.seekTo(target.trackIndex, target.offsetMs) }
         }
 
         fun skipToNextChapter(chapters: List<AudiobookChapter>) {
@@ -659,16 +701,12 @@ class PlaybackConnection
 
         fun seekForward(amountMs: Long = SEEK_FORWARD_MS) {
             val controller = controllerForSeek() ?: return
-            controller.seekTo(controller.currentPosition + amountMs)
-            restartListeningSample(currentAbsoluteSeconds(controller))
-            markPositionUpdated()
+            seekAndSave(controller) { controller.seekTo(controller.currentPosition + amountMs) }
         }
 
         fun seekBackward(amountMs: Long = SEEK_BACKWARD_MS) {
             val controller = controllerForSeek() ?: return
-            controller.seekTo((controller.currentPosition - amountMs).coerceAtLeast(0))
-            restartListeningSample(currentAbsoluteSeconds(controller))
-            markPositionUpdated()
+            seekAndSave(controller) { controller.seekTo((controller.currentPosition - amountMs).coerceAtLeast(0)) }
         }
 
         private fun startProgressUpdateLoop() {
@@ -725,6 +763,7 @@ class PlaybackConnection
                 }
             }
             if (controller.isPlaying && currentAudiobookId != null) {
+                atPulledPlace = false
                 markPositionUpdated(nowMs)
                 secondsPlayedSinceLoad++
                 secondsSinceServerSave++
@@ -829,13 +868,14 @@ class PlaybackConnection
                 if (!playWhenReady && !pausingHere) saveCurrentProgressAsync()
             }
 
-            // so is a seek from outside the app's own controls
+            // so is a seek from outside the app's own controls (the app's own save themselves)
             override fun onPositionDiscontinuity(
                 oldPosition: Player.PositionInfo,
                 newPosition: Player.PositionInfo,
                 reason: Int,
             ) {
-                if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+                if (reason != Player.DISCONTINUITY_REASON_SEEK || seekingHere) return
+                atPulledPlace = false
                 mediaController?.let { restartListeningSample(currentAbsoluteSeconds(it)) }
                 markPositionUpdated()
                 saveCurrentProgressAsync()

@@ -260,6 +260,53 @@ class PlaybackConnectionTest {
         }
 
     @Test
+    fun `moving a paused book to pulled progress saves nothing back, and neither do pausing or stopping there`() =
+        runTest {
+            val clock = ManualClock()
+            val graph = graph(clock = clock)
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            reportOwnSeeks(graph)
+            graph.pulledProgress.publish(PulledProgress("book-1", progressAt(250.0, updatedAt = clock.timeMs + 1)))
+            runCurrent()
+            verify { graph.controller.seekTo(2, 50_000L) }
+            // the server already has that place, dated when it was listened to: an echo would date it now
+            graph.connection.pause()
+            graph.connection.stopPlayback()
+            runCurrent()
+            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `after a move to pulled progress, listening on saves again`() =
+        runTest {
+            val clock = ManualClock()
+            val graph = graph(clock = clock)
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            reportOwnSeeks(graph)
+            graph.pulledProgress.publish(PulledProgress("book-1", progressAt(250.0, updatedAt = clock.timeMs + 1)))
+            runCurrent()
+            listenPastSaveWait(graph, clearSaves = false)
+            coVerify(exactly = 1) { graph.saveProgress(any(), any(), "lib-1", "book-1", 250.0, 300.0, any(), any()) }
+        }
+
+    @Test
+    fun `a seek after a move to pulled progress saves the new place`() =
+        runTest {
+            val clock = ManualClock()
+            val graph = graph(clock = clock)
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            reportOwnSeeks(graph)
+            graph.pulledProgress.publish(PulledProgress("book-1", progressAt(250.0, updatedAt = clock.timeMs + 1)))
+            runCurrent()
+            graph.connection.seekBackward()
+            runCurrent()
+            coVerify(exactly = 1) { graph.saveProgress(any(), any(), "lib-1", "book-1", 235.0, 300.0, any(), any()) }
+        }
+
+    @Test
     fun `server progress no newer than the loaded book's leaves it where it is`() =
         runTest {
             val clock = ManualClock()
@@ -903,6 +950,23 @@ class PlaybackConnectionTest {
         }
 
     @Test
+    fun `a seek made in the app saves once, though the player reports it too`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            reportOwnSeeks(graph)
+            graph.connection.seekToBookSeconds(250.0)
+            runCurrent()
+            coVerify(exactly = 1) { graph.saveProgress(any(), any(), "lib-1", "book-1", 250.0, 300.0, any(), any()) }
+            graph.connection.seekForward()
+            graph.connection.skipToPreviousChapter(testChapters())
+            graph.connection.seekTo(10_000L)
+            runCurrent()
+            coVerify(exactly = 4) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        }
+
+    @Test
     fun `seekToBookSeconds without tracks seeks raw milliseconds`() =
         runTest {
             val graph = graph()
@@ -1495,12 +1559,37 @@ class PlaybackConnectionTest {
         clearMocks(graph.saveProgress, graph.controller, answers = false)
     }
 
-    private fun TestScope.listenPastSaveWait(graph: Graph) {
+    private fun TestScope.listenPastSaveWait(
+        graph: Graph,
+        clearSaves: Boolean = true,
+    ) {
         every { graph.controller.isPlaying } returns true
         advanceTimeBy(ProgressSyncPolicy.INTERVAL_SECONDS * 1_000L)
         runCurrent()
         every { graph.controller.isPlaying } returns false
-        clearMocks(graph.saveProgress, answers = false)
+        if (clearSaves) clearMocks(graph.saveProgress, answers = false)
+    }
+
+    /**
+     * Makes the mocked player behave like a real controller on a seek: it lands where it was sent
+     * and tells its listeners about the seek while seeking, the app's own seeks included.
+     */
+    private fun reportOwnSeeks(graph: Graph) {
+        val listener = graph.connection.PlayerListener()
+        val position = mockk<Player.PositionInfo>(relaxed = true)
+
+        fun landAt(
+            index: Int,
+            offsetMs: Long,
+        ) {
+            every { graph.controller.currentMediaItemIndex } returns index
+            every { graph.controller.currentPosition } returns offsetMs
+            listener.onPositionDiscontinuity(position, position, Player.DISCONTINUITY_REASON_SEEK)
+        }
+        every { graph.controller.seekTo(any<Int>(), any<Long>()) } answers { landAt(firstArg(), secondArg()) }
+        every { graph.controller.seekTo(any<Long>()) } answers {
+            landAt(graph.controller.currentMediaItemIndex, firstArg<Long>().coerceAtLeast(0L))
+        }
     }
 
     private class FakeConnector(
