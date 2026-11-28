@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.presentation.bookdetails.components
 
+import android.icu.text.ListFormatter
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -123,7 +124,8 @@ private fun narratorsLabel(narrators: List<String>): String? =
         }
 
         narrators.size <= NAMED_NARRATORS + 1 -> {
-            narrators.joinToString(", ")
+            // "A, B, and C" as the language joins a list
+            ListFormatter.getInstance().format(narrators)
         }
 
         else -> {
