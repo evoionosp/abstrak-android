@@ -18,7 +18,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.home.HomeUiState
@@ -99,6 +101,40 @@ class LibraryScreenTest {
         composeRule.waitForIdle()
         val listTop = composeRule.onNodeWithText(header).getUnclippedBoundsInRoot().top
         assertEquals(tilesTop, listTop)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-port")
+    fun `a phone in portrait shows three tiles a row`() {
+        showLibrary(HomeUiState(audiobooks = twelveBooks()).withLibrary())
+        val row = firstRowOfTiles()
+        assertEquals(3, row.size)
+        // the grid's width, less its padding either side and the gaps, shared by the three
+        row.forEach { assertEquals((411 - 32 - 2 * 12) / 3f, (it.right - it.left).value, 1f) }
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land")
+    fun `a phone in landscape shows more tiles a row, as big as in portrait`() {
+        showLibrary(HomeUiState(audiobooks = twelveBooks()).withLibrary())
+        val row = firstRowOfTiles()
+        assertEquals(7, row.size)
+        row.forEach { tile ->
+            val width = tile.right - tile.left
+            assertEquals((891 - 32 - 6 * 12) / 7f, width.value, 1f)
+            assertTrue("$width", width >= LibraryGridDefaults.MinTileWidth)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land")
+    fun `in landscape the list still shows a book a line, across the width`() {
+        isGridView = false
+        showLibrary(HomeUiState(audiobooks = twelveBooks()).withLibrary())
+        val first = boundsOf("Book 1")
+        val second = boundsOf("Book 2")
+        assertTrue(second.top >= first.bottom)
+        assertEquals((891 - 32).toFloat(), (first.right - first.left).value, 1f)
     }
 
     @Test
@@ -234,6 +270,16 @@ class LibraryScreenTest {
             .getUnclippedBoundsInRoot()
 
     private fun boundsOf(text: String) = composeRule.onNodeWithText(text).getUnclippedBoundsInRoot()
+
+    private fun twelveBooks() = (1..12).map { book("b$it", "Book $it", "Author $it") }
+
+    /** The bounds of the tiles in the grid's first row, start to end. */
+    private fun firstRowOfTiles(): List<DpRect> {
+        val tiles = composeRule.onAllNodes(hasText("Book ", substring = true))
+        val bounds = List(tiles.fetchSemanticsNodes().size) { tiles[it].getUnclippedBoundsInRoot() }
+        val top = bounds.minOf { it.top }
+        return bounds.filter { abs((it.top - top).value) < 1f }.sortedBy { it.left }
+    }
 
     private fun plural(
         id: Int,

@@ -7,6 +7,8 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.evoionosp.abstrak.presentation.R
@@ -35,6 +37,13 @@ class NowPlayingSettingsScreenTest {
         composeRule.onNodeWithText(string(R.string.preferences_now_playing_book_progress)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.preferences_now_playing_wavy_seek_bar)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.book_cover_theme)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the page is titled Playback, as its row in Preferences reads`() {
+        show(NowPlayingSettingsUiState())
+        composeRule.onAllNodesWithText(string(R.string.preferences_playback)).onFirst().assertExists()
+        composeRule.onNodeWithText(string(R.string.preferences_now_playing)).assertDoesNotExist()
     }
 
     @Test

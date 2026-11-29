@@ -42,7 +42,7 @@ fun NowPlayingSettingsScreen(
     miniTrailPadding: Dp = 0.dp,
 ) {
     SettingsScaffold(
-        title = stringResource(R.string.preferences_now_playing),
+        title = stringResource(R.string.preferences_playback),
         onBack = onBackClick,
         modifier = modifier,
         miniTrailPadding = miniTrailPadding,

@@ -4,12 +4,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
@@ -25,7 +22,6 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -33,8 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsUiState
@@ -104,44 +98,6 @@ internal fun BookInfoChips(
         }
         info.genres.forEach { InfoChip(icon = Icons.Rounded.Sell, label = it) }
         info.language?.let { InfoChip(icon = Icons.Rounded.Language, label = it) }
-    }
-}
-
-/** A chip that only tells: an assist chip's look without its button. [labelDescription] is what TalkBack says for [label]. */
-@Composable
-private fun InfoChip(
-    icon: ImageVector,
-    label: String,
-    labelDescription: String? = null,
-) {
-    Surface(shape = AssistChipDefaults.shape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Row(
-            // a minimum, so a large font grows the chip instead of clipping its label
-            modifier = Modifier.heightIn(min = AssistChipDefaults.Height).padding(start = 8.dp, end = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(AssistChipDefaults.IconSize),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                modifier =
-                    if (labelDescription !=
-                        null
-                    ) {
-                        Modifier.semantics { contentDescription = labelDescription }
-                    } else {
-                        Modifier
-                    },
-            )
-        }
     }
 }
 

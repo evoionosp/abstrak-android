@@ -243,32 +243,33 @@ class LibraryRemoteMappersTest {
     }
 
     @Test
-    fun `the description loses its HTML but keeps its line breaks`() {
+    fun `the description keeps its HTML, for Book Details to draw`() {
+        val html = "<p>Volume 7 of 12.<br />(Summary by <b>Chip</b>)</p><ul><li>One &amp; two</li></ul>"
         val detail =
             bookItem(
                 metadata =
                     LibraryItemMetadataDto(
                         title = "Aesop",
-                        description = "<p>Volume 7 of 12.<br />(Summary by Chip)</p><ul><li>One &amp; two</li></ul>",
+                        description = "  $html\n",
                         descriptionPlain = "Volume 7 of 12.(Summary by Chip)",
                     ),
             ).toDetailEntity(baseUrl = "https://host", fallbackLibraryId = "lib1", refreshedAtMillis = 1L)!!
-        assertEquals("Volume 7 of 12.\n(Summary by Chip)\n• One & two", detail.description)
-        val plainOnly =
-            bookItem(metadata = LibraryItemMetadataDto(title = "Aesop", descriptionPlain = " Just text. "))
-                .toDetailEntity(baseUrl = "https://host", fallbackLibraryId = "lib1", refreshedAtMillis = 1L)!!
-        assertEquals("Just text.", plainOnly.description)
+        assertEquals(html, detail.description)
     }
 
     @Test
-    fun `named and numeric entities read as their characters, and a stray less-than stays text`() {
-        assertEquals(
-            "It\u2019s 1\u20132 \u2014 caf\u00E9\u2026 \u2019 \u2014",
-            htmlToText("It&rsquo;s 1&ndash;2 &mdash; caf&eacute;&hellip; &#8217; &#x2014;"),
-        )
-        assertEquals("a < b and c > d", htmlToText("a < b and c > d"))
-        // decoded once: an escaped entity stays an entity
-        assertEquals("&lt; and &unknown;", htmlToText("&amp;lt; and &unknown;"))
+    fun `without HTML to show, the description is the server's plain version`() {
+        fun description(
+            html: String?,
+            plain: String?,
+        ) = bookItem(metadata = LibraryItemMetadataDto(title = "Aesop", description = html, descriptionPlain = plain))
+            .toDetailEntity(baseUrl = "https://host", fallbackLibraryId = "lib1", refreshedAtMillis = 1L)!!
+            .description
+        assertEquals("Just text.", description(html = null, plain = " Just text. "))
+        // an editor's empty paragraphs say nothing
+        assertEquals("Just text.", description(html = "<p></p><div><br></div><p>&nbsp;</p>", plain = "Just text."))
+        assertNull(description(html = "<p> </p>", plain = null))
+        assertNull(description(html = null, plain = "  "))
     }
 
     @Test

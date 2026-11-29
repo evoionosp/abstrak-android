@@ -10,6 +10,7 @@ import org.evoionosp.abstrak.data.library.remote.dto.LibraryDto
 import org.evoionosp.abstrak.data.library.remote.dto.LibraryItemDto
 import org.evoionosp.abstrak.data.library.remote.dto.LibraryItemMetadataDto
 import org.evoionosp.abstrak.data.network.UrlUtils
+import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 
 internal fun LibraryDto.toEntity(isSelected: Boolean): LibraryEntity? {
     val idValue = id.orEmpty()
@@ -35,7 +36,7 @@ internal fun LibraryItemDto.toEntity(
     if (idValue.isBlank()) return null
     val metadata = media?.metadata
     val titleValue = metadata?.title.orEmpty().ifBlank { "Untitled" }
-    val authorValue = metadata?.displayAuthorName().orEmpty().ifBlank { "Unknown Author" }
+    val authorValue = metadata?.displayAuthorName().orEmpty().ifBlank { Audiobook.UNKNOWN_AUTHOR }
     val normalizedBaseUrl = UrlUtils.normalizeBaseUrl(baseUrl)
     val coverUrl = "${normalizedBaseUrl}api/items/$idValue/cover?width=400&format=webp"
     return AudiobookEntity(
@@ -76,7 +77,7 @@ internal fun LibraryItemDto.toDetailEntity(
         coverUrl = summary.coverUrl,
         series = summary.series,
         durationInSeconds = summary.durationInSeconds,
-        description = media?.metadata?.readableDescription(),
+        description = media?.metadata?.storedDescription(),
         refreshedAtMillis = refreshedAtMillis,
         subtitle =
             media
@@ -131,105 +132,18 @@ private fun LibraryItemMetadataDto.seriesParts(): Pair<String, String?>? {
 }
 
 /**
- * The description as plain text with its line breaks. The server keeps it as HTML; its own plain
- * version runs paragraphs together, so it is only the fallback.
+ * The description as the server keeps it, HTML for most books (Book Details draws its paragraphs,
+ * lists, bold and links), else the server's plain version; none when neither has text to show.
  */
-private fun LibraryItemMetadataDto.readableDescription(): String? =
-    (description?.let(::htmlToText) ?: descriptionPlain?.trim())?.takeIf { it.isNotBlank() }
-
-private val LINE_BREAK_TAGS = Regex("""(?i)<br\s*/?>|</(p|div|li|h[1-6])>""")
-private val LIST_ITEM_TAG = Regex("""(?i)<li[^>]*>""")
+private fun LibraryItemMetadataDto.storedDescription(): String? =
+    description?.trim()?.takeIf { it.hasVisibleText() } ?: descriptionPlain?.trim()?.takeIf { it.isNotEmpty() }
 
 // a tag starts with a letter (or /letter) right after '<', so "a < b" in the text stays text
 private val ANY_TAG = Regex("""</?[a-zA-Z][^>]*>|<!--.*?-->""", RegexOption.DOT_MATCHES_ALL)
-private val ENTITY = Regex("""&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);""")
-private val NAMED_ENTITIES =
-    mapOf(
-        "nbsp" to " ",
-        "quot" to "\"",
-        "apos" to "'",
-        "lt" to "<",
-        "gt" to ">",
-        "amp" to "&",
-        "rsquo" to "\u2019",
-        "lsquo" to "\u2018",
-        "rdquo" to "\u201D",
-        "ldquo" to "\u201C",
-        "sbquo" to "\u201A",
-        "bdquo" to "\u201E",
-        "mdash" to "\u2014",
-        "ndash" to "\u2013",
-        "hellip" to "\u2026",
-        "bull" to "\u2022",
-        "middot" to "\u00B7",
-        "laquo" to "\u00AB",
-        "raquo" to "\u00BB",
-        "copy" to "\u00A9",
-        "reg" to "\u00AE",
-        "trade" to "\u2122",
-        "deg" to "\u00B0",
-        "euro" to "\u20AC",
-        "pound" to "\u00A3",
-        "times" to "\u00D7",
-        "aacute" to "\u00E1",
-        "agrave" to "\u00E0",
-        "acirc" to "\u00E2",
-        "auml" to "\u00E4",
-        "aring" to "\u00E5",
-        "ccedil" to "\u00E7",
-        "eacute" to "\u00E9",
-        "egrave" to "\u00E8",
-        "ecirc" to "\u00EA",
-        "euml" to "\u00EB",
-        "iacute" to "\u00ED",
-        "igrave" to "\u00EC",
-        "icirc" to "\u00EE",
-        "iuml" to "\u00EF",
-        "ntilde" to "\u00F1",
-        "oacute" to "\u00F3",
-        "ograve" to "\u00F2",
-        "ocirc" to "\u00F4",
-        "ouml" to "\u00F6",
-        "oslash" to "\u00F8",
-        "uacute" to "\u00FA",
-        "ugrave" to "\u00F9",
-        "ucirc" to "\u00FB",
-        "uuml" to "\u00FC",
-        "szlig" to "\u00DF",
-        "Eacute" to "\u00C9",
-        "Auml" to "\u00C4",
-        "Ouml" to "\u00D6",
-        "Uuml" to "\u00DC",
-        "Ntilde" to "\u00D1",
-    )
+private val NO_BREAK_SPACE = Regex("""&nbsp;|&#160;|&#xA0;""", RegexOption.IGNORE_CASE)
 
-/** Decodes character references in one pass, so "&amp;lt;" becomes "&lt;", not "<"; unknown ones stay as written. */
-private fun decodeEntities(text: String): String =
-    ENTITY.replace(text) { match ->
-        val name = match.groupValues[1]
-        when {
-            name.startsWith("#x") || name.startsWith("#X") -> name.drop(2).toIntOrNull(16)?.let(::codePointText)
-            name.startsWith("#") -> name.drop(1).toIntOrNull()?.let(::codePointText)
-            else -> NAMED_ENTITIES[name]
-        } ?: match.value
-    }
-
-private fun codePointText(codePoint: Int): String? =
-    if (Character.isValidCodePoint(codePoint) && codePoint != 0) String(Character.toChars(codePoint)) else null
-
-private val EXTRA_BLANK_LINES = Regex("""\n{3,}""")
-private val SPACES = Regex("""[ \t\u00A0]+""")
-
-internal fun htmlToText(html: String): String =
-    html
-        .replace(LINE_BREAK_TAGS, "\n")
-        .replace(LIST_ITEM_TAG, "• ")
-        .replace(ANY_TAG, "")
-        .let(::decodeEntities)
-        .lines()
-        .joinToString("\n") { it.replace(SPACES, " ").trim() }
-        .replace(EXTRA_BLANK_LINES, "\n\n")
-        .trim()
+/** Whether the HTML has something to read once its tags are gone, more than empty paragraphs and spaces. */
+private fun String.hasVisibleText(): Boolean = replace(ANY_TAG, "").replace(NO_BREAK_SPACE, " ").isNotBlank()
 
 internal fun LibraryItemDto.toChapterEntities(audiobookId: String): List<AudiobookChapterEntity> =
     media

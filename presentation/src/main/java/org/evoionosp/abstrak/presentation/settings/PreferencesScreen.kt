@@ -20,6 +20,7 @@ import org.evoionosp.abstrak.presentation.designsystem.component.list.GroupDivid
 import org.evoionosp.abstrak.presentation.designsystem.component.list.ListGroup
 import org.evoionosp.abstrak.presentation.designsystem.component.list.NavigationListItem
 import org.evoionosp.abstrak.presentation.designsystem.component.list.SwitchListItem
+import org.evoionosp.abstrak.presentation.settings.components.AboutListItem
 
 @Composable
 fun PreferencesRoute(
@@ -50,7 +51,7 @@ fun PreferencesRoute(
     )
 }
 
-/** The pages under Preferences, then the Search setting once [state] has loaded. */
+/** The pages under Preferences, then, once [state] has loaded, the Search setting and the app's version. */
 @Composable
 fun PreferencesScreen(
     state: PreferencesUiState?,
@@ -75,7 +76,7 @@ fun PreferencesScreen(
                 )
                 GroupDivider()
                 NavigationListItem(
-                    headline = stringResource(R.string.preferences_now_playing),
+                    headline = stringResource(R.string.preferences_playback),
                     supporting = stringResource(R.string.preferences_now_playing_summary),
                     onClick = { onAction(PreferencesAction.OpenNowPlaying) },
                     leading = { PreferenceIcon(Icons.Rounded.PlayCircle) },
@@ -105,6 +106,12 @@ fun PreferencesScreen(
                         checked = loaded.searchAllLibraries,
                         onCheckedChange = { onAction(PreferencesAction.SearchAllLibrariesChange(it)) },
                     )
+                }
+            }
+            // with the settings, so it doesn't move down as the Search group comes in above it
+            item {
+                ListGroup(title = stringResource(R.string.preferences_about)) {
+                    AboutListItem()
                 }
             }
         }
