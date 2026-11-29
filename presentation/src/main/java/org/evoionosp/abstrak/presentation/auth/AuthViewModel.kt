@@ -3,6 +3,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,7 +55,7 @@ class AuthViewModel
         }
 
         fun onProtocolChange(value: String) {
-            _uiState.update { it.copy(protocol = value).withUrlValidity() }
+            changeUrl { it.copy(protocol = value) }
         }
 
         fun onBaseUrlChange(value: String) {
@@ -69,13 +70,26 @@ class AuthViewModel
 
                     else -> _uiState.value.protocol to trimmedValue
                 }
-            _uiState.update {
-                it
-                    .copy(
-                        protocol = newProtocol,
-                        baseUrl = newBaseUrl,
-                    ).withUrlValidity()
+            changeUrl { it.copy(protocol = newProtocol, baseUrl = newBaseUrl) }
+        }
+
+        /**
+         * Applies [change] to the server URL. A check made for another URL doesn't vouch for this one:
+         * a different URL stops a check still running and hides the sign-in fields until it's checked.
+         */
+        private fun changeUrl(change: (AuthUiState) -> AuthUiState) {
+            var urlChanged = false
+            _uiState.update { before ->
+                val after = change(before).withUrlValidity()
+                // update may run this more than once, so it only computes; the check stops below
+                urlChanged = after.protocol + after.baseUrl != before.protocol + before.baseUrl
+                if (urlChanged) {
+                    after.copy(isChecking = false, showLoginFields = false, serverStatus = null, verifiedBaseUrl = null)
+                } else {
+                    after
+                }
             }
+            if (urlChanged) checkJob?.cancel()
         }
 
         private fun AuthUiState.withUrlValidity(): AuthUiState =
@@ -106,6 +120,8 @@ class AuthViewModel
             _uiState.update { it.copy(password = value) }
         }
 
+        private var checkJob: Job? = null
+
         private fun getBaseUrl(): String = (_uiState.value.protocol + _uiState.value.baseUrl).trim()
 
         fun checkLoginSetup() {
@@ -118,36 +134,39 @@ class AuthViewModel
                 setLoginSetupError(R.string.error_invalid_base_url)
                 return
             }
-            viewModelScope.launch {
-                _uiState.update { it.copy(isChecking = true) }
-                when (val checkResult = serverPingUseCase(baseUrl)) {
-                    is ServerCheckResult.Failure -> {
-                        setLoginSetupError(toLoginCheckErrorRes(checkResult.error))
-                    }
+            checkJob?.cancel()
+            checkJob =
+                viewModelScope.launch {
+                    _uiState.update { it.copy(isChecking = true) }
+                    when (val checkResult = serverPingUseCase(baseUrl)) {
+                        is ServerCheckResult.Failure -> {
+                            setLoginSetupError(toLoginCheckErrorRes(checkResult.error))
+                        }
 
-                    is ServerCheckResult.Success -> {
-                        when (val healthResult = serverHealthCheckUseCase(baseUrl)) {
-                            is ServerCheckResult.Failure -> {
-                                setLoginSetupError(toLoginCheckErrorRes(healthResult.error))
-                            }
+                        is ServerCheckResult.Success -> {
+                            when (val healthResult = serverHealthCheckUseCase(baseUrl)) {
+                                is ServerCheckResult.Failure -> {
+                                    setLoginSetupError(toLoginCheckErrorRes(healthResult.error))
+                                }
 
-                            is ServerCheckResult.Success -> {
-                                if (healthResult.data) {
-                                    _uiState.update {
-                                        it.copy(
-                                            isChecking = false,
-                                            showLoginFields = true,
-                                            serverStatus = checkResult.data,
-                                        )
+                                is ServerCheckResult.Success -> {
+                                    if (healthResult.data) {
+                                        _uiState.update {
+                                            it.copy(
+                                                isChecking = false,
+                                                showLoginFields = true,
+                                                serverStatus = checkResult.data,
+                                                verifiedBaseUrl = baseUrl,
+                                            )
+                                        }
+                                    } else {
+                                        setLoginSetupError(R.string.error_healthcheck_failed)
                                     }
-                                } else {
-                                    setLoginSetupError(R.string.error_healthcheck_failed)
                                 }
                             }
                         }
                     }
                 }
-            }
         }
 
         fun login() {
@@ -160,7 +179,8 @@ class AuthViewModel
                 setLoginError(R.string.error_password_required)
                 return
             }
-            val baseUrl = (currentState.protocol + currentState.baseUrl).trim()
+            // the URL the server check passed for, never one typed since
+            val baseUrl = currentState.verifiedBaseUrl ?: return
             viewModelScope.launch {
                 _uiState.update { it.copy(isLoggingIn = true) }
                 when (
@@ -180,15 +200,18 @@ class AuthViewModel
                             setLoginError(R.string.error_login_failed)
                             return@launch
                         }
-                        saveSessionUseCase(
-                            LoginSession(
-                                accessToken = accessToken,
-                                refreshToken = result.data.refreshToken?.trim(),
-                                userId = result.data.userId?.trim(),
-                                username = currentState.username.trim(),
-                                baseUrl = baseUrl,
-                            ),
-                        )
+                        val saved =
+                            saveSessionUseCase(
+                                LoginSession(
+                                    accessToken = accessToken,
+                                    refreshToken = result.data.refreshToken?.trim(),
+                                    userId = result.data.userId?.trim(),
+                                    username = currentState.username.trim(),
+                                    baseUrl = baseUrl,
+                                ),
+                            )
+                        // the last account's data is still on the device: this one can't open over it
+                        if (saved == null) setLoginError(R.string.error_previous_account_data_not_cleared)
                     }
 
                     is LoginResult.Failure -> {
@@ -205,6 +228,7 @@ class AuthViewModel
                     isLoggingIn = false,
                     showLoginFields = false,
                     serverStatus = null,
+                    verifiedBaseUrl = null,
                 )
             }
         }

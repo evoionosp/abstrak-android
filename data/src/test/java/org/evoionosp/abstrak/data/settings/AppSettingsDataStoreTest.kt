@@ -22,7 +22,9 @@ class AppSettingsDataStoreTest {
     fun tearDown() =
         runTest {
             store.setThemePreference(AppSettings.DEFAULT_THEME_PREFERENCE)
-            store.setDynamicColor(true)
+            store.setDynamicColor(false)
+            store.setColorPalette(AppSettings.DEFAULT_COLOR_PALETTE)
+            store.setContrastLevel(AppSettings.DEFAULT_CONTRAST_LEVEL)
             store.setMoonlessNight(false)
             store.setSleepTimerMinutes(AppSettings.DEFAULT_SLEEP_TIMER_MINUTES)
             store.setSearchAllLibraries(true)
@@ -30,10 +32,14 @@ class AppSettingsDataStoreTest {
             store.setAutoDeleteFinishedDownloads(false)
             store.setOfflineMode(false)
             store.setAppIcon(AppIcon.DEFAULT)
+            store.setShowNowPlayingBookProgress(false)
+            store.setUseWavySeekBar(true)
+            store.setSkipBackwardSeconds(AppSettings.DEFAULT_SKIP_BACKWARD_SECONDS)
+            store.setSkipForwardSeconds(AppSettings.DEFAULT_SKIP_FORWARD_SECONDS)
         }
 
     @Test
-    fun `defaults to system theme with dynamic color`() =
+    fun `defaults to the system theme and the default palette, without dynamic color`() =
         runTest {
             store.settings.test {
                 assertEquals(AppSettings(), awaitItem())
@@ -51,12 +57,74 @@ class AppSettingsDataStoreTest {
         }
 
     @Test
-    fun `dynamic color updates are emitted`() =
+    fun `dynamic color is off by default and the choice round-trips`() =
         runTest {
             store.settings.test {
-                awaitItem()
-                store.setDynamicColor(false)
                 assertEquals(false, awaitItem().useDynamicColor)
+                store.setDynamicColor(true)
+                assertEquals(true, awaitItem().useDynamicColor)
+            }
+        }
+
+    @Test
+    fun `the color palette defaults to hydrangea and the choice round-trips`() =
+        runTest {
+            store.settings.test {
+                assertEquals("HYDRANGEA", awaitItem().colorPalette)
+                store.setColorPalette("FERN")
+                assertEquals("FERN", awaitItem().colorPalette)
+            }
+        }
+
+    @Test
+    fun `the contrast level defaults to standard and the choice round-trips`() =
+        runTest {
+            store.settings.test {
+                assertEquals("STANDARD", awaitItem().contrastLevel)
+                store.setContrastLevel("HIGH")
+                assertEquals("HIGH", awaitItem().contrastLevel)
+                store.setContrastLevel("MEDIUM")
+                assertEquals("MEDIUM", awaitItem().contrastLevel)
+            }
+        }
+
+    @Test
+    fun `now playing hides the book progress bar and waves its seek bar by default, and both choices round-trip`() =
+        runTest {
+            store.settings.test {
+                val defaults = awaitItem()
+                assertEquals(false, defaults.showNowPlayingBookProgress)
+                assertEquals(true, defaults.useWavySeekBar)
+                store.setShowNowPlayingBookProgress(true)
+                assertEquals(true, awaitItem().showNowPlayingBookProgress)
+                store.setUseWavySeekBar(false)
+                assertEquals(false, awaitItem().useWavySeekBar)
+            }
+        }
+
+    @Test
+    fun `skips default to 15 seconds back and 30 forward, and the choices round-trip`() =
+        runTest {
+            store.settings.test {
+                val defaults = awaitItem()
+                assertEquals(15, defaults.skipBackwardSeconds)
+                assertEquals(30, defaults.skipForwardSeconds)
+                store.setSkipBackwardSeconds(5)
+                assertEquals(5, awaitItem().skipBackwardSeconds)
+                store.setSkipForwardSeconds(45)
+                assertEquals(45, awaitItem().skipForwardSeconds)
+            }
+        }
+
+    @Test
+    fun `a stored skip length that is no longer offered reads as the default`() =
+        runTest {
+            store.setSkipBackwardSeconds(7)
+            store.setSkipForwardSeconds(600)
+            store.settings.test {
+                val settings = awaitItem()
+                assertEquals(AppSettings.DEFAULT_SKIP_BACKWARD_SECONDS, settings.skipBackwardSeconds)
+                assertEquals(AppSettings.DEFAULT_SKIP_FORWARD_SECONDS, settings.skipForwardSeconds)
             }
         }
 

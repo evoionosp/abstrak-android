@@ -30,7 +30,11 @@ class TokenAuthenticator
             val newToken =
                 when (refreshed) {
                     is TokenRefreshResult.Refreshed -> refreshed.session.accessToken
-                    TokenRefreshResult.LoggedOut, TokenRefreshResult.Retryable -> return null
+
+                    TokenRefreshResult.LoggedOut,
+                    TokenRefreshResult.Retryable,
+                    TokenRefreshResult.Superseded,
+                    -> return null
                 }
             if (newToken.isBlank() || newToken == staleToken) return null
             return response.request

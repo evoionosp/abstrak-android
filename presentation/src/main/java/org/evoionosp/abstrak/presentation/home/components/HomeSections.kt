@@ -21,6 +21,7 @@ import org.evoionosp.abstrak.presentation.designsystem.component.header.SectionH
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakShapes
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakSpacing
 import org.evoionosp.abstrak.presentation.ui.catalog.AudiobookGridCard
+import org.evoionosp.abstrak.presentation.ui.catalog.LocalCatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 
 @Composable
@@ -57,6 +58,7 @@ internal fun HorizontalBookRow(
         )
         return
     }
+    val availability = LocalCatalogAvailability.current
     LazyRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -70,7 +72,7 @@ internal fun HorizontalBookRow(
                 audiobook = audiobook,
                 onClick = { onBookClick(audiobook) },
                 modifier = Modifier.width(150.dp),
-                enabled = audiobook.hasAudio,
+                enabled = availability.isPlayable(audiobook),
             )
         }
     }

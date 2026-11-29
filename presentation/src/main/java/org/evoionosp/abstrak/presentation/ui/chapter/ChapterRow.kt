@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,27 +59,26 @@ fun ChapterRow(
     }
 }
 
-fun LazyListScope.chapterItems(
-    chapters: List<AudiobookChapter>,
-    currentIndex: Int,
-    onPlay: (AudiobookChapter) -> Unit,
-    contentPadding: PaddingValues = ChapterRowDefaults.contentPadding(),
-    trailing: (@Composable (index: Int) -> Unit)? = null,
-) {
-    itemsIndexed(
-        items = chapters,
-        contentType = { _, _ -> "chapter" },
-    ) { index, chapter ->
-        ChapterRow(
-            chapter = chapter,
-            isCurrent = index == currentIndex,
-            onPlay = { onPlay(chapter) },
-            contentPadding = contentPadding,
-            trailing = trailing?.let { { it(index) } },
-        )
-    }
-}
-
 object ChapterRowDefaults {
     fun contentPadding(horizontal: Dp = 16.dp): PaddingValues = PaddingValues(horizontal = horizontal, vertical = 8.dp)
+}
+
+/** Where the current chapter starts, and how far into it playback is out of its length ("12:20 · 0:28 / 1:27"). */
+internal fun chapterProgressLabel(
+    chapters: List<AudiobookChapter>,
+    index: Int,
+    positionSeconds: Double,
+    totalSeconds: Double,
+): String? {
+    val chapter = chapters.getOrNull(index) ?: return null
+    val endSeconds =
+        chapter.endInSeconds?.toDouble()
+            ?: chapters.getOrNull(index + 1)?.startInSeconds?.toDouble()
+            ?: totalSeconds
+    val lengthSeconds = endSeconds - chapter.startInSeconds
+    if (lengthSeconds <= 0.0) return null
+    val elapsedSeconds = (positionSeconds - chapter.startInSeconds).coerceIn(0.0, lengthSeconds)
+    val elapsed = elapsedSeconds.toLong().toDurationLabel()
+    val length = lengthSeconds.toLong().toDurationLabel()
+    return "${chapter.startInSeconds.toDurationLabel()} · $elapsed\u202F/\u202F$length"
 }

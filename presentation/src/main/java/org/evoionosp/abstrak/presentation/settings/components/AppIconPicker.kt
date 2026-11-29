@@ -28,10 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -125,10 +122,8 @@ private fun AppIconOption(
         Box(
             modifier =
                 Modifier
-                    .size(
-                        AppIconPickerDefaults.IconSize +
-                            (AppIconPickerDefaults.RingGap + AppIconPickerDefaults.RingWidth) * 2,
-                    ).drawBehind { drawSelectionRing(progress = ring.value, color = ringColor) },
+                    .size(AppIconPickerDefaults.IconSize + SelectionRingDefaults.Inset * 2)
+                    .drawBehind { drawSelectionRing(progress = ring.value, color = ringColor) },
             contentAlignment = Alignment.Center,
         ) {
             AppIconPreview(
@@ -188,27 +183,8 @@ private fun GraphicsLayerScope.scaleToLauncherMask() {
     scaleY = AppIconPickerDefaults.ADAPTIVE_ICON_SCALE
 }
 
-/** The ring grows out from the icon's edge as it fades in, and shrinks back as it fades out. */
-private fun DrawScope.drawSelectionRing(
-    progress: Float,
-    color: Color,
-) {
-    if (progress <= 0f) return
-    val stroke = AppIconPickerDefaults.RingWidth.toPx()
-    val scale = RING_START_SCALE + (1f - RING_START_SCALE) * progress
-    drawCircle(
-        color = color.copy(alpha = color.alpha * progress),
-        radius = (size.minDimension - stroke) / 2f * scale,
-        style = Stroke(width = stroke),
-    )
-}
-
-private const val RING_START_SCALE = 0.9f
-
 internal object AppIconPickerDefaults {
     val IconSize = 64.dp
-    val RingWidth = 3.dp
-    val RingGap = 3.dp
     val OptionSpacing = 24.dp
     val OptionPadding = 8.dp
     const val VARIANT_SWITCH_MILLIS = 500

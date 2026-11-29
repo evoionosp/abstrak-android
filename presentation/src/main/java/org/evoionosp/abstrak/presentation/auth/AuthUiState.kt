@@ -12,6 +12,8 @@ data class AuthUiState(
     val serverStatus: ServerStatus? = null,
     /** Whether [protocol] + [baseUrl] is a server URL the app can connect to. */
     val isBaseUrlValid: Boolean = false,
+    /** The server URL the check passed for: what signing in uses. Editing the URL clears it. */
+    val verifiedBaseUrl: String? = null,
 ) {
     /** The Connect button is usable only for a well-formed server URL, and never while checking. */
     val isConnectEnabled: Boolean

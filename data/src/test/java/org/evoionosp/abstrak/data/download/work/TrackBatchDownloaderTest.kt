@@ -398,12 +398,35 @@ class TrackBatchDownloaderTest {
                     .setResponseCode(206)
                     .setBody("ABCDE")
                     .addHeader("Content-Range", "bytes 5-9/10")
-                    .addHeader("ETag", "\"v2\""),
+                    .addHeader("ETag", "\"v1\""),
             )
             batcher.downloadBatch("book-1", listOf(0), tokenProvider = { "tok" }) { _, _ -> }
             assertEquals("\"v1\"", server.takeRequest().getHeader("If-Range"))
-            assertEquals("\"v2\"", dao.getTrack("book-1", 0)?.etag)
+            assertEquals("\"v1\"", dao.getTrack("book-1", 0)?.etag)
             assertEquals("HEAD-ABCDE", fileStore.trackFile("book-1", 0, "mp3").readText())
+        }
+
+    @Test
+    fun `a resume answered for a changed file starts over instead of splicing two versions`() =
+        runTest {
+            seedCatalog()
+            val resumeTemp = fileStore.tempFile("book-1", 0)
+            resumeTemp.parentFile?.mkdirs()
+            resumeTemp.writeText("HEAD-")
+            dao.upsert(testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.DOWNLOADING, etag = "\"v1\""))
+            // a server that ignores If-Range answers the range from the new version
+            server.server.enqueue(
+                MockResponse()
+                    .setResponseCode(206)
+                    .setBody("ABCDE")
+                    .addHeader("Content-Range", "bytes 5-9/10")
+                    .addHeader("ETag", "\"v2\""),
+            )
+            server.server.enqueue(MockResponse().setResponseCode(200).setBody("NEW-VERSION").addHeader("ETag", "\"v2\""))
+            batcher.downloadBatch("book-1", listOf(0), tokenProvider = { "tok" }) { _, _ -> }
+            assertEquals("\"v1\"", server.takeRequest().getHeader("If-Range"))
+            assertEquals(null, server.takeRequest().getHeader("Range"))
+            assertEquals("NEW-VERSION", fileStore.trackFile("book-1", 0, "mp3").readText())
         }
 
     @Test

@@ -22,7 +22,7 @@ import org.evoionosp.abstrak.domain.server.usecase.ServerPingUseCase
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.session.usecase.ObserveLastServerUrlUseCase
-import org.evoionosp.abstrak.domain.session.usecase.SaveSessionUseCase
+import org.evoionosp.abstrak.domain.testing.testSaveSessionUseCase
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -105,7 +105,8 @@ class AuthViewModelPrefillTest {
             serverPingUseCase = ServerPingUseCase(serverRepository),
             serverHealthCheckUseCase = ServerHealthCheckUseCase(serverRepository),
             loginUseCase = LoginUseCase(authRepository),
-            saveSessionUseCase = SaveSessionUseCase(sessionStore),
+            saveSessionUseCase =
+                testSaveSessionUseCase(sessionStore),
             observeLastServerUrlUseCase = ObserveLastServerUrlUseCase(sessionStore),
             serverUrlValidator = ServerUrlValidator { it == "https://books.example.com" },
             snackbar = SnackbarController(),

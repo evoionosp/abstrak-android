@@ -140,6 +140,11 @@ class RemoteFileDownloader
                         if (resuming && answered.rangeStart() != resumeFrom) {
                             return@coroutineScope null
                         }
+                        // A server that answers a resume for a file that has changed since (ignoring
+                        // If-Range) would splice two versions together: start over instead.
+                        if (resuming && contradicts(resumeValidators, answered)) {
+                            return@coroutineScope null
+                        }
                         if (!resuming && resumeFrom > 0) {
                             destFile.delete()
                         }
@@ -204,6 +209,18 @@ class RemoteFileDownloader
                     }
                 }.get()
                 .build()
+
+        private fun contradicts(
+            stored: ResumeValidators?,
+            response: Response,
+        ): Boolean {
+            val storedEtag = stored?.etag?.takeIf { it.isNotBlank() }
+            val etag = response.header(ETAG_HEADER)?.takeIf { it.isNotBlank() }
+            if (storedEtag != null && etag != null) return storedEtag != etag
+            val storedModified = stored?.lastModified?.takeIf { it.isNotBlank() }
+            val modified = response.header(LAST_MODIFIED_HEADER)?.takeIf { it.isNotBlank() }
+            return storedModified != null && modified != null && storedModified != modified
+        }
 
         private fun ifRangeValue(validators: ResumeValidators?): String? {
             val etag = validators?.etag?.takeIf { it.isNotBlank() }

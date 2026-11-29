@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.domain.catalog.usecase
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshContinueListeningUseCase
 import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
 import org.evoionosp.abstrak.domain.auth.model.LoginData
@@ -7,6 +8,7 @@ import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
+import org.evoionosp.abstrak.domain.library.repository.LibraryRepository
 import org.evoionosp.abstrak.domain.library.sync.LibrarySyncPolicy
 import org.evoionosp.abstrak.domain.library.usecase.ObserveLibrariesUseCase
 import org.evoionosp.abstrak.domain.library.usecase.ObserveSelectedLibraryUseCase
@@ -20,6 +22,7 @@ import org.evoionosp.abstrak.domain.testing.FakeLibraryRepository
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.evoionosp.abstrak.domain.testing.testLibrary
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RefreshHomeCatalogUseCaseTest {
@@ -66,7 +69,20 @@ class RefreshHomeCatalogUseCaseTest {
         }
 
     @Test
-    fun `reports SessionExpired when the library refresh rejects the session`() =
+    fun `reports SessionExpired when the library refresh is refused and the server ended the session`() =
+        runTest {
+            val graph =
+                graph(
+                    libraries = listOf(testLibrary(isSelected = true)),
+                    selected = testLibrary(isSelected = true),
+                    libraryRefresh = DomainResult.Failure(CatalogError.AUTH),
+                    serverEndsSession = true,
+                )
+            assertEquals(RefreshHomeCatalogResult.SessionExpired, graph.useCase(force = true))
+        }
+
+    @Test
+    fun `a refusal from the library refresh with the session still signed in is a failure, not a sign-out`() =
         runTest {
             val graph =
                 graph(
@@ -74,11 +90,24 @@ class RefreshHomeCatalogUseCaseTest {
                     selected = testLibrary(isSelected = true),
                     libraryRefresh = DomainResult.Failure(CatalogError.AUTH),
                 )
+            assertTrue(graph.useCase(force = true) != RefreshHomeCatalogResult.SessionExpired)
+        }
+
+    @Test
+    fun `reports SessionExpired when the audiobook refresh is refused and the server ended the session`() =
+        runTest {
+            val graph =
+                graph(
+                    libraries = listOf(testLibrary(isSelected = true)),
+                    selected = testLibrary(isSelected = true),
+                    booksRefresh = DomainResult.Failure(CatalogError.AUTH),
+                    serverEndsSession = true,
+                )
             assertEquals(RefreshHomeCatalogResult.SessionExpired, graph.useCase(force = true))
         }
 
     @Test
-    fun `reports SessionExpired when the audiobook refresh rejects the session`() =
+    fun `a refusal from the audiobook refresh with the session still signed in is a failure, not a sign-out`() =
         runTest {
             val graph =
                 graph(
@@ -86,11 +115,24 @@ class RefreshHomeCatalogUseCaseTest {
                     selected = testLibrary(isSelected = true),
                     booksRefresh = DomainResult.Failure(CatalogError.AUTH),
                 )
+            assertTrue(graph.useCase(force = true) != RefreshHomeCatalogResult.SessionExpired)
+        }
+
+    @Test
+    fun `reports SessionExpired when continue listening is refused and the server ended the session`() =
+        runTest {
+            val graph =
+                graph(
+                    libraries = listOf(testLibrary(isSelected = true)),
+                    selected = testLibrary(isSelected = true),
+                    continueRefresh = DomainResult.Failure(CatalogError.AUTH),
+                    serverEndsSession = true,
+                )
             assertEquals(RefreshHomeCatalogResult.SessionExpired, graph.useCase(force = true))
         }
 
     @Test
-    fun `reports SessionExpired when continue listening rejects the session`() =
+    fun `a refusal from continue listening with the session still signed in is a failure, not a sign-out`() =
         runTest {
             val graph =
                 graph(
@@ -98,7 +140,7 @@ class RefreshHomeCatalogUseCaseTest {
                     selected = testLibrary(isSelected = true),
                     continueRefresh = DomainResult.Failure(CatalogError.AUTH),
                 )
-            assertEquals(RefreshHomeCatalogResult.SessionExpired, graph.useCase(force = true))
+            assertTrue(graph.useCase(force = true) != RefreshHomeCatalogResult.SessionExpired)
         }
 
     @Test
@@ -226,6 +268,7 @@ class RefreshHomeCatalogUseCaseTest {
         booksRefresh: DomainResult<Unit> = DomainResult.Success(Unit),
         continueRefresh: DomainResult<Unit> = DomainResult.Success(Unit),
         syncStatus: SyncStatus = SyncStatus.Idle,
+        serverEndsSession: Boolean = false,
     ): Graph {
         val store = FakeSessionStore(session)
         val auth = FakeAuthRepository(LoginResult.Success(LoginData("new-access", "refresh-2", "user-1")))
@@ -240,14 +283,39 @@ class RefreshHomeCatalogUseCaseTest {
                 refreshBooksResult = booksRefresh,
                 refreshContinueResult = continueRefresh,
             ).also { it.syncStatus = syncStatus }
+
+        // As a turned-down token refresh does: the refused request comes back after the session is gone.
+        suspend fun <T> DomainResult<T>.endingSession(): DomainResult<T> =
+            also { if (serverEndsSession && it is DomainResult.Failure && it.error == CatalogError.AUTH) store.clearSession() }
+        val libraries =
+            object : LibraryRepository by libraryRepository {
+                override suspend fun refreshLibraries(
+                    baseUrl: String,
+                    accessToken: String,
+                ) = libraryRepository.refreshLibraries(baseUrl, accessToken).endingSession()
+            }
+        val audiobooks =
+            object : AudiobookRepository by audiobookRepository {
+                override suspend fun refreshAudiobooks(
+                    baseUrl: String,
+                    accessToken: String,
+                    libraryId: String,
+                ) = audiobookRepository.refreshAudiobooks(baseUrl, accessToken, libraryId).endingSession()
+
+                override suspend fun refreshContinueListening(
+                    baseUrl: String,
+                    accessToken: String,
+                    libraryId: String,
+                ) = audiobookRepository.refreshContinueListening(baseUrl, accessToken, libraryId).endingSession()
+            }
         val useCase =
             RefreshHomeCatalogUseCase(
                 getValidSessionUseCase = GetValidSessionUseCase(store, SessionRefreshCoordinator(store, auth)),
-                refreshLibrariesUseCase = RefreshLibrariesUseCase(libraryRepository),
+                refreshLibrariesUseCase = RefreshLibrariesUseCase(libraries),
                 observeSelectedLibraryUseCase = ObserveSelectedLibraryUseCase(libraryRepository),
                 observeLibrariesUseCase = ObserveLibrariesUseCase(libraryRepository),
-                syncLibraryBooksUseCase = SyncLibraryBooksUseCase(audiobookRepository) { NOW },
-                refreshContinueListeningUseCase = RefreshContinueListeningUseCase(audiobookRepository),
+                syncLibraryBooksUseCase = SyncLibraryBooksUseCase(audiobooks) { NOW },
+                refreshContinueListeningUseCase = RefreshContinueListeningUseCase(audiobooks),
             )
         return Graph(useCase, libraryRepository, audiobookRepository)
     }

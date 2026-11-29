@@ -9,15 +9,18 @@ import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.local.entity.LibraryEntity
 import org.evoionosp.abstrak.data.library.local.entity.LibrarySyncStateEntity
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
+import org.evoionosp.abstrak.data.test.DEAD_URL
 import org.evoionosp.abstrak.data.test.FakeConnectivityObserver
 import org.evoionosp.abstrak.data.test.MockWebServerRule
 import org.evoionosp.abstrak.data.test.TestDatabase
 import org.evoionosp.abstrak.data.test.testManagedClients
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.session.SessionOwnership
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -47,6 +50,7 @@ class LibraryRepositoryImplTest {
                 serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
                 connectivityObserver = connectivity,
                 ioDispatcher = testDispatcher,
+                sessionOwnership = SessionOwnership { true },
             )
     }
 
@@ -86,6 +90,26 @@ class LibraryRepositoryImplTest {
             )
             assertEquals(listOf("lib1"), database.libraryDao().getLibraries().map { it.id })
             assertEquals("lib1", database.libraryDao().getSelectedLibrary()?.id)
+        }
+
+    @Test
+    fun `libraries answered after the session ended aren't written`() =
+        runTest(testDispatcher) {
+            val signedOut =
+                LibraryRepositoryImpl(
+                    database = database,
+                    libraryDao = database.libraryDao(),
+                    audiobookDao = database.audiobookDao(),
+                    syncStateDao = database.librarySyncStateDao(),
+                    serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
+                    connectivityObserver = connectivity,
+                    ioDispatcher = testDispatcher,
+                    sessionOwnership = SessionOwnership { false },
+                )
+            serverRule.enqueueJson(200, """{"libraries": [{"id": "lib1", "name": "Audiobooks", "displayOrder": 1, "mediaType": "book"}]}""")
+            // nothing left to update: the previous account's libraries stay out of the emptied database
+            assertEquals(DomainResult.Success(Unit), signedOut.refreshLibraries(serverRule.baseUrl(), "token"))
+            assertTrue(database.libraryDao().getLibraries().isEmpty())
         }
 
     @Test
@@ -133,7 +157,7 @@ class LibraryRepositoryImplTest {
         }
 
     @Test
-    fun `refreshLibraries maps auth errors and prefers stale cache`() =
+    fun `refreshLibraries reports auth errors even with a cache, and other errors only without one`() =
         runTest(testDispatcher) {
             serverRule.enqueueJson(401, "{}")
             assertEquals(
@@ -143,6 +167,11 @@ class LibraryRepositoryImplTest {
             database.libraryDao().upsertLibraries(listOf(library("lib1", isSelected = true)))
             serverRule.enqueueJson(401, "{}")
             assertEquals(
+                DomainResult.Failure(CatalogError.AUTH),
+                repository.refreshLibraries(serverRule.baseUrl(), "stale"),
+            )
+            serverRule.enqueueJson(500, "{}")
+            assertEquals(
                 DomainResult.Success(Unit),
                 repository.refreshLibraries(serverRule.baseUrl(), "stale"),
             )
@@ -151,7 +180,7 @@ class LibraryRepositoryImplTest {
     @Test
     fun `refreshLibraries maps network errors and prefers stale cache`() =
         runTest(testDispatcher) {
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 DomainResult.Failure(CatalogError.NETWORK),
@@ -212,6 +241,7 @@ class LibraryRepositoryImplTest {
                     serviceFactory = failingFactory,
                     connectivityObserver = connectivity,
                     ioDispatcher = testDispatcher,
+                    sessionOwnership = SessionOwnership { true },
                 )
             assertEquals(
                 DomainResult.Failure(CatalogError.UNKNOWN),

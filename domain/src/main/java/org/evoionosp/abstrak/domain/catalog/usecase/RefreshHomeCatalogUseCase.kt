@@ -40,7 +40,7 @@ class RefreshHomeCatalogUseCase
             val session = getValidSessionUseCase() ?: return RefreshHomeCatalogResult.SessionExpired
             val libraryRefreshResult =
                 if (force || isLibrarySyncDue()) refreshLibraries(session) else DomainResult.Success(Unit)
-            if (libraryRefreshResult.isAuthFailure()) return RefreshHomeCatalogResult.SessionExpired
+            if (libraryRefreshResult.isAuthFailure() && sessionEnded()) return RefreshHomeCatalogResult.SessionExpired
             val selectedLibraryId =
                 selectedLibraryId() ?: return resultFor(libraryRefreshResult, CatalogError.NO_AUDIOBOOK_LIBRARIES)
             val audiobookRefreshResult =
@@ -50,9 +50,13 @@ class RefreshHomeCatalogUseCase
                     libraryId = selectedLibraryId,
                     force = force,
                 ) ?: DomainResult.Success(Unit)
-            if (audiobookRefreshResult.isAuthFailure()) return RefreshHomeCatalogResult.SessionExpired
+            if (audiobookRefreshResult.isAuthFailure() && sessionEnded()) return RefreshHomeCatalogResult.SessionExpired
             val continueListeningResult = refreshContinueListening(session, selectedLibraryId)
-            if (continueListeningResult.isAuthFailure()) return RefreshHomeCatalogResult.SessionExpired
+            if (continueListeningResult.isAuthFailure() &&
+                sessionEnded()
+            ) {
+                return RefreshHomeCatalogResult.SessionExpired
+            }
             return when {
                 libraryRefreshResult is DomainResult.Failure -> {
                     RefreshHomeCatalogResult.Failure(libraryRefreshResult.error)
@@ -67,6 +71,13 @@ class RefreshHomeCatalogUseCase
                 }
             }
         }
+
+        /**
+         * Whether the server ended the session: refreshing its token was turned down, which signs it
+         * out. A 401 or 403 with the session still here is a request this account may not make, or
+         * a refresh that couldn't reach the server, and neither is a reason to sign out.
+         */
+        private suspend fun sessionEnded(): Boolean = getValidSessionUseCase() == null
 
         private suspend fun selectedLibraryId(): String? =
             observeSelectedLibraryUseCase().first()?.id

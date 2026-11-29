@@ -64,6 +64,21 @@ class DownloadBookUseCaseTest {
         }
 
     @Test
+    fun `a finished download that can't play any more is fetched again`() =
+        runTest {
+            val (catalog, downloads) = setup()
+            downloads.setTracks(
+                "book-1",
+                (1..4).map { testTrackDownload(audiobookId = "book-1", trackIndex = it, status = DownloadStatus.COMPLETED) },
+            )
+            // track 2's file is gone: the repository's rule says so, whatever its row's status
+            downloads.unusable += "book-1" to 2
+            val useCase = DownloadBookUseCase(catalog, downloads, DownloadScopeCalculator(), FakeAppSettingsStore())
+            assertEquals(DownloadBookResult.Enqueued(1), useCase("lib-1", "book-1", 150.0))
+            assertEquals(listOf(Triple("book-1", listOf(2), false)), downloads.enqueued)
+        }
+
+    @Test
     fun `null position enqueues every track`() =
         runTest {
             val (catalog, downloads) = setup()

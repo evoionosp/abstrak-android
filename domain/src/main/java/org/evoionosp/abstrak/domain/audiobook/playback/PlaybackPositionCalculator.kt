@@ -69,6 +69,21 @@ class PlaybackPositionCalculator
             chapters: List<AudiobookChapter>,
         ): Int = chapters.indexOfLast { it.startInSeconds <= positionSeconds }
 
+        /**
+         * Whether going from [fromSeconds] to [toSeconds] in [elapsedMs] could be listening at
+         * [speed] (staying put included), rather than a jump.
+         */
+        fun couldBeListening(
+            fromSeconds: Double,
+            toSeconds: Double,
+            elapsedMs: Long,
+            speed: Float,
+        ): Boolean {
+            val advance = toSeconds - fromSeconds
+            return advance >= 0 && advance <= elapsedMs / 1000.0 * speed + PLAYED_THROUGH_SLACK_SECONDS
+        }
+
+        /** The chapters whose end was listened past between two samples; none for a jump or no movement. */
         fun chaptersPlayedThrough(
             fromSeconds: Double,
             toSeconds: Double,
@@ -76,11 +91,29 @@ class PlaybackPositionCalculator
             speed: Float,
             chapters: List<AudiobookChapter>,
         ): IntRange {
-            val advance = toSeconds - fromSeconds
-            val playable = elapsedMs / 1000.0 * speed + PLAYED_THROUGH_SLACK_SECONDS
-            if (advance <= 0 || advance > playable) return IntRange.EMPTY
+            if (toSeconds <= fromSeconds ||
+                !couldBeListening(fromSeconds, toSeconds, elapsedMs, speed)
+            ) {
+                return IntRange.EMPTY
+            }
             val fromChapter = chapterIndexAt(fromSeconds, chapters).coerceAtLeast(0)
             return fromChapter until chapterIndexAt(toSeconds, chapters)
+        }
+
+        /**
+         * The chapters listened to the end of the book, which [endSeconds] is: from the one
+         * [fromSeconds] is in through the last, the last having no next chapter to start. None when
+         * the end was jumped to.
+         */
+        fun chaptersPlayedToEnd(
+            fromSeconds: Double,
+            endSeconds: Double,
+            elapsedMs: Long,
+            speed: Float,
+            chapters: List<AudiobookChapter>,
+        ): IntRange {
+            if (!couldBeListening(fromSeconds, endSeconds, elapsedMs, speed)) return IntRange.EMPTY
+            return chapterIndexAt(fromSeconds, chapters).coerceAtLeast(0) until chapters.size
         }
 
         fun nextChapterStart(

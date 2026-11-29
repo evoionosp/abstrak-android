@@ -4,6 +4,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 
+/**
+ * Room's open helper, starting the database over when Room refuses the file as not fitting the
+ * app's schema (see [isRoomSchemaMismatch]): the pre-release policy is a reset on a known schema
+ * change, never on an unexpected error, which fails the open and keeps the file.
+ */
 class ResettingOpenHelperFactory(
     private val delegate: SupportSQLiteOpenHelper.Factory = FrameworkSQLiteOpenHelperFactory(),
 ) : SupportSQLiteOpenHelper.Factory {
@@ -42,6 +47,7 @@ internal class ResettingCallback(
         try {
             room.onOpen(db)
         } catch (failure: Exception) {
+            if (!failure.isRoomSchemaMismatch()) throw failure
             Log.w(TAG, "The database doesn't fit the app's schema; starting it over", failure)
             db.execSQL("PRAGMA foreign_keys = OFF")
             db.beginTransaction()
@@ -65,7 +71,8 @@ internal class ResettingCallback(
         try {
             step()
         } catch (failure: Exception) {
-            Log.w(TAG, "Creating or migrating the database failed; starting it over", failure)
+            if (!failure.isRoomSchemaMismatch()) throw failure
+            Log.w(TAG, "Room refused the database's schema; starting it over", failure)
             db.dropEverything()
             room.onCreate(db)
         }
@@ -75,6 +82,28 @@ internal class ResettingCallback(
         const val TAG = "AbstrakDatabase"
     }
 }
+
+/**
+ * Whether Room refused the file for not fitting the app's schema: changed in place at the same
+ * version (its identity check), a file it can't validate, or a migration that's missing or leaves
+ * the schema wrong. Room says each with an [IllegalStateException] and one of these messages (the
+ * Room version is pinned, and a test opens real files against plain Room to keep them honest).
+ * Anything else, a full or failing disk, a locked or read-only file, a bug in a callback, isn't
+ * one: starting over would throw away unsent progress and bookmarks for something that may pass.
+ */
+internal fun Throwable.isRoomSchemaMismatch(): Boolean {
+    if (this !is IllegalStateException) return false
+    val text = message.orEmpty()
+    return ROOM_SCHEMA_REFUSALS.any { text.startsWith(it) } ||
+        (text.startsWith("A migration from ") && "was required but not found" in text)
+}
+
+private val ROOM_SCHEMA_REFUSALS =
+    listOf(
+        "Room cannot verify the data integrity",
+        "Pre-packaged database has an invalid schema",
+        "Migration didn't properly handle",
+    )
 
 internal fun SupportSQLiteDatabase.dropEverything() {
     val objects =

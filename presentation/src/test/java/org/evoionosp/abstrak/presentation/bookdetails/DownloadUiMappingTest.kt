@@ -5,6 +5,7 @@ import org.evoionosp.abstrak.domain.download.DownloadScopeCalculator
 import org.evoionosp.abstrak.domain.download.model.DownloadStatus
 import org.evoionosp.abstrak.domain.download.model.TrackDownload
 import org.evoionosp.abstrak.presentation.ui.download.DownloadButtonStatus
+import org.evoionosp.abstrak.presentation.ui.download.chapterDownloadUiStates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -123,10 +124,35 @@ class DownloadUiMappingTest {
             listOf(
                 download(1, DownloadStatus.COMPLETED, 60, 60),
                 download(2, DownloadStatus.DOWNLOADING, 30, 60),
+                download(3, DownloadStatus.QUEUED, 0, 60),
+                download(4, DownloadStatus.QUEUED, 0, 60),
             )
         val state = bookDownloadUiState(chapters, tracks, downloads, 150.0, false, calculator)
         assertEquals(DownloadButtonStatus.DOWNLOADING, state.status)
-        assertEquals(0.75f, state.progressFraction)
+        assertEquals(90f / 240f, state.progressFraction!!, 0.0001f)
+    }
+
+    @Test
+    fun `downloading a single chapter leaves the book button alone`() {
+        val downloads = listOf(download(2, DownloadStatus.DOWNLOADING, 30, 60))
+        val book = bookDownloadUiState(chapters, tracks, downloads, 150.0, false, calculator)
+        assertEquals(DownloadButtonStatus.NOT_DOWNLOADED, book.status)
+        assertEquals(null, book.progressFraction)
+        val chapterStates = chapterDownloadUiStates(chapters, tracks, downloads, 300.0, calculator)
+        assertEquals(DownloadButtonStatus.DOWNLOADING, chapterStates[1].status)
+    }
+
+    @Test
+    fun `a book download keeps showing while one of its tracks failed and the rest go on`() {
+        val downloads =
+            listOf(
+                download(1, DownloadStatus.FAILED, 10, 60),
+                download(2, DownloadStatus.DOWNLOADING, 30, 60),
+                download(3, DownloadStatus.QUEUED, 0, 60),
+                download(4, DownloadStatus.QUEUED, 0, 60),
+            )
+        val state = bookDownloadUiState(chapters, tracks, downloads, 150.0, false, calculator)
+        assertEquals(DownloadButtonStatus.DOWNLOADING, state.status)
     }
 
     @Test

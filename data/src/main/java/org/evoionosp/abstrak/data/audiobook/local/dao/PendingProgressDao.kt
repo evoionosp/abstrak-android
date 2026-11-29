@@ -7,6 +7,12 @@ import org.evoionosp.abstrak.data.audiobook.local.entity.PendingProgressEntity
 
 @Dao
 interface PendingProgressDao {
+    /**
+     * Queues a save in place of whatever is queued for its book. Which save is the newer one is
+     * decided before it gets here, by the order positions were read in
+     * (`SavePlaybackProgressUseCase`), not by comparing the wall-clock times stored here: a clock set
+     * back would make the newest save look older than the one queued.
+     */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: PendingProgressEntity)
 

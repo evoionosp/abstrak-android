@@ -202,4 +202,23 @@ class PlaybackPositionCalculatorTest {
             series = null,
             durationInSeconds = durationInSeconds,
         )
+
+    @Test
+    fun `listening to the end of the book finishes the last chapter, a jump there doesn't`() {
+        val calculator = PlaybackPositionCalculator()
+        val chapters =
+            listOf(
+                AudiobookChapter("One", 0, 100),
+                AudiobookChapter("Two", 100, 200),
+                AudiobookChapter("Three", 200, null),
+            )
+        assertEquals(2..2, calculator.chaptersPlayedToEnd(299.4, 300.0, 1_000L, 1f, chapters))
+        // the end reached by the sample before still counts
+        assertEquals(2..2, calculator.chaptersPlayedToEnd(300.0, 300.0, 500L, 1f, chapters))
+        assertTrue(calculator.chaptersPlayedToEnd(150.0, 300.0, 1_000L, 1f, chapters).isEmpty())
+        // through the middle chapters, never the last: it has no next start to play past
+        assertEquals(0 until 2, calculator.chaptersPlayedThrough(99.0, 200.5, 120_000L, 1f, chapters))
+        assertTrue(calculator.couldBeListening(10.0, 10.0, 1_000L, 1f))
+        assertFalse(calculator.couldBeListening(10.0, 9.0, 1_000L, 1f))
+    }
 }

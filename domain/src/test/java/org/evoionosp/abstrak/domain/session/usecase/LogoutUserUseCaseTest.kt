@@ -4,6 +4,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.domain.bookmark.sync.PendingBookmarksFlusher
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
@@ -43,6 +45,13 @@ class LogoutUserUseCaseTest {
                 invocations += LogoutStep.CLEAR_SESSION
                 sessionState.value = null
             }
+
+            var forgetFailsWith: Exception? = null
+
+            override suspend fun clearDataOwner() {
+                invocations += LogoutStep.FORGET_DATA_OWNER
+                forgetFailsWith?.let { throw it }
+            }
         }
     private val downloadStore =
         object : DownloadStore {
@@ -65,13 +74,14 @@ class LogoutUserUseCaseTest {
                 invocations += LogoutStep.CLEAR_CATALOG_CACHE
             }
         }
+    private val pendingBookmarksFlusher =
+        PendingBookmarksFlusher { invocations += LogoutStep.SEND_BOOKMARKS }
     private val useCase =
         LogoutUserUseCase(
             playerLogoutHandler = playerLogoutHandler,
             sessionStore = sessionStore,
-            downloadStore = downloadStore,
-            coverArtCache = coverArtCache,
-            localCatalogCleaner = localCatalogCleaner,
+            pendingBookmarksFlusher = pendingBookmarksFlusher,
+            clearAccountData = ClearAccountDataUseCase(downloadStore, coverArtCache, localCatalogCleaner, AccountDataLock()),
         )
 
     @Test
@@ -81,10 +91,12 @@ class LogoutUserUseCaseTest {
             assertEquals(
                 listOf(
                     LogoutStep.STOP_PLAYBACK,
+                    LogoutStep.SEND_BOOKMARKS,
                     LogoutStep.CLEAR_SESSION,
                     LogoutStep.DELETE_DOWNLOADS,
                     LogoutStep.CLEAR_COVER_ART_CACHE,
                     LogoutStep.CLEAR_CATALOG_CACHE,
+                    LogoutStep.FORGET_DATA_OWNER,
                 ),
                 invocations,
             )
@@ -98,11 +110,21 @@ class LogoutUserUseCaseTest {
             playerLogoutHandler.failWith = RuntimeException("player boom")
             coverArtCache.failWith = RuntimeException("cache boom")
             val result = useCase()
-            assertEquals(LogoutStep.values().toList(), invocations)
+            // the data wasn't all removed, so it stays the account's: its owner isn't forgotten
+            assertEquals(LogoutStep.values().toList() - LogoutStep.FORGET_DATA_OWNER, invocations)
             assertEquals(
                 listOf(LogoutStep.STOP_PLAYBACK, LogoutStep.CLEAR_COVER_ART_CACHE),
                 result.failedSteps,
             )
+            assertNull(sessionStore.session.first())
+        }
+
+    @Test
+    fun `failing to forget the data owner is reported as that, not as clearing the session`() =
+        runTest {
+            sessionStore.forgetFailsWith = IllegalStateException("disk full")
+            val result = useCase()
+            assertEquals(listOf(LogoutStep.FORGET_DATA_OWNER), result.failedSteps)
             assertNull(sessionStore.session.first())
         }
 

@@ -4,6 +4,8 @@ import androidx.core.content.edit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.evoionosp.abstrak.data.auth.JwtExpiry
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionStore
@@ -18,7 +20,11 @@ class SessionDataStore(
         const val USER_ID = "user_id"
         const val USERNAME = "username"
         const val BASE_URL = "base_url"
+        const val SIGN_IN_ID = "sign_in_id"
         const val LAST_SERVER_URL = "last_server_url"
+
+        /** Kept through clearSession, like the last server: see SessionStore.dataOwner. */
+        const val DATA_OWNER = "data_owner"
     }
 
     private val sessionKeys =
@@ -29,13 +35,46 @@ class SessionDataStore(
             Keys.USER_ID,
             Keys.USERNAME,
             Keys.BASE_URL,
+            Keys.SIGN_IN_ID,
         )
     private val sessionState by lazy { MutableStateFlow(readSession()) }
     private val lastServerUrlState by lazy { MutableStateFlow(readLastServerUrl()) }
     override val session: Flow<LoginSession?> = sessionState.asStateFlow()
     override val lastServerUrl: Flow<String?> = lastServerUrlState.asStateFlow()
 
-    override suspend fun saveSession(session: LoginSession): LoginSession {
+    /** Every write takes this, so a compare-and-write ([replaceSessionIfCurrent]) is one step. */
+    private val writeLock = Mutex()
+
+    override suspend fun saveSession(session: LoginSession): LoginSession = writeLock.withLock { write(session) }
+
+    override suspend fun clearSession() = writeLock.withLock { erase() }
+
+    override suspend fun replaceSessionIfCurrent(
+        expected: LoginSession,
+        session: LoginSession,
+    ): Boolean =
+        writeLock.withLock {
+            if (sessionState.value != expected) return@withLock false
+            write(session)
+            true
+        }
+
+    // A session saved before the owner was recorded owns the data already there.
+    override suspend fun dataOwner(): String? =
+        preferences.getString(Keys.DATA_OWNER, null) ?: sessionState.value?.accountKey
+
+    override suspend fun clearDataOwner() {
+        writeLock.withLock { preferences.edit(commit = true) { remove(Keys.DATA_OWNER) } }
+    }
+
+    override suspend fun clearSessionIfCurrent(expected: LoginSession): Boolean =
+        writeLock.withLock {
+            if (sessionState.value != expected) return@withLock false
+            erase()
+            true
+        }
+
+    private fun write(session: LoginSession): LoginSession {
         val stored =
             session.copy(
                 accessTokenExpiresAtEpochSeconds =
@@ -50,14 +89,16 @@ class SessionDataStore(
             putOptional(Keys.REFRESH_TOKEN, stored.refreshToken)
             putOptional(Keys.USER_ID, stored.userId)
             putOptional(Keys.ACCESS_TOKEN_EXPIRES_AT, stored.accessTokenExpiresAtEpochSeconds)
+            putOptional(Keys.SIGN_IN_ID, stored.signInId)
             putOptional(Keys.LAST_SERVER_URL, stored.baseUrl)
+            putString(Keys.DATA_OWNER, stored.accountKey)
         }
         sessionState.value = stored
         lastServerUrlState.value = stored.baseUrl.takeIf { it.isNotBlank() }
         return stored
     }
 
-    override suspend fun clearSession() {
+    private fun erase() {
         preferences.edit(commit = true) {
             sessionKeys.forEach(::remove)
         }
@@ -78,6 +119,7 @@ class SessionDataStore(
                         ?: accessToken
                             .takeIf { it.isNotBlank() }
                             ?.let { JwtExpiry.expiresAtEpochSeconds(it) },
+                signInId = preferences.getString(Keys.SIGN_IN_ID, null).orEmpty(),
             )
         return session.takeIf { it.isValid() }
     }

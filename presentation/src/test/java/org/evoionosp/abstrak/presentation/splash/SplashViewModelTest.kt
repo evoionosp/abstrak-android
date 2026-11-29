@@ -18,30 +18,39 @@ import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginData
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.auth.repository.AuthRepository
+import org.evoionosp.abstrak.domain.bookmark.sync.PendingBookmarksFlusher
 import org.evoionosp.abstrak.domain.library.model.AudiobookLibrary
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.domain.library.repository.LibraryRepository
 import org.evoionosp.abstrak.domain.library.usecase.BootstrapHomeCatalogUseCase
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.PlayerLogoutHandler
 import org.evoionosp.abstrak.domain.session.SessionStore
+import org.evoionosp.abstrak.domain.session.usecase.ClearAccountDataUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
+import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
+import org.evoionosp.abstrak.domain.testing.FakeConnectivityObserver
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SplashViewModelTest {
+    private val appSettingsStore = FakeAppSettingsStore()
+    private val connectivity = FakeConnectivityObserver(initiallyConnected = true)
+
     private val dispatcher = StandardTestDispatcher()
 
     @Before
@@ -68,6 +77,8 @@ class SplashViewModelTest {
                             SessionRefreshCoordinator(sessionStore, FakeAuthRepository()),
                         ),
                     bootstrapHomeCatalogUseCase = bootstrapUseCase(),
+                    appSettingsStore = appSettingsStore,
+                    connectivityObserver = connectivity,
                 )
             advanceUntilIdle()
             assertEquals(StartupDestination.Auth, viewModel.uiState.value.startupDestination)
@@ -107,6 +118,8 @@ class SplashViewModelTest {
                             libraryRefreshResult = DomainResult.Success(Unit),
                             audiobookRefreshResult = DomainResult.Success(Unit),
                         ),
+                    appSettingsStore = appSettingsStore,
+                    connectivityObserver = connectivity,
                 )
             advanceUntilIdle()
             assertEquals(
@@ -137,6 +150,8 @@ class SplashViewModelTest {
                             libraryRefreshResult = DomainResult.Failure(CatalogError.NETWORK),
                             audiobookRefreshResult = DomainResult.Success(Unit),
                         ),
+                    appSettingsStore = appSettingsStore,
+                    connectivityObserver = connectivity,
                 )
             advanceUntilIdle()
             assertEquals(
@@ -181,6 +196,8 @@ class SplashViewModelTest {
                             libraryRefreshResult = DomainResult.Success(Unit),
                             audiobookRefreshResultRef = audiobookRefreshResult,
                         ),
+                    appSettingsStore = appSettingsStore,
+                    connectivityObserver = connectivity,
                 )
             advanceUntilIdle()
             assertTrue(
@@ -193,6 +210,39 @@ class SplashViewModelTest {
                 StartupDestination.Home(session),
                 viewModel.uiState.value.startupDestination,
             )
+        }
+
+    @Test
+    fun `with offline mode on, turning it off from the startup error loads the catalog`() =
+        runTest(dispatcher) {
+            val session = testSession()
+            val libraryRefresh =
+                AtomicReference<DomainResult<Unit>>(DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE))
+            appSettingsStore.setOfflineMode(true)
+            // nothing cached, as after the cache was cleared while offline mode was on
+            val sessionStore = FakeSessionStore(initialSession = session)
+            val viewModel =
+                SplashViewModel(
+                    observeSessionUseCase = ObserveSessionUseCase(sessionStore),
+                    logoutUserUseCase = logoutUseCase(sessionStore),
+                    getValidSessionUseCase =
+                        GetValidSessionUseCase(
+                            sessionStore,
+                            SessionRefreshCoordinator(sessionStore, FakeAuthRepository()),
+                        ),
+                    bootstrapHomeCatalogUseCase = bootstrapUseCase(libraryRefreshResultRef = libraryRefresh),
+                    appSettingsStore = appSettingsStore,
+                    connectivityObserver = connectivity,
+                )
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.startupDestination is StartupDestination.CatalogLoadError)
+            assertTrue(viewModel.uiState.value.isOfflineMode)
+            libraryRefresh.set(DomainResult.Success(Unit))
+            viewModel.turnOffOfflineModeAndRetry()
+            advanceUntilIdle()
+            assertFalse(appSettingsStore.state.value.useOfflineMode)
+            assertFalse(viewModel.uiState.value.isOfflineMode)
+            assertEquals(StartupDestination.Home(session), viewModel.uiState.value.startupDestination)
         }
 
     private fun bootstrapUseCase(
@@ -254,9 +304,8 @@ private fun logoutUseCase(sessionStore: SessionStore) =
     LogoutUserUseCase(
         playerLogoutHandler = PlayerLogoutHandler { },
         sessionStore = sessionStore,
-        downloadStore = DownloadStore { },
-        coverArtCache = CoverArtCache { },
-        localCatalogCleaner = LocalCatalogCleaner { },
+        pendingBookmarksFlusher = PendingBookmarksFlusher { },
+        clearAccountData = ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, LocalCatalogCleaner { }, AccountDataLock()),
     )
 
 private class FakeLibraryRepository(
@@ -340,6 +389,8 @@ private class FakeAudiobookRepository(
         positionSeconds: Double,
         isFinished: Boolean,
     ) = Unit
+
+    override suspend fun dropFromContinueListening(audiobookId: String) = Unit
 
     override suspend fun saveProgress(
         baseUrl: String,

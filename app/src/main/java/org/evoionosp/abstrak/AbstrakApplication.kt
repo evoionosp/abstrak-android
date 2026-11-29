@@ -6,22 +6,26 @@ import coil.ImageLoaderFactory
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import javax.inject.Named
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import okhttp3.Call
 import org.evoionosp.abstrak.appicon.AppIconCoordinator
 import org.evoionosp.abstrak.catalog.CatalogSyncCoordinator
 import org.evoionosp.abstrak.data.network.ManagedOkHttpClients
 import org.evoionosp.abstrak.domain.audiobook.usecase.SchedulePendingProgressSyncUseCase
+import org.evoionosp.abstrak.domain.bookmark.usecase.SchedulePendingBookmarkSyncUseCase
 import org.evoionosp.abstrak.domain.connectivity.usecase.FollowOfflineModeUseCase
 import org.evoionosp.abstrak.domain.download.repository.DownloadRepository
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
+import org.evoionosp.abstrak.presentation.designsystem.theme.ColorPalette
+import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
 import org.evoionosp.abstrak.presentation.designsystem.theme.ThemePreference
 import org.evoionosp.abstrak.presentation.designsystem.theme.applyAppNightMode
 import org.evoionosp.abstrak.presentation.ui.image.newCoverArtInterceptor
@@ -43,6 +47,9 @@ class AbstrakApplication :
     lateinit var schedulePendingProgressSync: SchedulePendingProgressSyncUseCase
 
     @Inject
+    lateinit var schedulePendingBookmarkSync: SchedulePendingBookmarkSyncUseCase
+
+    @Inject
     lateinit var appSettingsStore: AppSettingsStore
 
     @Inject
@@ -61,10 +68,14 @@ class AbstrakApplication :
         catalogSyncCoordinator.start()
         appIconCoordinator.start()
         applicationScope.launch {
+            prepareColorSchemes()
+        }
+        applicationScope.launch {
             downloadRepository.reconcileStorage()
         }
         applicationScope.launch {
             schedulePendingProgressSync()
+            schedulePendingBookmarkSync()
         }
         applicationScope.launch {
             followOfflineMode().collect()
@@ -91,10 +102,28 @@ class AbstrakApplication :
             .launchIn(applicationScope)
     }
 
+    /**
+     * Generates the stored palette's light and dark color schemes in the background, so the first
+     * frame finds them ready instead of generating one on the main thread.
+     */
+    private suspend fun prepareColorSchemes() {
+        try {
+            val settings = appSettingsStore.settings.first()
+            ColorPalette.fromName(settings.colorPalette).prepare(
+                contrastLevel = ContrastLevel.fromName(settings.contrastLevel),
+                isAmoled = settings.useMoonlessNight,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not prepare the color schemes ahead of time", e)
+        }
+    }
+
     override fun newImageLoader(): ImageLoader =
         ImageLoader
             .Builder(this)
             .components { add(newCoverArtInterceptor()) }
-            .callFactory(Call.Factory { request -> httpClients.apiClient.newCall(request) })
+            .callFactory(httpClients.apiCallFactory)
             .build()
 }

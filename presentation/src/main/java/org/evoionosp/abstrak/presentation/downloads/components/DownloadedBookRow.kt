@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import java.text.NumberFormat
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.menu.AbstrakDropdownMenu
 import org.evoionosp.abstrak.presentation.downloads.DownloadedBookStatus
@@ -66,7 +67,12 @@ private fun DownloadedBookUiModel.detailLabel(): String {
             }
 
             DownloadedBookStatus.DOWNLOADING -> {
-                progressPercent?.let { stringResource(R.string.downloads_status_downloading_percent, it) }
+                progressPercent?.let {
+                    stringResource(
+                        R.string.downloads_status_downloading_percent,
+                        NumberFormat.getPercentInstance().format(it / 100.0),
+                    )
+                }
                     ?: stringResource(R.string.downloads_status_downloading)
             }
 

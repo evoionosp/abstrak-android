@@ -1,0 +1,213 @@
+package org.evoionosp.abstrak.presentation.settings.components
+import androidx.annotation.StringRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakSpacing
+import org.evoionosp.abstrak.presentation.designsystem.theme.COLOR_SCHEME_ANIMATION_MILLIS
+import org.evoionosp.abstrak.presentation.designsystem.theme.ColorPalette
+import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
+import org.evoionosp.abstrak.presentation.designsystem.theme.PaletteSwatch
+
+/**
+ * Picks the app's color palette and contrast. Each palette shows as a swatch of the colors it
+ * would apply, in the current light or dark mode at [contrastLevel], so changing the contrast
+ * changes every swatch along with the app. [enabled] is off while the colors come from the
+ * wallpaper instead.
+ */
+@Composable
+internal fun ColorPalettePicker(
+    selected: ColorPalette,
+    contrastLevel: ContrastLevel,
+    isDark: Boolean,
+    enabled: Boolean,
+    onPaletteSelect: (ColorPalette) -> Unit,
+    onContrastSelect: (ContrastLevel) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val contrastLabels = ContrastLevel.entries.associateWith { stringResource(it.labelRes) }
+    Column(
+        modifier = modifier.fillMaxWidth().padding(vertical = AbstrakSpacing.item),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // Opens scrolled so the selected palette shows, with its neighbor before it when there is one.
+        val paletteRowState =
+            rememberLazyListState(
+                initialFirstVisibleItemIndex = (ColorPalette.entries.indexOf(selected) - 1).coerceAtLeast(0),
+            )
+        LazyRow(
+            state = paletteRowState,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .selectableGroup()
+                    .alpha(if (enabled) 1f else ColorPalettePickerDefaults.DISABLED_ALPHA),
+            contentPadding =
+                PaddingValues(
+                    horizontal =
+                        AbstrakSpacing.content - ColorPalettePickerDefaults.OptionPadding,
+                ),
+            horizontalArrangement =
+                Arrangement.spacedBy(
+                    ColorPalettePickerDefaults.OptionSpacing,
+                    Alignment.CenterHorizontally,
+                ),
+        ) {
+            items(ColorPalette.entries, key = { it.name }) { palette ->
+                PaletteOption(
+                    palette = palette,
+                    swatch = remember(palette, isDark, contrastLevel) { palette.swatch(isDark, contrastLevel) },
+                    selected = palette == selected,
+                    enabled = enabled,
+                    onClick = { onPaletteSelect(palette) },
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.padding(horizontal = AbstrakSpacing.content),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.contrast_level),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.alpha(if (enabled) 1f else ColorPalettePickerDefaults.DISABLED_ALPHA),
+            )
+            ConnectedChoiceButtons(
+                options = ContrastLevel.entries,
+                selected = contrastLevel,
+                onSelect = onContrastSelect,
+                label = contrastLabels::getValue,
+                enabled = enabled,
+            )
+        }
+    }
+}
+
+/**
+ * One palette: a circle with its primary color over its secondary and tertiary containers, and its
+ * name. The selected one is ringed, with a gap, like the app icon picker's.
+ */
+@Composable
+private fun PaletteOption(
+    palette: ColorPalette,
+    swatch: PaletteSwatch,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val ring = animateFloatAsState(targetValue = if (selected) 1f else 0f, label = "paletteRing")
+    val primary = animateColorAsState(swatch.primary, tween(COLOR_SCHEME_ANIMATION_MILLIS), label = "palettePrimary")
+    val secondary =
+        animateColorAsState(swatch.secondaryContainer, tween(COLOR_SCHEME_ANIMATION_MILLIS), label = "paletteSecondary")
+    val tertiary =
+        animateColorAsState(swatch.tertiaryContainer, tween(COLOR_SCHEME_ANIMATION_MILLIS), label = "paletteTertiary")
+    val ringColor = MaterialTheme.colorScheme.secondary
+    Column(
+        modifier =
+            modifier
+                .clip(MaterialTheme.shapes.large)
+                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+                .padding(ColorPalettePickerDefaults.OptionPadding),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .size(ColorPalettePickerDefaults.SwatchSize + SelectionRingDefaults.Inset * 2)
+                    .drawBehind {
+                        drawSwatch(primary.value, secondary.value, tertiary.value)
+                        drawSelectionRing(progress = ring.value, color = ringColor)
+                    },
+        )
+        Text(
+            text = stringResource(palette.labelRes),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** The swatch inside the ring's reach: primary across the top half, secondary and tertiary containers below. */
+private fun DrawScope.drawSwatch(
+    primary: Color,
+    secondaryContainer: Color,
+    tertiaryContainer: Color,
+) {
+    val diameter = size.minDimension - 2 * SelectionRingDefaults.Inset.toPx()
+    val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
+    val arcSize = Size(diameter, diameter)
+    drawCircle(color = secondaryContainer, radius = diameter / 2f)
+    drawArc(color = primary, startAngle = 180f, sweepAngle = 180f, useCenter = true, topLeft = topLeft, size = arcSize)
+    drawArc(
+        color = tertiaryContainer,
+        startAngle = 0f,
+        sweepAngle = 90f,
+        useCenter = true,
+        topLeft = topLeft,
+        size = arcSize,
+    )
+}
+
+internal object ColorPalettePickerDefaults {
+    val SwatchSize = 52.dp
+    val OptionSpacing = 16.dp
+    val OptionPadding = 8.dp
+    const val DISABLED_ALPHA = 0.38f
+}
+
+@get:StringRes
+internal val ColorPalette.labelRes: Int
+    get() =
+        when (this) {
+            ColorPalette.HYDRANGEA -> R.string.color_palette_hydrangea
+            ColorPalette.ORCHID -> R.string.color_palette_orchid
+            ColorPalette.RASPBERRY -> R.string.color_palette_raspberry
+            ColorPalette.POPPY -> R.string.color_palette_poppy
+            ColorPalette.FERN -> R.string.color_palette_fern
+            ColorPalette.JADE -> R.string.color_palette_jade
+            ColorPalette.SPRUCE -> R.string.color_palette_spruce
+        }
+
+@get:StringRes
+internal val ContrastLevel.labelRes: Int
+    get() =
+        when (this) {
+            ContrastLevel.STANDARD -> R.string.contrast_standard
+            ContrastLevel.MEDIUM -> R.string.contrast_medium
+            ContrastLevel.HIGH -> R.string.contrast_high
+        }

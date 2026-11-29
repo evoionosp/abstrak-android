@@ -19,6 +19,9 @@ data class LibraryItemDto(
     val progressLastUpdateMillis: Long? = null,
     @SerializedName("userMediaProgress")
     val userMediaProgress: UserMediaProgressDto? = null,
+    /** Every file of the item together, in bytes. */
+    @SerializedName("size")
+    val size: Long? = null,
 )
 
 data class UserMediaProgressDto(
@@ -41,6 +44,9 @@ data class LibraryItemMediaDto(
     val tracks: List<AudioTrackDto>? = null,
     @SerializedName("metadata")
     val metadata: LibraryItemMetadataDto? = null,
+    /** What the book takes on the server, in bytes: its audio files, and its ebook file if it has one. */
+    @SerializedName("size")
+    val size: Long? = null,
 )
 
 data class LibraryItemMetadataDto(
@@ -50,15 +56,31 @@ data class LibraryItemMetadataDto(
     val authorName: String? = null,
     @SerializedName("description")
     val description: String? = null,
+    @SerializedName("descriptionPlain")
+    val descriptionPlain: String? = null,
     @SerializedName("seriesName")
     val seriesName: String? = null,
     @SerializedName("series")
     val series: List<SeriesDto>? = null,
+    @SerializedName("subtitle")
+    val subtitle: String? = null,
+    @SerializedName("narrators")
+    val narrators: List<String>? = null,
+    @SerializedName("narratorName")
+    val narratorName: String? = null,
+    @SerializedName("genres")
+    val genres: List<String>? = null,
+    @SerializedName("publishedYear")
+    val publishedYear: String? = null,
+    @SerializedName("language")
+    val language: String? = null,
 )
 
 data class SeriesDto(
     @SerializedName("name")
     val name: String? = null,
+    @SerializedName("sequence")
+    val sequence: String? = null,
 )
 
 data class ChapterDto(

@@ -48,7 +48,11 @@ private fun customColorRoles(
     isLight: Boolean,
 ): ColorRoles = MaterialColors.getColorRoles(MaterialColors.harmonize(seed.toArgb(), primary.toArgb()), isLight)
 
-val LocalAbstrakExtendedColors = staticCompositionLocalOf { abstrakExtendedColors(primaryLight, isLight = true) }
+val LocalAbstrakExtendedColors =
+    staticCompositionLocalOf {
+        val primary = ColorPalette.DEFAULT.colorScheme(isDark = false, contrastLevel = ContrastLevel.DEFAULT).primary
+        abstrakExtendedColors(primary, isLight = true)
+    }
 
 @Suppress("UnusedReceiverParameter")
 val MaterialTheme.extendedColors: AbstrakExtendedColors

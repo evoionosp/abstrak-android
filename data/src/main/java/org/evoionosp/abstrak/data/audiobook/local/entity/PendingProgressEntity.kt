@@ -14,4 +14,6 @@ data class PendingProgressEntity(
     val durationSeconds: Double?,
     val isFinished: Boolean,
     val savedAtMillis: Long,
+    /** When a finished book was finished; a queued Undo keeps the earlier time. */
+    val finishedAtMillis: Long? = null,
 )

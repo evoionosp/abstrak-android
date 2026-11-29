@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import app.cash.turbine.test
 import java.util.Base64
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.junit.After
@@ -46,6 +47,26 @@ class SessionDataStoreTest {
             newStore().session.test {
                 assertEquals(stored, awaitItem())
             }
+        }
+
+    @Test
+    fun `the sign-in id is kept with the session and goes with it`() =
+        runTest {
+            val store = newStore()
+            store.saveSession(
+                LoginSession(
+                    accessToken = "opaque",
+                    refreshToken = "refresh",
+                    userId = "user1",
+                    username = "shubh",
+                    baseUrl = "https://host",
+                    signInId = "sign-in-1",
+                ),
+            )
+            assertEquals("sign-in-1", newStore().session.first()?.signInId)
+            store.clearSession()
+            store.saveSession(LoginSession("opaque-2", null, "user1", "shubh", "https://host"))
+            assertEquals("", newStore().session.first()?.signInId)
         }
 
     @Test
@@ -104,6 +125,30 @@ class SessionDataStoreTest {
             newStore().session.test {
                 assertNull(awaitItem())
             }
+        }
+
+    @Test
+    fun `replacing the session only happens while the expected one is still stored`() =
+        runTest {
+            val store = newStore()
+            val first = store.saveSession(session())
+            val other = session().copy(userId = "user2", accessToken = "other")
+            store.saveSession(other)
+            assertEquals(false, store.replaceSessionIfCurrent(expected = first, session = first.copy(accessToken = "late")))
+            assertEquals("other", newStore().session.first()?.accessToken)
+            assertEquals(false, store.clearSessionIfCurrent(first))
+            assertEquals("other", store.session.first()?.accessToken)
+        }
+
+    @Test
+    fun `the data owner outlasts an expired session and goes with a logout`() =
+        runTest {
+            val store = newStore()
+            store.saveSession(session())
+            store.clearSession()
+            assertEquals(session().accountKey, newStore().dataOwner())
+            store.clearDataOwner()
+            assertNull(newStore().dataOwner())
         }
 
     private fun session(): LoginSession =

@@ -48,24 +48,41 @@ class DownloadRepositoryImpl
     ) : DownloadRepository {
         private val filesDeleted = MutableStateFlow(0)
 
+        /**
+         * The book's tracks' downloads, a finished one that can't play any more (its file gone,
+         * empty or unreadable, or the server's version changed) reported as failed: the screens,
+         * a new download and playback all go by the same rule, [isUsable].
+         */
         override fun observeTrackDownloads(audiobookId: String): Flow<List<TrackDownload>> =
-            trackDownloadDao.observeForBook(audiobookId).map { rows ->
-                rows.map { it.toDomain() }
-            }
-
-        override fun observeBookSummary(audiobookId: String): Flow<BookDownloadSummary?> =
-            trackDownloadDao.observeForBook(audiobookId).map { rows ->
-                rows.toSummaryOrNull(audiobookId)
-            }
+            combine(
+                trackDownloadDao.observeForBook(audiobookId),
+                audiobookDetailDao.observeTracks(audiobookId),
+            ) { rows, tracks ->
+                val remoteUrls = tracks.associate { it.trackIndex to it.remoteUrl }
+                rows.map { it.toReportedDownload(remoteUrls[it.trackIndex]) }
+            }.flowOn(ioDispatcher)
 
         override fun observeDownloadedBooks(): Flow<List<DownloadedBook>> =
-            trackDownloadDao.observeDownloadedBooks().map { books ->
+            combine(
+                trackDownloadDao.observeDownloadedBooks(),
+                // a download change re-runs only the first query, so each change emits once, consistently
+                audiobookDetailDao.observeAllTracks(),
+            ) { books, tracks ->
+                val remoteUrls = tracks.associate { (it.audiobookId to it.trackIndex) to it.remoteUrl }
                 books.mapNotNull { book ->
-                    book.downloads.toSummaryOrNull(book.detail.audiobookId)?.let { summary ->
-                        DownloadedBook(audiobook = book.detail.toAudiobook(), summary = summary)
-                    }
+                    book.downloads
+                        .map { it.toReportedDownload(remoteUrls[it.audiobookId to it.trackIndex]) }
+                        .toSummaryOrNull(book.detail.audiobookId)
+                        ?.let { summary -> DownloadedBook(audiobook = book.detail.toAudiobook(), summary = summary) }
                 }
-            }
+            }.flowOn(ioDispatcher)
+
+        /** A row as the app sees it: finished only while it can play, see [isUsable]. */
+        private fun TrackDownloadEntity.toReportedDownload(catalogRemoteUrl: String?): TrackDownload {
+            val download = toDomain()
+            val unusable = download.status == DownloadStatus.COMPLETED && !isUsable(catalogRemoteUrl)
+            return if (unusable) download.copy(status = DownloadStatus.FAILED) else download
+        }
 
         override fun observeStorageUsage(): Flow<StorageUsage> =
             flow {
@@ -90,13 +107,13 @@ class DownloadRepositoryImpl
             if (trackIndexes.isEmpty()) return
             withContext(ioDispatcher) {
                 val rows = trackDownloadDao.getForBook(audiobookId)
-                val completed =
-                    rows
-                        .filter { it.status == DownloadStatus.COMPLETED.name }
-                        .map { it.trackIndex }
-                        .toSet()
-                val fresh = trackIndexes.filter { it !in completed }
+                val usable = rows.filter { isUsable(it) }.map { it.trackIndex }.toSet()
+                val fresh = trackIndexes.filter { it !in usable }
                 if (fresh.isEmpty()) return@withContext
+                // a download that can't play any more (gone, unreadable, or replaced on the server) starts over
+                rows
+                    .filter { it.status == DownloadStatus.COMPLETED.name && it.trackIndex in fresh }
+                    .forEach { trackDownloadDao.deleteTrack(it.audiobookId, it.trackIndex) }
                 trackDownloadDao.insertIgnore(
                     fresh.map { queuedRow(audiobookId, it, wifiOnly, now()) },
                 )
@@ -129,21 +146,6 @@ class DownloadRepositoryImpl
             if (trackIndexes.isEmpty()) return
             withContext(ioDispatcher) {
                 cancelUnfinished(audiobookId, trackIndexes)
-            }
-        }
-
-        override suspend fun retryBook(audiobookId: String) {
-            withContext(ioDispatcher) {
-                val failed =
-                    trackDownloadDao
-                        .getForBook(audiobookId)
-                        .filter { it.status == DownloadStatus.FAILED.name }
-                if (failed.isEmpty()) return@withContext
-                enqueueTracks(
-                    audiobookId = audiobookId,
-                    trackIndexes = failed.map { it.trackIndex },
-                    wifiOnly = failed.any { it.wifiOnly },
-                )
             }
         }
 
@@ -192,18 +194,16 @@ class DownloadRepositoryImpl
         ): String? =
             withContext(ioDispatcher) {
                 val row = trackDownloadDao.getTrack(audiobookId, trackIndex) ?: return@withContext null
-                if (row.status != DownloadStatus.COMPLETED.name) return@withContext null
-                val path = row.localPath?.takeIf(::isPlayableDownload) ?: return@withContext null
-                if (isStaleIdentity(row)) return@withContext null
-                path
+                row.localPath?.takeIf { isUsable(row) }
             }
 
         override suspend fun reconcileStorage() {
             withContext(ioDispatcher) {
                 trackDownloadDao.requeueStaleDownloading(now() - STALE_DOWNLOADING_MILLIS, now())
                 val rows = trackDownloadDao.getAll()
+                // downloads that can't play any more stop showing as downloaded, so they can download again
                 rows
-                    .filter { it.status == DownloadStatus.COMPLETED.name && !isPlayableDownload(it.localPath) }
+                    .filter { it.status == DownloadStatus.COMPLETED.name && !isUsable(it) }
                     .forEach { trackDownloadDao.deleteTrack(it.audiobookId, it.trackIndex) }
                 val referenced =
                     buildSet {
@@ -267,21 +267,36 @@ class DownloadRepositoryImpl
             )
         }
 
-        private suspend fun isStaleIdentity(row: TrackDownloadEntity): Boolean {
-            val stored = row.trackIno ?: return false
-            val catalogUrl =
-                audiobookDetailDao.getTrackRemoteUrl(row.audiobookId, row.trackIndex)
-                    ?: return false
-            val catalogIno = inoFromUrl(catalogUrl) ?: return false
+        override suspend fun usableTrackIndexes(audiobookId: String): Set<Int> =
+            withContext(ioDispatcher) {
+                trackDownloadDao
+                    .getForBook(audiobookId)
+                    .filter { isUsable(it) }
+                    .map { it.trackIndex }
+                    .toSet()
+            }
+
+        /** The one rule for a download that plays: finished, still there and readable, and the server's version. */
+        private suspend fun isUsable(row: TrackDownloadEntity): Boolean =
+            row.isUsable(audiobookDetailDao.getTrackRemoteUrl(row.audiobookId, row.trackIndex))
+
+        private fun TrackDownloadEntity.isUsable(catalogRemoteUrl: String?): Boolean =
+            status == DownloadStatus.COMPLETED.name && isPlayableDownload(localPath) &&
+                !isStaleIdentity(catalogRemoteUrl)
+
+        /** Downloaded from a file the server has since replaced (its ino in the track's URL changed). */
+        private fun TrackDownloadEntity.isStaleIdentity(catalogRemoteUrl: String?): Boolean {
+            val stored = trackIno ?: return false
+            val catalogIno = catalogRemoteUrl?.let(::inoFromUrl) ?: return false
             return stored != catalogIno
         }
 
         private val TrackDownloadEntity.isActive: Boolean
             get() = status == DownloadStatus.QUEUED.name || status == DownloadStatus.DOWNLOADING.name
 
-        private fun List<TrackDownloadEntity>.toSummaryOrNull(audiobookId: String): BookDownloadSummary? {
+        private fun List<TrackDownload>.toSummaryOrNull(audiobookId: String): BookDownloadSummary? {
             if (isEmpty()) return null
-            val statuses = map { it.toDomain().status }
+            val statuses = map { it.status }
             return BookDownloadSummary(
                 audiobookId = audiobookId,
                 totalTracks = size,

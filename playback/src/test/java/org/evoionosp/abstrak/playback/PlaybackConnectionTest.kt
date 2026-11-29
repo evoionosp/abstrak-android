@@ -21,6 +21,7 @@ import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
 import io.mockk.verifyOrder
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -40,11 +41,13 @@ import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookTrack
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
+import org.evoionosp.abstrak.domain.audiobook.playback.ProgressReadOrder
 import org.evoionosp.abstrak.domain.audiobook.playback.ProgressSyncPolicy
 import org.evoionosp.abstrak.domain.audiobook.sync.PulledProgress
 import org.evoionosp.abstrak.domain.audiobook.sync.PulledProgressEvents
 import org.evoionosp.abstrak.domain.audiobook.usecase.PlaybackPreparation
 import org.evoionosp.abstrak.domain.audiobook.usecase.PreparePlaybackUseCase
+import org.evoionosp.abstrak.domain.audiobook.usecase.ProgressSaveResult
 import org.evoionosp.abstrak.domain.audiobook.usecase.ResolveResumePositionUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.SavePlaybackProgressUseCase
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
@@ -55,7 +58,6 @@ import org.evoionosp.abstrak.domain.download.usecase.DeleteFinishedChapterDownlo
 import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ResolveLocalTracksUseCase
 import org.evoionosp.abstrak.domain.library.model.CatalogError
-import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
@@ -102,7 +104,7 @@ class PlaybackConnectionTest {
             graph.connection.pause()
             runCurrent()
             verify { graph.controller.pause() }
-            coVerify { graph.saveProgress("https://example.com", "access-1", "lib-1", "book-1", 0.0, 300.0, any()) }
+            coVerify { graph.saveProgress("https://example.com", "access-1", "lib-1", "book-1", 0.0, 300.0, any(), any()) }
         }
 
     @Test
@@ -117,7 +119,7 @@ class PlaybackConnectionTest {
             graph.connection.pause()
             runCurrent()
             verify { graph.controller.pause() }
-            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
         }
 
     @Test
@@ -192,6 +194,32 @@ class PlaybackConnectionTest {
             coVerify { graph.resolveResume("https://example.com", "access-1", book) }
         }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `stopping without saving clears the book and saves nothing`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            graph.connection.stopWithoutSaving()
+            runCurrent()
+            verify { graph.controller.stop() }
+            assertNull(graph.connection.playbackState.value.audiobook)
+            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `the player's position in the whole book is read on demand, and there is none without a book`() =
+        runTest {
+            val graph = graph()
+            runCurrent()
+            assertNull(graph.connection.currentBookPositionSeconds())
+            loadBook(graph)
+            every { graph.controller.currentMediaItemIndex } returns 2
+            every { graph.controller.currentPosition } returns 50_000L
+            assertEquals(250.0, graph.connection.currentBookPositionSeconds()!!, 0.001)
+        }
+
     @Test
     fun `newer server progress further along moves a paused book there`() =
         runTest {
@@ -230,6 +258,53 @@ class PlaybackConnectionTest {
             graph.pulledProgress.publish(PulledProgress("book-1", progressAt(250.0, updatedAt = clock.timeMs + 1)))
             runCurrent()
             assertEquals(listOf(PlaybackNotice.MovedToServerProgress(250.0)), notices)
+        }
+
+    @Test
+    fun `moving a paused book to pulled progress saves nothing back, and neither do pausing or stopping there`() =
+        runTest {
+            val clock = ManualClock()
+            val graph = graph(clock = clock)
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            reportOwnSeeks(graph)
+            graph.pulledProgress.publish(PulledProgress("book-1", progressAt(250.0, updatedAt = clock.timeMs + 1)))
+            runCurrent()
+            verify { graph.controller.seekTo(2, 50_000L) }
+            // the server already has that place, dated when it was listened to: an echo would date it now
+            graph.connection.pause()
+            graph.connection.stopPlayback()
+            runCurrent()
+            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `after a move to pulled progress, listening on saves again`() =
+        runTest {
+            val clock = ManualClock()
+            val graph = graph(clock = clock)
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            reportOwnSeeks(graph)
+            graph.pulledProgress.publish(PulledProgress("book-1", progressAt(250.0, updatedAt = clock.timeMs + 1)))
+            runCurrent()
+            listenPastSaveWait(graph, clearSaves = false)
+            coVerify(exactly = 1) { graph.saveProgress(any(), any(), "lib-1", "book-1", 250.0, 300.0, any(), any()) }
+        }
+
+    @Test
+    fun `a seek after a move to pulled progress saves the new place`() =
+        runTest {
+            val clock = ManualClock()
+            val graph = graph(clock = clock)
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            reportOwnSeeks(graph)
+            graph.pulledProgress.publish(PulledProgress("book-1", progressAt(250.0, updatedAt = clock.timeMs + 1)))
+            runCurrent()
+            graph.connection.seekBackward()
+            runCurrent()
+            coVerify(exactly = 1) { graph.saveProgress(any(), any(), "lib-1", "book-1", 235.0, 300.0, any(), any()) }
         }
 
     @Test
@@ -364,7 +439,25 @@ class PlaybackConnectionTest {
             clock.timeMs = 2_000_000L
             graph.connection.pause()
             runCurrent()
-            coVerify { graph.saveProgress(any(), any(), "lib-1", "book-1", any(), any(), 2_000_000L) }
+            coVerify { graph.saveProgress(any(), any(), "lib-1", "book-1", any(), any(), 2_000_000L, any()) }
+        }
+
+    @Test
+    fun `saves are numbered in the order their places were read, whatever the clock says`() =
+        runTest {
+            val clock = ManualClock()
+            val graph = graph(clock = clock)
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            graph.connection.pause()
+            runCurrent()
+            // the clock is set back before the next save
+            clock.timeMs -= 600_000L
+            graph.connection.stopPlayback()
+            runCurrent()
+            val orders = mutableListOf<Long>()
+            coVerify(exactly = 2) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), capture(orders)) }
+            assertTrue(orders[0] < orders[1])
         }
 
     @Test
@@ -463,9 +556,40 @@ class PlaybackConnectionTest {
             loadBook(graph)
             every { graph.controller.playbackState } returns Player.STATE_IDLE
             graph.connection.play()
+            runCurrent()
             verifyOrder {
                 graph.controller.prepare()
                 graph.controller.play()
+            }
+            // nothing downloaded since: the stream stays
+            verify(exactly = 0) { graph.controller.setMediaItems(any(), any(), any()) }
+        }
+
+    @Test
+    fun `play after an error plays the track it was on from the device once that's downloaded`() =
+        runTest {
+            mockkStatic(Uri::class)
+            try {
+                val parsed = mutableListOf<String>()
+                every { Uri.parse(capture(parsed)) } returns mockk(relaxed = true)
+                val graph = graph()
+                loadBook(graph)
+                parsed.clear()
+                // the track playing finished downloading while it streamed, then the stream failed
+                coEvery { graph.resolveLocalTracks("book-1", any()) } returns mapOf(1 to "/d/1.mp3")
+                every { graph.controller.currentMediaItemIndex } returns 1
+                every { graph.controller.currentPosition } returns 42_000L
+                every { graph.controller.playbackState } returns Player.STATE_IDLE
+                graph.connection.play()
+                runCurrent()
+                verifyOrder {
+                    graph.controller.setMediaItems(any(), 1, 42_000L)
+                    graph.controller.prepare()
+                    graph.controller.play()
+                }
+                assertTrue(parsed.any { it.endsWith("/d/1.mp3") })
+            } finally {
+                unmockkAll()
             }
         }
 
@@ -492,11 +616,11 @@ class PlaybackConnectionTest {
             every { graph.controller.isPlaying } returns true
             advanceTimeBy(14_000)
             runCurrent()
-            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
             advanceTimeBy(1_000)
             runCurrent()
             coVerify(exactly = 1) {
-                graph.saveProgress("https://example.com", "access-1", "lib-1", "book-1", 120.0, 300.0, any())
+                graph.saveProgress("https://example.com", "access-1", "lib-1", "book-1", 120.0, 300.0, any(), any())
             }
         }
 
@@ -514,7 +638,7 @@ class PlaybackConnectionTest {
             runCurrent()
             graph.connection.pause()
             runCurrent()
-            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
         }
 
     @Test
@@ -525,7 +649,7 @@ class PlaybackConnectionTest {
             listenPastSaveWait(graph)
             graph.connection.playAudiobook(testAudiobook().copy(id = "book-2"))
             runCurrent()
-            coVerify(exactly = 1) { graph.saveProgress(any(), any(), "lib-1", "book-1", any(), any(), any()) }
+            coVerify(exactly = 1) { graph.saveProgress(any(), any(), "lib-1", "book-1", any(), any(), any(), any()) }
         }
 
     @Test
@@ -541,7 +665,7 @@ class PlaybackConnectionTest {
             every { graph.controller.currentPosition } returns 100_000L
             listener.onEvents(graph.controller, stateChanged)
             runCurrent()
-            coVerify { graph.saveProgress("https://example.com", "access-1", "lib-1", "book-1", 300.0, 300.0, any()) }
+            coVerify { graph.saveProgress("https://example.com", "access-1", "lib-1", "book-1", 300.0, 300.0, any(), any()) }
         }
 
     @Test
@@ -554,7 +678,7 @@ class PlaybackConnectionTest {
             every { graph.controller.currentPosition } returns 30_000L
             graph.connection.stopPlayback()
             runCurrent()
-            coVerify { graph.saveProgress("https://example.com", "access-1", "lib-1", "book-1", 130.0, 300.0, any()) }
+            coVerify { graph.saveProgress("https://example.com", "access-1", "lib-1", "book-1", 130.0, 300.0, any(), any()) }
         }
 
     @Test
@@ -612,6 +736,41 @@ class PlaybackConnectionTest {
             assertEquals("book-2", state.audiobook?.id)
             assertFalse(state.isPreparing)
             verify(exactly = 1) { graph.controller.setMediaItems(any(), any(), any()) }
+        }
+
+    @Test
+    fun `seeks wait out a book preparing, leaving the book the player still holds alone`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            coEvery { graph.prepare(any(), any(), any(), "book-2") } coAnswers { awaitCancellation() }
+            graph.connection.playAudiobook(testAudiobook().copy(id = "book-2"))
+            runCurrent()
+            clearMocks(graph.saveProgress, graph.controller, answers = false)
+            // the chapters and bookmarks shown are the next book's; the player still has book-1
+            graph.connection.seekToBookSeconds(250.0, expectedAudiobookId = "book-2")
+            graph.connection.seekToBookSeconds(250.0)
+            graph.connection.skipToNextChapter(testChapters())
+            graph.connection.skipToPreviousChapter(testChapters())
+            graph.connection.seekTo(10_000L)
+            graph.connection.seekForward()
+            graph.connection.seekBackward()
+            runCurrent()
+            verify(exactly = 0) { graph.controller.seekTo(any<Long>()) }
+            verify(exactly = 0) { graph.controller.seekTo(any<Int>(), any<Long>()) }
+            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `a seek meant for a book the player doesn't hold is ignored`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            graph.connection.seekToBookSeconds(250.0, expectedAudiobookId = "book-2")
+            verify(exactly = 0) { graph.controller.seekTo(any<Int>(), any<Long>()) }
+            graph.connection.seekToBookSeconds(250.0, expectedAudiobookId = "book-1")
+            verify { graph.controller.seekTo(2, 50_000L) }
         }
 
     @Test
@@ -780,10 +939,72 @@ class PlaybackConnectionTest {
             val graph = graph()
             loadBook(graph)
             listenPastSaveWait(graph)
+            // the player is where it was sought to, as a real one is
+            every { graph.controller.seekTo(2, 50_000L) } answers {
+                every { graph.controller.currentMediaItemIndex } returns 2
+                every { graph.controller.currentPosition } returns 50_000L
+            }
             graph.connection.seekToBookSeconds(250.0)
             runCurrent()
             verify { graph.controller.seekTo(2, 50_000L) }
-            coVerify { graph.saveProgress("https://example.com", "access-1", "lib-1", "book-1", 0.0, 300.0, any()) }
+            coVerify { graph.saveProgress("https://example.com", "access-1", "lib-1", "book-1", 250.0, 300.0, any(), any()) }
+        }
+
+    @Test
+    fun `a seek made in the app saves once, though the player reports it too`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            reportOwnSeeks(graph)
+            graph.connection.seekToBookSeconds(250.0)
+            runCurrent()
+            coVerify(exactly = 1) { graph.saveProgress(any(), any(), "lib-1", "book-1", 250.0, 300.0, any(), any()) }
+            graph.connection.seekForward()
+            graph.connection.skipToPreviousChapter(testChapters())
+            graph.connection.seekTo(10_000L)
+            runCurrent()
+            coVerify(exactly = 4) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `a chapter picked in the book still preparing is where it starts`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            val detail = CompletableDeferred<PlaybackPreparation>()
+            coEvery { graph.prepare(any(), any(), any(), "book-2") } coAnswers { detail.await() }
+            coEvery { graph.resolveResume(any(), any(), any()) } returns 120.0
+            graph.connection.playAudiobook(testAudiobook().copy(id = "book-2"))
+            runCurrent()
+            clearMocks(graph.saveProgress, graph.controller, answers = false)
+            // its chapters show while it prepares, and the listener picks the third
+            graph.connection.seekToBookSeconds(250.0, expectedAudiobookId = "book-2")
+            assertEquals(250.0, graph.connection.playbackState.value.currentBookPositionSeconds, 0.0)
+            detail.complete(PlaybackPreparation.Ready(testDetail().copy(audiobook = testAudiobook().copy(id = "book-2"))))
+            graph.connection.playbackState.first { !it.isPreparing }
+            // the book before is neither moved nor saved there, and the new one starts at the pick
+            verify(exactly = 0) { graph.controller.seekTo(any<Int>(), any<Long>()) }
+            verify { graph.controller.setMediaItems(any(), 2, 50_000L) }
+            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), "book-1", 250.0, any(), any(), any()) }
+        }
+
+    @Test
+    fun `asking for the book again replaces a place picked while it prepared`() =
+        runTest {
+            val graph = graph()
+            var requests = 0
+            coEvery { graph.prepare(any(), any(), any(), "book-1") } coAnswers {
+                if (requests++ == 0) awaitCancellation() else PlaybackPreparation.Ready(testDetail())
+            }
+            graph.connection.playAudiobook(testAudiobook())
+            runCurrent()
+            graph.connection.seekToBookSeconds(250.0, expectedAudiobookId = "book-1")
+            // then Continue on Book Details asks for the book again, from where it was left
+            graph.connection.playAudiobook(testAudiobook(), startPositionSeconds = 120.0)
+            graph.connection.playbackState.first { it.audiobook != null && !it.isPreparing }
+            verify { graph.controller.setMediaItems(any(), 1, 20_000L) }
         }
 
     @Test
@@ -792,7 +1013,7 @@ class PlaybackConnectionTest {
             val graph = graph()
             graph.connection.seekToBookSeconds(12.5)
             verify { graph.controller.seekTo(12_500L) }
-            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
         }
 
     @Test
@@ -855,10 +1076,10 @@ class PlaybackConnectionTest {
             every { graph.controller.isPlaying } returns true
             advanceTimeBy(15_000)
             runCurrent()
-            coVerify(exactly = 1) { graph.saveProgress(any(), any(), any(), any(), 0.0, 300.0, any()) }
+            coVerify(exactly = 1) { graph.saveProgress(any(), any(), any(), any(), 0.0, 300.0, any(), any()) }
             advanceTimeBy(15_000)
             runCurrent()
-            coVerify(exactly = 2) { graph.saveProgress(any(), any(), any(), any(), 0.0, 300.0, any()) }
+            coVerify(exactly = 2) { graph.saveProgress(any(), any(), any(), any(), 0.0, 300.0, any(), any()) }
         }
 
     @Test
@@ -867,7 +1088,7 @@ class PlaybackConnectionTest {
             val graph = graph()
             loadBook(graph)
             advanceTimeBy(60_000)
-            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
         }
 
     @Test
@@ -878,7 +1099,7 @@ class PlaybackConnectionTest {
             listenPastSaveWait(graph)
             every { graph.controller.currentMediaItemIndex } returns C.INDEX_UNSET
             graph.connection.pause()
-            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
         }
 
     @Test
@@ -893,7 +1114,7 @@ class PlaybackConnectionTest {
             runCurrent()
             every { graph.controller.isPlaying } returns false
             graph.connection.pause()
-            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
         }
 
     @Test
@@ -908,7 +1129,7 @@ class PlaybackConnectionTest {
             runCurrent()
             every { graph.controller.isPlaying } returns false
             graph.connection.pause()
-            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
         }
 
     @Test
@@ -921,7 +1142,7 @@ class PlaybackConnectionTest {
             graph.connection.setPlaybackSpeed(2.0f)
             graph.connection.playAudiobook(testAudiobook())
             runCurrent()
-            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
             graph.connection.playbackState.test {
                 assertNull(awaitItem().audiobook)
                 cancelAndIgnoreRemainingEvents()
@@ -952,7 +1173,7 @@ class PlaybackConnectionTest {
             listenPastSaveWait(graph)
             graph.connection.stopForLogout()
             coVerifyOrder {
-                graph.saveProgress("https://example.com", "access-1", "lib-1", "book-1", 0.0, 300.0, any())
+                graph.saveProgress("https://example.com", "access-1", "lib-1", "book-1", 0.0, 300.0, any(), any())
                 graph.controller.stop()
             }
             verify { graph.controller.clearMediaItems() }
@@ -969,7 +1190,7 @@ class PlaybackConnectionTest {
             loadBook(graph)
             listenPastSaveWait(graph)
             coEvery {
-                graph.saveProgress(any(), any(), any(), any(), any(), any(), any())
+                graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any())
             } throws RuntimeException("save boom")
             try {
                 graph.connection.stopForLogout()
@@ -1055,6 +1276,55 @@ class PlaybackConnectionTest {
         }
 
     @Test
+    fun `a seek a moment past a chapter's end isn't listening through it`() =
+        runTest {
+            val clock = ManualClock()
+            val graph = graph(clock = clock, autoDeleteEnabled = true)
+            graph.connection.playAudiobook(testAudiobook(), startPositionSeconds = 98.0)
+            graph.connection.playbackState.first { it.audiobook != null && !it.isPreparing }
+            tickAt(graph, clock, bookSeconds = 99)
+            // a seek from outside the app lands a second past the chapter's end
+            every { graph.controller.currentMediaItemIndex } returns 1
+            every { graph.controller.currentPosition } returns 1_000L
+            graph.connection.PlayerListener().onPositionDiscontinuity(
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+                Player.DISCONTINUITY_REASON_SEEK,
+            )
+            tickAt(graph, clock, bookSeconds = 102)
+            // and the app's own seek the same way
+            graph.connection.seekToBookSeconds(201.0)
+            tickAt(graph, clock, bookSeconds = 202)
+            coVerify(exactly = 0) { graph.deleteFinishedChapterDownloads(any(), any(), any()) }
+        }
+
+    @Test
+    fun `playing off the end of the book finishes its last chapter`() =
+        runTest {
+            val clock = ManualClock()
+            val graph = graph(clock = clock, autoDeleteEnabled = true)
+            graph.connection.playAudiobook(testAudiobook(), startPositionSeconds = 298.0)
+            graph.connection.playbackState.first { it.audiobook != null && !it.isPreparing }
+            tickAt(graph, clock, bookSeconds = 299)
+            endOfBook(graph, clock)
+            coVerify(exactly = 1) { graph.deleteFinishedChapterDownloads("lib-1", "book-1", setOf(2)) }
+        }
+
+    @Test
+    fun `a seek to the very end doesn't finish the last chapter`() =
+        runTest {
+            val clock = ManualClock()
+            val graph = graph(clock = clock, autoDeleteEnabled = true)
+            graph.connection.playAudiobook(testAudiobook(), startPositionSeconds = 250.0)
+            graph.connection.playbackState.first { it.audiobook != null && !it.isPreparing }
+            tickAt(graph, clock, bookSeconds = 251)
+            graph.connection.seekToBookSeconds(300.0)
+            tickAt(graph, clock, bookSeconds = 300)
+            endOfBook(graph, clock)
+            coVerify(exactly = 0) { graph.deleteFinishedChapterDownloads(any(), any(), any()) }
+        }
+
+    @Test
     fun `playing off the end of a chapter deletes nothing when auto-delete is off`() =
         runTest {
             val clock = ManualClock()
@@ -1110,6 +1380,111 @@ class PlaybackConnectionTest {
             assertEquals(101.0, graph.connection.playbackState.value.currentBookPositionSeconds, 0.001)
         }
 
+    @Test
+    fun `a failed connection to the playback service is tried again when a book plays`() =
+        runTest {
+            val graph = graph(connectFailures = 1)
+            assertEquals(1, graph.connector.connects)
+            loadBook(graph)
+            assertEquals(2, graph.connector.connects)
+            assertEquals(
+                "book-1",
+                graph.connection.playbackState.value.audiobook
+                    ?.id,
+            )
+        }
+
+    @Test
+    fun `losing the playback service unloads the book, and the next book connects again`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            graph.connector.onDisconnected()
+            runCurrent()
+            assertNull(graph.connection.playbackState.value.audiobook)
+            loadBook(graph)
+            assertEquals(2, graph.connector.connects)
+            assertEquals(
+                "book-1",
+                graph.connection.playbackState.value.audiobook
+                    ?.id,
+            )
+        }
+
+    @Test
+    fun `a pause from outside the app saves the place`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            every { graph.controller.currentPosition } returns 42_000L
+            graph.connection.PlayerListener().onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+            runCurrent()
+            coVerify(exactly = 1) { graph.saveProgress(any(), any(), "lib-1", "book-1", 42.0, 300.0, any(), any()) }
+        }
+
+    @Test
+    fun `a pause seen by both the app and the player saves once`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            every { graph.controller.currentPosition } returns 42_000L
+            // the real controller tells its listeners about its own pause while pausing
+            val listener = graph.connection.PlayerListener()
+            every { graph.controller.pause() } answers {
+                listener.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            }
+            graph.connection.pause()
+            runCurrent()
+            coVerify(exactly = 1) { graph.saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `a seek from outside the app saves the place`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            listenPastSaveWait(graph)
+            every { graph.controller.currentPosition } returns 90_000L
+            val position = mockk<Player.PositionInfo>(relaxed = true)
+            graph.connection.PlayerListener().onPositionDiscontinuity(position, position, Player.DISCONTINUITY_REASON_SEEK)
+            runCurrent()
+            coVerify(exactly = 1) { graph.saveProgress(any(), any(), "lib-1", "book-1", 90.0, 300.0, any(), any()) }
+        }
+
+    @Test
+    fun `a download that finishes while the book plays is played from the device, but not the track playing now`() =
+        runTest {
+            mockkStatic(Uri::class)
+            try {
+                val parsed = mutableListOf<String>()
+                every { Uri.parse(capture(parsed)) } returns mockk(relaxed = true)
+                val graph = graph()
+                loadBook(graph)
+                parsed.clear()
+                coEvery { graph.resolveLocalTracks("book-1", any()) } returns mapOf(0 to "/d/0.mp3", 2 to "/d/2.mp3")
+                graph.downloads.value = listOf(completed(0), completed(2))
+                runCurrent()
+                verify(exactly = 0) { graph.controller.replaceMediaItem(0, any()) }
+                verify(exactly = 1) { graph.controller.replaceMediaItem(2, any()) }
+                assertEquals(listOf("file:/d/2.mp3"), parsed)
+            } finally {
+                unmockkAll()
+            }
+        }
+
+    @Test
+    fun `while a book loads there's no position to read, since the player still holds the last book`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            coEvery { graph.prepare(any(), any(), any(), any()) } coAnswers { awaitCancellation() }
+            graph.connection.playAudiobook(testAudiobook().copy(id = "book-2"))
+            runCurrent()
+            assertNull(graph.connection.currentBookPositionSeconds())
+        }
+
     private data class Graph(
         val connection: PlaybackConnection,
         val controller: Player,
@@ -1123,12 +1498,14 @@ class PlaybackConnectionTest {
         val downloads: MutableStateFlow<List<TrackDownload>>,
         val pulledProgress: PulledProgressEvents,
         val connectivity: ConnectivityObserver,
+        val connector: FakeConnector,
     )
 
     private fun TestScope.graph(
         connected: Boolean = true,
         clock: PlaybackClock = PlaybackClock(System::currentTimeMillis),
         autoDeleteEnabled: Boolean = false,
+        connectFailures: Int = 0,
     ): Graph {
         val controller = mockk<Player>()
         every { controller.addListener(any()) } just Runs
@@ -1156,7 +1533,7 @@ class PlaybackConnectionTest {
         val resolveResume = mockk<ResolveResumePositionUseCase>()
         coEvery { resolveResume(any(), any(), any()) } returns 0.0
         val saveProgress = mockk<SavePlaybackProgressUseCase>()
-        coEvery { saveProgress(any(), any(), any(), any(), any(), any(), any()) } returns DomainResult.Success(Unit)
+        coEvery { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) } returns ProgressSaveResult.SAVED
         val scope = CoroutineScope(backgroundScope.coroutineContext + StandardTestDispatcher(testScheduler))
         val session = MutableStateFlow<LoginSession?>(testSession())
         val observeSession = mockk<ObserveSessionUseCase>()
@@ -1175,6 +1552,7 @@ class PlaybackConnectionTest {
         val pulledProgress = PulledProgressEvents()
         val connectivity = mockk<ConnectivityObserver>()
         every { connectivity.isConnected() } returns true
+        val connector = FakeConnector(if (connected) controller else null, failuresLeft = connectFailures)
         val connection =
             PlaybackConnection(
                 getValidSessionUseCase = getValidSession,
@@ -1182,7 +1560,7 @@ class PlaybackConnectionTest {
                 preparePlayback = prepare,
                 resolveResumePosition = resolveResume,
                 savePlaybackProgress = saveProgress,
-                controllerConnector = FakeConnector(if (connected) controller else null),
+                controllerConnector = connector,
                 connectionScope = scope,
                 observeSessionUseCase = observeSession,
                 clock = clock,
@@ -1192,6 +1570,7 @@ class PlaybackConnectionTest {
                 observeBookDownloads = observeBookDownloads,
                 pulledProgressEvents = pulledProgress,
                 connectivityObserver = connectivity,
+                progressReadOrder = ProgressReadOrder(),
             )
         runCurrent()
         return Graph(
@@ -1207,6 +1586,7 @@ class PlaybackConnectionTest {
             downloads,
             pulledProgress,
             connectivity,
+            connector,
         )
     }
 
@@ -1220,18 +1600,68 @@ class PlaybackConnectionTest {
         clearMocks(graph.saveProgress, graph.controller, answers = false)
     }
 
-    private fun TestScope.listenPastSaveWait(graph: Graph) {
+    private fun TestScope.listenPastSaveWait(
+        graph: Graph,
+        clearSaves: Boolean = true,
+    ) {
         every { graph.controller.isPlaying } returns true
         advanceTimeBy(ProgressSyncPolicy.INTERVAL_SECONDS * 1_000L)
         runCurrent()
         every { graph.controller.isPlaying } returns false
-        clearMocks(graph.saveProgress, answers = false)
+        if (clearSaves) clearMocks(graph.saveProgress, answers = false)
+    }
+
+    /**
+     * Makes the mocked player behave like a real MediaController on a seek (see
+     * PlaybackConnectionControllerTest): it lands where it was sent and tells its listeners about
+     * the seek twice, while seeking and again once the session's update for it arrives.
+     */
+    @OptIn(UnstableApi::class)
+    private fun TestScope.reportOwnSeeks(graph: Graph) {
+        val listener = graph.connection.PlayerListener()
+
+        fun at(
+            index: Int,
+            offsetMs: Long,
+        ) = Player.PositionInfo(null, index, null, null, index, offsetMs, offsetMs, C.INDEX_UNSET, C.INDEX_UNSET)
+
+        fun landAt(
+            index: Int,
+            offsetMs: Long,
+        ) {
+            val before = at(graph.controller.currentMediaItemIndex, graph.controller.currentPosition)
+            every { graph.controller.currentMediaItemIndex } returns index
+            every { graph.controller.currentPosition } returns offsetMs
+            listener.onPositionDiscontinuity(before, at(index, offsetMs), Player.DISCONTINUITY_REASON_SEEK)
+            // the session confirms it a moment later
+            backgroundScope.launch {
+                listener.onPositionDiscontinuity(at(0, 0L), at(index, offsetMs), Player.DISCONTINUITY_REASON_SEEK)
+            }
+        }
+        every { graph.controller.seekTo(any<Int>(), any<Long>()) } answers { landAt(firstArg(), secondArg()) }
+        every { graph.controller.seekTo(any<Long>()) } answers {
+            landAt(graph.controller.currentMediaItemIndex, firstArg<Long>().coerceAtLeast(0L))
+        }
     }
 
     private class FakeConnector(
         private val controller: Player?,
+        var failuresLeft: Int = 0,
     ) : MediaControllerConnector {
-        override suspend fun connect(): Player? = controller
+        var connects = 0
+            private set
+        var onDisconnected: () -> Unit = {}
+            private set
+
+        override suspend fun connect(onDisconnected: () -> Unit): Player? {
+            connects++
+            this.onDisconnected = onDisconnected
+            if (failuresLeft > 0) {
+                failuresLeft--
+                throw IllegalStateException("the playback service isn't there")
+            }
+            return controller
+        }
     }
 
     private class ManualClock : PlaybackClock {
@@ -1249,6 +1679,21 @@ class PlaybackConnectionTest {
         every { graph.controller.currentMediaItemIndex } returns bookSeconds / 100
         every { graph.controller.currentPosition } returns bookSeconds % 100 * 1_000L
         advanceTimeBy(1_000L)
+        runCurrent()
+    }
+
+    /** The player plays off the end of the book: it stops at the end of the last track and says so. */
+    private fun TestScope.endOfBook(
+        graph: Graph,
+        clock: ManualClock,
+    ) {
+        clock.timeMs += 500L
+        every { graph.controller.currentMediaItemIndex } returns 2
+        every { graph.controller.currentPosition } returns 100_000L
+        every { graph.controller.playbackState } returns Player.STATE_ENDED
+        val ended = mockk<Player.Events>()
+        every { ended.containsAny(*anyIntVararg()) } returns true
+        graph.connection.PlayerListener().onEvents(graph.controller, ended)
         runCurrent()
     }
 
@@ -1369,7 +1814,7 @@ class PlaybackConnectionTest {
             runCurrent()
             assertEquals(SleepTimerState.Off, graph.connection.playbackState.value.sleepTimer)
             verify { graph.controller.pause() }
-            coVerify { graph.saveProgress("https://example.com", "access-1", "lib-1", "book-1", 60.0, 300.0, any()) }
+            coVerify { graph.saveProgress("https://example.com", "access-1", "lib-1", "book-1", 60.0, 300.0, any(), any()) }
         }
 
     @Test

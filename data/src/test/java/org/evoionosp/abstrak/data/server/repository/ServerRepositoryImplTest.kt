@@ -1,11 +1,13 @@
 package org.evoionosp.abstrak.data.server.repository
 import io.mockk.every
 import io.mockk.mockk
+import java.net.UnknownHostException
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.evoionosp.abstrak.data.server.remote.api.ServerCheckServiceFactory
+import org.evoionosp.abstrak.data.test.DEAD_URL
 import org.evoionosp.abstrak.data.test.FakeConnectivityObserver
 import org.evoionosp.abstrak.data.test.MockWebServerRule
 import org.evoionosp.abstrak.data.test.testManagedClients
@@ -105,7 +107,7 @@ class ServerRepositoryImplTest {
                 ServerCheckResult.Failure(ServerError.INVALID_BASE_URL),
                 repository.healthCheck(""),
             )
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 ServerCheckResult.Failure(ServerError.NETWORK),
@@ -134,13 +136,22 @@ class ServerRepositoryImplTest {
     @Test
     fun `unresolvable host while online maps to server not found`() =
         runTest(testDispatcher) {
+            // the lookup fails the same way whatever this machine's own DNS or proxy does
+            val unknownHost = mockk<ServerCheckServiceFactory>()
+            every { unknownHost.create(any()) } throws UnknownHostException("invalid.invalid")
+            val offline =
+                ServerRepositoryImpl(
+                    serviceFactory = unknownHost,
+                    connectivityObserver = FakeConnectivityObserver(),
+                    ioDispatcher = testDispatcher,
+                )
             assertEquals(
                 ServerCheckResult.Failure(ServerError.SERVER_NOT_FOUND),
-                repository.ping("http://invalid.invalid/"),
+                offline.ping("http://invalid.invalid/"),
             )
             assertEquals(
                 ServerCheckResult.Failure(ServerError.SERVER_NOT_FOUND),
-                repository.healthCheck("http://invalid.invalid/"),
+                offline.healthCheck("http://invalid.invalid/"),
             )
         }
 
@@ -162,7 +173,7 @@ class ServerRepositoryImplTest {
     @Test
     fun `repositories map network and invalid url failures`() =
         runTest(testDispatcher) {
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 ServerCheckResult.Failure(ServerError.NETWORK),

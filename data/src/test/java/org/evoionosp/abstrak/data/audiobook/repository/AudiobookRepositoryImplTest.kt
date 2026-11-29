@@ -6,6 +6,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
@@ -17,6 +18,7 @@ import org.evoionosp.abstrak.data.audiobook.local.entity.PendingProgressEntity
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.local.entity.LibrarySyncStateEntity
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
+import org.evoionosp.abstrak.data.test.DEAD_URL
 import org.evoionosp.abstrak.data.test.FakeConnectivityObserver
 import org.evoionosp.abstrak.data.test.MockWebServerRule
 import org.evoionosp.abstrak.data.test.TestDatabase
@@ -25,6 +27,7 @@ import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
+import org.evoionosp.abstrak.domain.session.SessionOwnership
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -65,6 +68,7 @@ class AudiobookRepositoryImplTest {
                 serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
                 connectivityObserver = connectivity,
                 ioDispatcher = testDispatcher,
+                sessionOwnership = SessionOwnership { true },
             )
     }
 
@@ -165,6 +169,51 @@ class AudiobookRepositoryImplTest {
                         .endsWith("/audio/1.mp3"),
                 )
             }
+        }
+
+    @Test
+    fun `a book's detail answered after the session ended isn't written`() =
+        runTest(testDispatcher) {
+            val signedOut =
+                AudiobookRepositoryImpl(
+                    database = database,
+                    audiobookDao = database.audiobookDao(),
+                    audiobookDetailDao = database.audiobookDetailDao(),
+                    continueListeningDao = database.continueListeningDao(),
+                    pendingProgressDao = database.pendingProgressDao(),
+                    syncStateDao = database.librarySyncStateDao(),
+                    serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
+                    connectivityObserver = connectivity,
+                    ioDispatcher = testDispatcher,
+                    sessionOwnership = SessionOwnership { false },
+                )
+            serverRule.enqueueJson(200, fullBookJson())
+            signedOut.refreshAudiobookDetail(serverRule.baseUrl(), "token", "lib1", "item1")
+            assertNull(signedOut.observeAudiobookDetail("lib1", "item1").first())
+        }
+
+    @Test
+    fun `a library refresh begun before the session ended leaves no sync state behind`() =
+        runTest(testDispatcher) {
+            val signedOut =
+                AudiobookRepositoryImpl(
+                    database = database,
+                    audiobookDao = database.audiobookDao(),
+                    audiobookDetailDao = database.audiobookDetailDao(),
+                    continueListeningDao = database.continueListeningDao(),
+                    pendingProgressDao = database.pendingProgressDao(),
+                    syncStateDao = database.librarySyncStateDao(),
+                    serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
+                    connectivityObserver = connectivity,
+                    ioDispatcher = testDispatcher,
+                    sessionOwnership = SessionOwnership { false },
+                )
+            // neither the syncing row nor a failure's lands in the next account's data
+            serverRule.enqueueJson(500, "{}")
+            signedOut.refreshAudiobooks(serverRule.baseUrl(), "token", "lib1")
+            connectivity.setConnected(false)
+            signedOut.refreshAudiobooks(serverRule.baseUrl(), "token", "lib1")
+            assertNull(database.librarySyncStateDao().getSyncState("lib1"))
         }
 
     @Test
@@ -426,6 +475,19 @@ class AudiobookRepositoryImplTest {
         }
 
     @Test
+    fun `recordListeningProgress takes a book back at its start off the shelf`() =
+        runTest(testDispatcher) {
+            database.audiobookDao().upsertAudiobooks(listOf(cachedBook()))
+            database.continueListeningDao().upsert(
+                listOf(ContinueListeningEntity("cached", "lib1", progressLastUpdateMillis = 1_000L, currentTimeSeconds = 5.0)),
+            )
+            repository.recordListeningProgress("lib1", "cached", positionSeconds = 0.0, isFinished = false)
+            repository.observeContinueListening("lib1").test {
+                assertTrue(awaitItem().isEmpty())
+            }
+        }
+
+    @Test
     fun `recordListeningProgress survives a failed cache write`() =
         runTest(testDispatcher) {
             val fullDiskDao = mockk<ContinueListeningDao>()
@@ -441,6 +503,7 @@ class AudiobookRepositoryImplTest {
                     serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
                     connectivityObserver = connectivity,
                     ioDispatcher = testDispatcher,
+                    sessionOwnership = SessionOwnership { true },
                 )
             repository.recordListeningProgress("lib1", "cached", positionSeconds = 9.0, isFinished = false)
             coVerify { fullDiskDao.upsert(any()) }
@@ -489,6 +552,39 @@ class AudiobookRepositoryImplTest {
         }
 
     @Test
+    fun `a 403 turns progress down for good instead of reading as a session to sign in again`() =
+        runTest(testDispatcher) {
+            serverRule.enqueueJson(403, "{}")
+            assertEquals(
+                DomainResult.Success(null),
+                repository.fetchProgress(baseUrl = serverRule.baseUrl(), accessToken = "token", audiobookId = "item1"),
+            )
+            serverRule.enqueueJson(403, "{}")
+            assertEquals(
+                DomainResult.Failure(CatalogError.NOT_FOUND),
+                repository.saveProgress(
+                    baseUrl = serverRule.baseUrl(),
+                    accessToken = "token",
+                    audiobookId = "item1",
+                    progress = PlaybackProgress(1.0, 2.0, false),
+                ),
+            )
+        }
+
+    @Test
+    fun `dropping a book from Continue Listening leaves the rest of the shelf`() =
+        runTest(testDispatcher) {
+            repository.recordListeningProgress("lib1", "item1", 60.0, isFinished = false)
+            repository.recordListeningProgress("lib1", "item2", 90.0, isFinished = false)
+            repository.dropFromContinueListening("item1")
+            val shelf =
+                database.openHelper.readableDatabase
+                    .query("SELECT audiobookId FROM continue_listening_items")
+                    .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+            assertEquals(listOf("item2"), shelf)
+        }
+
+    @Test
     fun `saveProgress sends when the position was recorded as lastUpdate`() =
         runTest(testDispatcher) {
             serverRule.enqueueJson(200, "{}")
@@ -507,6 +603,50 @@ class AudiobookRepositoryImplTest {
                 progress = PlaybackProgress(150.0, 300.0, false),
             )
             assertFalse(JSONObject(serverRule.takeRequest().body.readUtf8()).has("lastUpdate"))
+        }
+
+    @Test
+    fun `progress keeps when the book was finished, and a finishing save sends it`() =
+        runTest(testDispatcher) {
+            serverRule.enqueueJson(
+                200,
+                """{"currentTime": 600.0, "duration": 600.0, "isFinished": true, "lastUpdate": 1700000000500, "finishedAt": 1700000000000}""",
+            )
+            val fetched =
+                repository.fetchProgress(baseUrl = serverRule.baseUrl(), accessToken = "token", audiobookId = "item1")
+            assertEquals(1_700_000_000_000L, (fetched as DomainResult.Success).data?.finishedAtMillis)
+            serverRule.takeRequest()
+            serverRule.enqueueJson(200, "{}")
+            serverRule.enqueueJson(200, "{}")
+            serverRule.enqueueJson(200, "{}")
+            repository.saveProgress(
+                baseUrl = serverRule.baseUrl(),
+                accessToken = "token",
+                audiobookId = "item1",
+                progress = PlaybackProgress(600.0, 600.0, true, lastUpdateMillis = 1_800_000_000_000L),
+            )
+            assertEquals(1_800_000_000_000L, JSONObject(serverRule.takeRequest().body.readUtf8()).getLong("finishedAt"))
+            repository.saveProgress(
+                baseUrl = serverRule.baseUrl(),
+                accessToken = "token",
+                audiobookId = "item1",
+                progress =
+                    PlaybackProgress(
+                        600.0,
+                        600.0,
+                        true,
+                        lastUpdateMillis = 1_800_000_000_000L,
+                        finishedAtMillis = 1_700_000_000_000L,
+                    ),
+            )
+            assertEquals(1_700_000_000_000L, JSONObject(serverRule.takeRequest().body.readUtf8()).getLong("finishedAt"))
+            repository.saveProgress(
+                baseUrl = serverRule.baseUrl(),
+                accessToken = "token",
+                audiobookId = "item1",
+                progress = PlaybackProgress(300.0, 600.0, false, lastUpdateMillis = 1_800_000_000_000L),
+            )
+            assertFalse(JSONObject(serverRule.takeRequest().body.readUtf8()).has("finishedAt"))
         }
 
     @Test
@@ -622,7 +762,7 @@ class AudiobookRepositoryImplTest {
                     audiobookId = "item1",
                 ),
             )
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 DomainResult.Failure(CatalogError.NETWORK),
@@ -683,7 +823,7 @@ class AudiobookRepositoryImplTest {
                     libraryId = "lib1",
                 ),
             )
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 DomainResult.Failure(CatalogError.NETWORK),
@@ -712,6 +852,7 @@ class AudiobookRepositoryImplTest {
                     serviceFactory = failingFactory,
                     connectivityObserver = connectivity,
                     ioDispatcher = testDispatcher,
+                    sessionOwnership = SessionOwnership { true },
                 )
             assertEquals(
                 DomainResult.Failure(CatalogError.UNKNOWN),
@@ -774,7 +915,7 @@ class AudiobookRepositoryImplTest {
                     libraryId = "lib1",
                 ),
             )
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 DomainResult.Failure(CatalogError.NETWORK),
@@ -807,7 +948,7 @@ class AudiobookRepositoryImplTest {
                     audiobookId = "item1",
                 ),
             )
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 DomainResult.Failure(CatalogError.NETWORK),
@@ -873,7 +1014,7 @@ class AudiobookRepositoryImplTest {
                     progress = PlaybackProgress(1.0, 2.0, false),
                 ),
             )
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 DomainResult.Failure(CatalogError.NETWORK),
@@ -905,6 +1046,7 @@ class AudiobookRepositoryImplTest {
                     serviceFactory = failingFactory,
                     connectivityObserver = connectivity,
                     ioDispatcher = testDispatcher,
+                    sessionOwnership = SessionOwnership { true },
                 )
             }
 

@@ -6,10 +6,13 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.usecase.SchedulePendingProgressSyncUseCase
+import org.evoionosp.abstrak.domain.bookmark.usecase.SchedulePendingBookmarkSyncUseCase
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
+import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
+import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakeDownloadRepository
 import org.evoionosp.abstrak.domain.testing.FakePendingProgressStore
 import org.evoionosp.abstrak.domain.testing.FakeProgressSyncScheduler
@@ -31,6 +34,8 @@ class FollowOfflineModeUseCaseTest {
     private val downloads = FakeDownloadRepository()
     private val pendingProgress = FakePendingProgressStore()
     private val progressSync = FakeProgressSyncScheduler()
+    private val bookmarks = FakeBookmarkRepository()
+    private val bookmarkSync = FakeBookmarkSyncScheduler()
 
     @Test
     fun `starting online leaves downloads and progress delivery alone`() =
@@ -65,6 +70,18 @@ class FollowOfflineModeUseCaseTest {
         }
 
     @Test
+    fun `turning offline mode off sends queued bookmark changes now`() =
+        runTest {
+            bookmarks.pendingChanges = true
+            val settings = FakeAppSettingsStore(AppSettings(useOfflineMode = true))
+            follow(settings)
+            assertEquals(0, bookmarkSync.scheduledNow)
+            settings.setOfflineMode(false)
+            runCurrent()
+            assertEquals(1, bookmarkSync.scheduledNow)
+        }
+
+    @Test
     fun `signing out turns offline mode off`() =
         runTest {
             val settings = FakeAppSettingsStore(AppSettings(useOfflineMode = true))
@@ -81,6 +98,7 @@ class FollowOfflineModeUseCaseTest {
                 observeSessionUseCase = ObserveSessionUseCase(sessionStore),
                 downloadRepository = downloads,
                 schedulePendingProgressSyncUseCase = SchedulePendingProgressSyncUseCase(pendingProgress, progressSync),
+                schedulePendingBookmarkSyncUseCase = SchedulePendingBookmarkSyncUseCase(bookmarks, bookmarkSync),
             )
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { useCase().collect {} }
     }

@@ -35,6 +35,7 @@ class PendingProgressStoreImpl
                         // The save's own time, so merges and the server's lastUpdate see when the
                         // listening happened. Undated progress is stamped now, as before.
                         savedAtMillis = progress.lastUpdateMillis.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                        finishedAtMillis = progress.finishedAtMillis.takeIf { progress.isFinished },
                     ),
                 )
             }
@@ -90,4 +91,5 @@ internal fun PendingProgressEntity.toPlaybackProgress(): PlaybackProgress =
         durationSeconds = durationSeconds,
         isFinished = isFinished,
         lastUpdateMillis = savedAtMillis,
+        finishedAtMillis = finishedAtMillis.takeIf { isFinished },
     )

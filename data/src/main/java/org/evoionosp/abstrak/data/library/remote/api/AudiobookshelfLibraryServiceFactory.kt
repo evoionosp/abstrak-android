@@ -14,14 +14,6 @@ class AudiobookshelfLibraryServiceFactory
     ) {
         private val serviceCache = mutableMapOf<String, AudiobookshelfLibraryApiService>()
 
-        init {
-            httpClients.registerInvalidator {
-                synchronized(this) {
-                    serviceCache.clear()
-                }
-            }
-        }
-
         @Synchronized
         fun create(baseUrl: String): AudiobookshelfLibraryApiService {
             val normalizedBaseUrl = UrlUtils.normalizeBaseUrl(baseUrl)
@@ -29,7 +21,7 @@ class AudiobookshelfLibraryServiceFactory
                 Retrofit
                     .Builder()
                     .baseUrl(normalizedBaseUrl)
-                    .client(httpClients.apiClient)
+                    .callFactory(httpClients.apiCallFactory)
                     .addConverterFactory(GsonConverterFactory.create())
                     .build()
                     .create(AudiobookshelfLibraryApiService::class.java)

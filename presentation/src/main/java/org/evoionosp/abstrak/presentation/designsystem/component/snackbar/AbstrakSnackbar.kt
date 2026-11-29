@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -18,6 +19,7 @@ import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
@@ -44,8 +46,8 @@ data class AbstrakSnackbarVisuals(
     override val message: String,
     val type: SnackbarType = SnackbarType.INFO,
     override val duration: SnackbarDuration = SnackbarDuration.Short,
+    override val actionLabel: String? = null,
 ) : SnackbarVisuals {
-    override val actionLabel: String? get() = null
     override val withDismissAction: Boolean get() = false
 }
 
@@ -74,10 +76,22 @@ fun AbstrakSnackbar(
 ) {
     val type = (data.visuals as? AbstrakSnackbarVisuals)?.type ?: SnackbarType.INFO
     val colors = snackbarColors(type, MaterialTheme.colorScheme, MaterialTheme.extendedColors)
+    val actionLabel = data.visuals.actionLabel
     Snackbar(
         modifier = modifier.padding(12.dp),
         containerColor = colors.container,
         contentColor = colors.content,
+        action =
+            actionLabel?.let { label ->
+                {
+                    TextButton(
+                        onClick = { data.performAction() },
+                        colors = ButtonDefaults.textButtonColors(contentColor = snackbarActionColor(type, colors)),
+                    ) {
+                        Text(text = label)
+                    }
+                }
+            },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
@@ -90,3 +104,10 @@ fun AbstrakSnackbar(
         }
     }
 }
+
+/** The action stands out in the primary color on the dark info snackbar, and in the content color on the colored ones. */
+@Composable
+private fun snackbarActionColor(
+    type: SnackbarType,
+    colors: SnackbarColors,
+): Color = if (type == SnackbarType.INFO) MaterialTheme.colorScheme.inversePrimary else colors.content

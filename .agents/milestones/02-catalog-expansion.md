@@ -25,7 +25,7 @@ Evolve from a basic list of audiobooks into a richer browsing foundation that ca
 
 ## Exit Criteria
 
-- The app supports opening a book detail overlay (glance mode) from the library list. There is intentionally no detail destination in the nav graph yet.
+- The app opens a book's details from the library list: first as an overlay (glance mode), now as the Book Details page, its own destination (`AppRoute.BookDetails`).
 - Catalog state is represented clearly across loading, stale, offline, and error conditions.
 - Models are rich enough to support playback work without immediate replacement.
 - Route contracts remain small and stable rather than passing complex objects between screens.
@@ -40,9 +40,9 @@ Evolve from a basic list of audiobooks into a richer browsing foundation that ca
 
 ## Started In Repo
 
-- Opening an audiobook detail overlay from the home catalog is implemented (`onOpenAudiobook` → `NowPlayingOverlay` glance mode; no detail nav route).
-- The detail overlay shows cached summary metadata from the local catalog model.
-- Chapters are fetched from the Audiobookshelf item-detail API and shown at the bottom of the detail screen.
+- Opening a book's details from the home catalog: first a glance overlay in the Now Playing surfaces, since replaced by the Book Details page (`AppRoute.BookDetails`).
+- Book Details shows the cached metadata at once, then refreshes it from the server.
+- Chapters are fetched from the Audiobookshelf item-detail API and shown in the Chapters sheet Book Details opens from its chapters chip (the same sheet as Now Playing's).
 - The detail screen exposes a `Play` action that is now wired to the Media3 playback core (see Milestone 3).
 - The Home dashboard now reads Continue Listening from a Room-backed cache populated from the Audiobookshelf items-in-progress API, including per-book playback positions (hydrated per item when the list response omits them) surfaced as time-left-at-1x card subtitles.
 - Expanded item detail is now persisted in Room, including detail metadata, chapters, and ordered remote audio tracks from Audiobookshelf item detail responses.

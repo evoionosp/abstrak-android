@@ -2,6 +2,7 @@ package org.evoionosp.abstrak.data.auth.repository
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.data.auth.remote.api.LoginServiceFactory
+import org.evoionosp.abstrak.data.test.DEAD_URL
 import org.evoionosp.abstrak.data.test.MockWebServerRule
 import org.evoionosp.abstrak.data.test.testManagedClients
 import org.evoionosp.abstrak.domain.auth.model.AuthError
@@ -57,7 +58,7 @@ class AuthRepositoryImplTest {
                 LoginResult.Failure(AuthError.HTTP, 401),
                 repository.login(serverRule.baseUrl(), "user", "wrong"),
             )
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 LoginResult.Failure(AuthError.NETWORK),
@@ -91,7 +92,7 @@ class AuthRepositoryImplTest {
                 LoginResult.Failure(AuthError.INVALID_BASE_URL),
                 repository.refreshSession("", "refresh"),
             )
-            val deadUrl = serverRule.baseUrl()
+            val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
                 LoginResult.Failure(AuthError.NETWORK),

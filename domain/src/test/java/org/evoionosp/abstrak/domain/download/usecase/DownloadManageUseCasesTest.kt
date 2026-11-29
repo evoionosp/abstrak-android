@@ -17,15 +17,9 @@ class DownloadManageUseCasesTest {
         runTest {
             val repository = FakeDownloadRepository()
             val tracks = listOf(testTrackDownload(status = DownloadStatus.DOWNLOADING))
-            val summary = testBookDownloadSummary(status = DownloadStatus.DOWNLOADING)
             repository.setTracks("book-1", tracks)
-            repository.setSummary("book-1", summary)
             ObserveBookDownloadsUseCase(repository)("book-1").test {
                 assertEquals(tracks, awaitItem())
-                cancelAndIgnoreRemainingEvents()
-            }
-            ObserveBookDownloadSummaryUseCase(repository)("book-1").test {
-                assertEquals(summary, awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -49,17 +43,13 @@ class DownloadManageUseCasesTest {
         }
 
     @Test
-    fun `cancel retry and delete delegate to the repository`() =
+    fun `cancel and delete delegate to the repository`() =
         runTest {
             val repository = FakeDownloadRepository()
             CancelBookDownloadUseCase(repository)("book-1")
-            RetryBookDownloadUseCase(repository)("book-1")
             DeleteBookDownloadUseCase(repository)("book-1")
-            DeleteTrackDownloadUseCase(repository)("book-1", 2)
             assertEquals(listOf("book-1"), repository.cancelledBooks)
-            assertEquals(listOf("book-1"), repository.retriedBooks)
             assertEquals(listOf("book-1"), repository.deletedBooks)
-            assertEquals(listOf("book-1" to 2), repository.deletedTracks)
         }
 
     @Test

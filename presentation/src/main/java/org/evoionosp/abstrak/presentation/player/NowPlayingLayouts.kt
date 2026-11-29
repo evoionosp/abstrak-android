@@ -37,6 +37,7 @@ internal fun NowPlayingPortrait(
             title = audiobook.title,
             author = audiobook.author,
             progress = state.bookProgress,
+            showProgress = state.preferences.showBookProgress,
             modifier =
                 Modifier
                     .weight(1f)
@@ -53,12 +54,16 @@ internal fun NowPlayingPortrait(
             durationMs = state.playback.durationMs,
             isPlaying = state.playback.isPlaying,
             isLoading = state.isLoading,
+            wavySeekBar = state.preferences.wavySeekBar,
+            skipBackwardSeconds = state.preferences.skipBackwardSeconds,
+            skipForwardSeconds = state.preferences.skipForwardSeconds,
             onAction = onAction,
         )
         Spacer(modifier = Modifier.height(20.dp))
         PlayerFooterActions(
             sleepLabel = sleepLabel,
             speedLabel = speedLabel,
+            hasBookmarks = state.bookmarks.isNotEmpty(),
             onOpenSheet = onOpenSheet,
         )
         Spacer(modifier = Modifier.height(4.dp))
@@ -100,6 +105,7 @@ internal fun NowPlayingLandscape(
                     title = audiobook.title,
                     author = audiobook.author,
                     progress = state.bookProgress,
+                    showProgress = state.preferences.showBookProgress,
                     onTitleClick = onOpenBookDetails,
                 )
             }
@@ -119,12 +125,16 @@ internal fun NowPlayingLandscape(
                 durationMs = state.playback.durationMs,
                 isPlaying = state.playback.isPlaying,
                 isLoading = state.isLoading,
+                wavySeekBar = state.preferences.wavySeekBar,
+                skipBackwardSeconds = state.preferences.skipBackwardSeconds,
+                skipForwardSeconds = state.preferences.skipForwardSeconds,
                 onAction = onAction,
             )
             Spacer(modifier = Modifier.height(20.dp))
             PlayerFooterActions(
                 sleepLabel = sleepLabel,
                 speedLabel = speedLabel,
+                hasBookmarks = state.bookmarks.isNotEmpty(),
                 onOpenSheet = onOpenSheet,
             )
         }

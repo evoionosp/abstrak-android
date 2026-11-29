@@ -32,6 +32,22 @@
     <string name="app_icon_forest">Forest</string>
     <string name="app_icon_island">Island</string>
     <string name="app_icon_applies_in_background">Your home screen shows the new icon once you leave Abstrak.</string>
+    <string name="preferences_now_playing">Now Playing</string>
+    <string name="preferences_now_playing_summary">How far the skip buttons jump.</string>
+    <string name="now_playing_settings_skip">Skip buttons</string>
+    <string name="preferences_now_playing_book_progress">Show book progress bar</string>
+    <string name="preferences_now_playing_book_progress_desc">Show how much of the whole book you\'ve listened to, below the cover.</string>
+    <string name="preferences_now_playing_wavy_seek_bar">Show wavy progress bar</string>
+    <string name="preferences_now_playing_wavy_seek_bar_desc">The seek bar waves while a book plays. When off, it\'s a standard slider.</string>
+    <string name="preferences_now_playing_skip_backward">Skip backward</string>
+    <string name="preferences_now_playing_skip_backward_desc">How far back the rewind button jumps.</string>
+    <string name="preferences_now_playing_skip_forward">Skip forward</string>
+    <string name="preferences_now_playing_skip_forward_desc">How far ahead the forward button jumps.</string>
+    <string name="preferences_skip_seconds">%1$ds</string>
+    <plurals name="preferences_skip_seconds_desc">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
     <string name="preferences_search">Search</string>
     <string name="preferences_search_all_libraries">Search across all libraries</string>
     <string name="preferences_search_all_libraries_desc">Find books in every library on your server. When off, search covers only the selected library.</string>
@@ -43,6 +59,12 @@
     <string name="logout_confirm_message">Logging out stops any playing book and deletes this account’s cached books, covers, and any downloaded books from this device.\nYour server address will be kept so you can sign back in quickly.</string>
     <string name="cancel">Cancel</string>
     <string name="settings_icon_desc">Open settings</string>
+    <string name="profile_icon_desc">Profile</string>
+    <string name="profile_title">Profile</string>
+    <string name="profile_account">Account</string>
+    <string name="profile_username">Username</string>
+    <string name="profile_server">Server</string>
+    <string name="profile_server_url">Server URL</string>
     <string name="dark_mode_preference">Dark Mode Preference</string>
     <string name="theme_system_default">System Default</string>
     <string name="theme_dark">Dark</string>
@@ -54,9 +76,20 @@
     <string name="theme_moonless_night_desc">Pure black backgrounds when the app is in dark mode. On OLED screens, black areas switch their pixels off, saving energy for longer screen-on time.</string>
     <string name="dynamic_color_section">Dynamic Color</string>
     <string name="use_dynamic_color">Use Dynamic Color</string>
-    <string name="use_dynamic_color_desc">Adapt accents to the wallpaper and system palette when available.</string>
-    <string name="now_playing_cover_theme">Now Playing cover theme</string>
-    <string name="now_playing_cover_theme_desc">Match the mini player and Now Playing colors to the current book cover. When off, the player uses the default app theme.</string>
+    <string name="use_dynamic_color_desc">Use your wallpaper\'s colors instead of a palette. Contrast then follows your system settings.</string>
+    <string name="color_palette_hydrangea">Hydrangea</string>
+    <string name="color_palette_fern">Fern</string>
+    <string name="color_palette_orchid">Orchid</string>
+    <string name="color_palette_raspberry">Raspberry</string>
+    <string name="color_palette_poppy">Poppy</string>
+    <string name="color_palette_jade">Jade</string>
+    <string name="color_palette_spruce">Spruce</string>
+    <string name="contrast_level">Contrast</string>
+    <string name="contrast_standard">Standard</string>
+    <string name="contrast_medium">Medium</string>
+    <string name="contrast_high">High</string>
+    <string name="book_cover_theme">Book cover theme</string>
+    <string name="book_cover_theme_desc">Color Now Playing, the mini player and Book Details from the book\'s cover. When off, they use the app theme.</string>
     <string name="close">Close</string>
     <string name="welcome_user">Welcome %1$s</string>
     <string name="home_title">Home</string>
@@ -106,6 +139,8 @@
     <string name="snackbar_warning">Warning</string>
     <string name="snackbar_error">Error</string>
     <string name="catalog_ebook_not_supported">Reading books isn\'t supported yet. Only audiobooks are supported for now.</string>
+    <string name="catalog_offline_not_downloaded">You\'re offline, and this book isn\'t downloaded. Connect to the internet to listen to it.</string>
+    <string name="catalog_offline_mode_not_downloaded">Offline mode is on, and this book isn\'t downloaded. Turn offline mode off to listen to it.</string>
     <string name="unknown_duration">Unknown duration</string>
     <string name="home_greeting">Hi there</string>
     <string name="home_greeting_named">Hi, %1$s</string>
@@ -125,9 +160,8 @@
         <item quantity="other">Synced %d days ago</item>
     </plurals>
     <string name="library_sync_offline_label">Offline · %1$s</string>
-    <string name="library_sync_sheet_title">Library sync</string>
     <string name="library_sync_last_synced">Last synced %1$s</string>
-    <string name="library_sync_schedule">Your library syncs on its own once a day. Pull down on the library to sync it now.</string>
+    <string name="library_sync_status_desc">Library sync: %1$s</string>
     <string name="library_sync_offline_mode">Use app offline</string>
     <string name="library_sync_offline_mode_desc">Use only what\'s on this device, even when you\'re connected. Syncing, streaming and downloads wait until you turn this off.</string>
     <string name="library_sync_offline_mode_on">Offline mode is on. Turn it off to sync your library.</string>
@@ -143,20 +177,44 @@
     <string name="audiobook_detail_chapters_auth">Couldn\'t load chapters because your session was rejected by the server.</string>
     <string name="audiobook_detail_chapters_network">Couldn\'t load chapters. Check your connection and try again.</string>
     <string name="audiobook_detail_chapters_error">Couldn\'t load chapters right now.</string>
+    <plurals name="book_details_bookmarks_chip">
+        <item quantity="one">%d bookmark</item>
+        <item quantity="other">%d bookmarks</item>
+    </plurals>
     <plurals name="book_details_chapters_count">
         <item quantity="one">%d chapter</item>
         <item quantity="other">%d chapters</item>
     </plurals>
-    <string name="book_details_play_chapter_title">Play from “%1$s”?</string>
-    <string name="book_details_play_chapter_message">Your current progress will be replaced, and the book will play from the start of this chapter.</string>
-    <plurals name="book_details_length_hours">
-        <item quantity="one">%d hour</item>
-        <item quantity="other">%d hours</item>
-    </plurals>
-    <plurals name="book_details_length_minutes">
-        <item quantity="one">%d minute</item>
-        <item quantity="other">%d minutes</item>
-    </plurals>
+    <string name="book_details_length_short_hours_minutes">%1$dh %2$dm</string>
+    <string name="book_details_length_short_hours">%1$dh</string>
+    <string name="book_details_length_short_minutes">%1$d min</string>
+    <string name="play_from_bookmark_message">Your current progress will be replaced, and the book will play from this bookmark.</string>
+    <string name="book_details_continue_from">Continue · %1$s</string>
+    <string name="book_details_listen_again">Listen again</string>
+    <string name="book_details_mark_finished">Mark finished</string>
+    <string name="book_details_mark_not_finished">Mark not finished</string>
+    <string name="book_details_reset_progress">Reset progress</string>
+    <string name="book_details_marked_finished">Marked as finished</string>
+    <string name="book_details_marked_not_finished">Marked as not finished</string>
+    <string name="book_details_load_failed">Couldn\'t load this book</string>
+    <string name="book_details_load_failed_body">It isn\'t saved on this device yet, and the server couldn\'t be reached. Check your connection and try again.</string>
+    <string name="book_details_undo_not_saved">Couldn\'t undo that change.</string>
+    <string name="book_details_change_not_saved">Couldn\'t save that change. The server turned it down.</string>
+    <string name="book_details_progress_reset">Progress reset</string>
+    <string name="book_details_read_by">Read by %1$s</string>
+    <string name="book_details_more_narrators">%1$s +%2$d</string>
+    <string name="book_details_finished">Finished</string>
+    <string name="book_details_finished_on">Finished · %1$s</string>
+    <string name="book_details_progress_line">%1$s · %2$s</string>
+    <string name="book_details_progress_chapter">Chapter %1$d of %2$d</string>
+    <string name="book_details_time_left">%1$s left</string>
+    <string name="book_details_series_number">%1$s #%2$s</string>
+    <string name="book_details_about">About</string>
+    <string name="book_details_show_more">Show more</string>
+    <string name="book_details_show_less">Show less</string>
+    <string name="book_details_download_book">Download book</string>
+    <string name="play_from_title">Play from “%1$s”?</string>
+    <string name="play_from_chapter_message">Your current progress will be replaced, and the book will play from the start of this chapter.</string>
     <string name="audiobook_detail_author_label">Author</string>
     <string name="audiobook_detail_library_label">Library ID</string>
     <string name="audiobook_detail_duration_label">Duration</string>
@@ -170,9 +228,6 @@
     <string name="now_playing_speed">Speed</string>
     <string name="now_playing_speed_sheet_title">Playback Speed</string>
     <string name="now_playing_chapters">Chapters</string>
-    <string name="now_playing_chapters_empty">No chapters available for this audiobook.</string>
-    <string name="continue_listening">Continue Listening</string>
-    <string name="start_listening">Start Listening</string>
     <string name="now_playing_play">Play</string>
     <string name="now_playing_pause">Pause</string>
     <string name="now_playing_loading">Loading</string>
@@ -182,6 +237,30 @@
     <string name="now_playing_chapter_ends_at">Ends at %1$s</string>
     <string name="now_playing_title">Now Playing</string>
     <string name="now_playing_position">Playback position</string>
+    <string name="now_playing_bookmarks">Bookmarks</string>
+    <string name="bookmarks_add">Add bookmark · %1$s</string>
+    <string name="bookmarks_empty_title">No bookmarks yet</string>
+    <string name="bookmarks_empty_body">Add one to come back to this moment.</string>
+    <string name="bookmarks_empty_body_elsewhere">Bookmark a moment while you listen, in Now Playing.</string>
+    <string name="bookmark_added">Bookmark added</string>
+    <string name="bookmark_already_here">This moment is already bookmarked</string>
+    <!-- Add bookmark was tapped while the book was still loading: there's no place in it to bookmark yet. -->
+    <string name="bookmark_book_loading">The book is still loading. Bookmark it once it plays.</string>
+    <string name="bookmark_not_saved">Couldn\'t save the bookmark change on this device</string>
+    <string name="bookmark_deleted">Bookmark deleted</string>
+    <string name="bookmark_undo">Undo</string>
+    <!-- Neutral labels shared by several screens, so each translation fits everywhere it shows -->
+    <string name="undo">Undo</string>
+    <string name="navigate_back">Back</string>
+    <string name="chapters">Chapters</string>
+    <string name="chapters_empty">This book has no chapters.</string>
+    <string name="bookmarks">Bookmarks</string>
+    <string name="bookmark_rename">Rename</string>
+    <string name="bookmark_delete">Delete</string>
+    <string name="bookmark_rename_title">Rename bookmark</string>
+    <string name="bookmark_title_label">Title</string>
+    <string name="bookmark_save">Save</string>
+    <string name="bookmark_options_desc">More options for %1$s</string>
     <plurals name="now_playing_seek_backward">
         <item quantity="one">Rewind %d second</item>
         <item quantity="other">Rewind %d seconds</item>
@@ -218,10 +297,15 @@
     <string name="error_password_required">Please enter your password.</string>
     <string name="error_login_failed">Login failed. Please check your credentials.</string>
     <string name="catalog_offline">You\'re offline. Showing what\'s saved on this device.</string>
+    <string name="error_previous_account_data_not_cleared">Couldn\'t remove the last account\'s data from this device, so you weren\'t signed in. Try again.</string>
     <string name="error_session_expired">Your session expired. Please log in again.</string>
+    <string name="error_server_denied">The server turned that down. Try again in a moment, or sign in again if it keeps happening.</string>
     <string name="startup_catalog_error_title">Couldn\'t load your library.</string>
     <string name="startup_catalog_error_body">You\'re still signed in, but Abstrak couldn\'t finish loading your catalog. Try again or log out and reconnect.</string>
+    <string name="startup_catalog_offline_mode">Offline mode is on, so Abstrak won\'t reach your server.</string>
+    <string name="startup_turn_off_offline_mode">Turn off offline mode</string>
     <string name="retry">Retry</string>
+    <string name="now_playing_position_state">%1$s of %2$s</string>
     <string name="http_protocol">http://</string>
     <string name="https_protocol">https://</string>
     <string name="edit">Edit</string>
@@ -268,13 +352,18 @@
         <item quantity="one">Delete %d download?</item>
         <item quantity="other">Delete %d downloads?</item>
     </plurals>
+    <string name="delete_chapter_download_whole_book">%1$s is in the same audio file as the rest of the book, so this deletes the whole book\'s download.\nIt will free %2$s on this device. You can still listen while you\'re online.</string>
+    <plurals name="delete_chapter_download_shared">
+        <item quantity="one">%1$s shares its audio file with %2$d other chapter, so its download goes too.\nIt will free %3$s on this device. You can still listen while you\'re online.</item>
+        <item quantity="other">%1$s shares its audio files with %2$d other chapters, so their downloads go too.\nIt will free %3$s on this device. You can still listen while you\'re online.</item>
+    </plurals>
     <string name="delete_downloads_message">It will free %1$s on this device. You can still listen while you\'re online.</string>
     <string name="delete_action">Delete</string>
     <string name="downloads_title">Downloads</string>
     <string name="downloads_empty_title">No downloads yet</string>
     <string name="downloads_empty_hint">Books you download for offline listening will appear here.</string>
     <string name="downloads_status_downloading">Downloading</string>
-    <string name="downloads_status_downloading_percent">Downloading %1$d%%</string>
+    <string name="downloads_status_downloading_percent">Downloading %1$s</string>
     <string name="downloads_status_failed">Download failed</string>
     <string name="downloads_size_with_status">%1$s · %2$s</string>
     <string name="downloads_more_options">More options for %1$s</string>
@@ -291,6 +380,8 @@
         <item quantity="one">Deleted %d download</item>
         <item quantity="other">Deleted %d downloads</item>
     </plurals>
+    <!-- A delete that failed for some downloads and not others: %1$s is downloads_delete_failed and %2$s downloads_deleted, each with its own count, e.g. "Couldn't delete 1 download. Deleted 2 downloads." -->
+    <string name="downloads_delete_partly_failed">%1$s. %2$s.</string>
     <plurals name="downloads_delete_failed">
         <item quantity="one">Couldn\'t delete %d download</item>
         <item quantity="other">Couldn\'t delete %d downloads</item>

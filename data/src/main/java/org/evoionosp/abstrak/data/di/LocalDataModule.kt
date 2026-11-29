@@ -13,6 +13,7 @@ import org.evoionosp.abstrak.data.audiobook.local.dao.AudiobookDao
 import org.evoionosp.abstrak.data.audiobook.local.dao.AudiobookDetailDao
 import org.evoionosp.abstrak.data.audiobook.local.dao.ContinueListeningDao
 import org.evoionosp.abstrak.data.audiobook.local.dao.PendingProgressDao
+import org.evoionosp.abstrak.data.bookmark.local.BookmarkDao
 import org.evoionosp.abstrak.data.connectivity.AndroidConnectivityObserver
 import org.evoionosp.abstrak.data.connectivity.OfflineAwareConnectivityObserver
 import org.evoionosp.abstrak.data.download.local.dao.TrackDownloadDao
@@ -74,4 +75,7 @@ object LocalDataModule {
 
     @Provides
     fun provideTrackDownloadDao(database: AbstrakDatabase): TrackDownloadDao = database.trackDownloadDao()
+
+    @Provides
+    fun provideBookmarkDao(database: AbstrakDatabase): BookmarkDao = database.bookmarkDao()
 }

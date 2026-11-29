@@ -10,24 +10,26 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveContinueListeningUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveHomeAudiobooksUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveLibrarySyncStatusUseCase
 import org.evoionosp.abstrak.domain.catalog.usecase.RefreshHomeCatalogResult
 import org.evoionosp.abstrak.domain.catalog.usecase.RefreshHomeCatalogUseCase
+import org.evoionosp.abstrak.domain.library.model.AudiobookLibrary
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.domain.library.usecase.ObserveLibrariesUseCase
 import org.evoionosp.abstrak.domain.library.usecase.ObserveSelectedLibraryUseCase
 import org.evoionosp.abstrak.domain.library.usecase.SelectLibraryUseCase
-import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.playback.PlaybackConnection
@@ -43,7 +45,6 @@ class HomeViewModel
     @Inject
     constructor(
         private val observeSessionUseCase: ObserveSessionUseCase,
-        private val logoutUserUseCase: LogoutUserUseCase,
         private val observeLibrariesUseCase: ObserveLibrariesUseCase,
         private val observeSelectedLibraryUseCase: ObserveSelectedLibraryUseCase,
         private val observeHomeAudiobooksUseCase: ObserveHomeAudiobooksUseCase,
@@ -86,85 +87,23 @@ class HomeViewModel
                 }
             }
             viewModelScope.launch {
-                observeSelectedLibraryUseCase().collect { selectedLibrary ->
-                    _uiState.update {
-                        it.copy(
-                            selectedLibraryId = selectedLibrary?.id,
-                            selectedLibraryName = selectedLibrary?.name,
-                        )
-                    }
-                }
-            }
-            viewModelScope.launch {
+                // One state per library: its name, books, Continue Listening and sync status arrive
+                // together, so a switch never shows the new library's name over the last one's books.
                 observeSelectedLibraryUseCase()
-                    .map { it?.id }
                     .distinctUntilChanged()
-                    .flatMapLatest { libraryId ->
-                        if (libraryId ==
-                            null
-                        ) {
-                            emptyFlow()
+                    .flatMapLatest { library ->
+                        if (library == null) {
+                            flowOf(LibraryContent())
                         } else {
-                            observeHomeAudiobooksUseCase(libraryId)
+                            combine(
+                                observeHomeAudiobooksUseCase(library.id),
+                                observeContinueListeningUseCase(library.id),
+                                observeLibrarySyncStatusUseCase(library.id),
+                            ) { books, continueListening, syncStatus ->
+                                libraryContent(library, books, continueListening, syncStatus)
+                            }
                         }
-                    }.collectLatest { audiobooks ->
-                        val uiModels = audiobooks.map { it.toUiModel() }
-                        val recentlyAdded = uiModels.take(12)
-                        val discover =
-                            uiModels
-                                .sortedBy { it.title.lowercase() }
-                                .filterIndexed { index, _ -> index % 2 == 0 }
-                                .take(12)
-                        val authorCount = uiModels.flatMap { it.authorNames }.distinct().size
-                        val durationHours = uiModels.sumOf { it.durationInSeconds ?: 0L } / 3600.0
-                        val (withAudio, ebooks) = uiModels.partition { it.hasAudio }
-                        _uiState.update {
-                            it.copy(
-                                audiobooks = withAudio,
-                                ebooks = ebooks,
-                                recentlyAdded = recentlyAdded,
-                                discover = discover,
-                                authorCount = authorCount,
-                                durationHours = durationHours,
-                            )
-                        }
-                    }
-            }
-            viewModelScope.launch {
-                observeSelectedLibraryUseCase()
-                    .map { it?.id }
-                    .distinctUntilChanged()
-                    .flatMapLatest { libraryId ->
-                        if (libraryId ==
-                            null
-                        ) {
-                            emptyFlow()
-                        } else {
-                            observeContinueListeningUseCase(libraryId)
-                        }
-                    }.collectLatest { continueListening ->
-                        _uiState.update {
-                            it.copy(
-                                continueListening = continueListening.map { it.toUiModel() },
-                            )
-                        }
-                    }
-            }
-            viewModelScope.launch {
-                observeSelectedLibraryUseCase()
-                    .map { it?.id }
-                    .distinctUntilChanged()
-                    .flatMapLatest { libraryId ->
-                        if (libraryId ==
-                            null
-                        ) {
-                            emptyFlow()
-                        } else {
-                            observeLibrarySyncStatusUseCase(libraryId)
-                        }
-                    }.collectLatest { syncStatus ->
-                        _uiState.update { it.copy(syncStatus = syncStatus) }
-                    }
+                    }.collect { content -> _uiState.update { it.showing(content) } }
             }
             viewModelScope.launch {
                 appSettingsStore.settings
@@ -173,6 +112,60 @@ class HomeViewModel
                     .collect { isOfflineMode -> _uiState.update { it.copy(isOfflineMode = isOfflineMode) } }
             }
         }
+
+        /** What Home and Library show of the selected library, all of it from that one library. */
+        private data class LibraryContent(
+            val libraryId: String? = null,
+            val libraryName: String? = null,
+            val audiobooks: List<AudiobookUiModel> = emptyList(),
+            val ebooks: List<AudiobookUiModel> = emptyList(),
+            val recentlyAdded: List<AudiobookUiModel> = emptyList(),
+            val discover: List<AudiobookUiModel> = emptyList(),
+            val authorCount: Int = 0,
+            val durationHours: Double = 0.0,
+            val continueListening: List<AudiobookUiModel> = emptyList(),
+            val syncStatus: SyncStatus = SyncStatus.Idle,
+        )
+
+        private fun libraryContent(
+            library: AudiobookLibrary,
+            books: List<Audiobook>,
+            continueListening: List<Audiobook>,
+            syncStatus: SyncStatus,
+        ): LibraryContent {
+            val uiModels = books.map { it.toUiModel() }
+            val (withAudio, ebooks) = uiModels.partition { it.hasAudio }
+            return LibraryContent(
+                libraryId = library.id,
+                libraryName = library.name,
+                audiobooks = withAudio,
+                ebooks = ebooks,
+                recentlyAdded = uiModels.take(12),
+                discover =
+                    uiModels
+                        .sortedBy { it.title.lowercase() }
+                        .filterIndexed { index, _ -> index % 2 == 0 }
+                        .take(12),
+                authorCount = uiModels.flatMap { it.authorNames }.distinct().size,
+                durationHours = uiModels.sumOf { it.durationInSeconds ?: 0L } / 3600.0,
+                continueListening = continueListening.map { it.toUiModel() },
+                syncStatus = syncStatus,
+            )
+        }
+
+        private fun HomeUiState.showing(content: LibraryContent): HomeUiState =
+            copy(
+                selectedLibraryId = content.libraryId,
+                selectedLibraryName = content.libraryName,
+                audiobooks = content.audiobooks,
+                ebooks = content.ebooks,
+                recentlyAdded = content.recentlyAdded,
+                discover = content.discover,
+                authorCount = content.authorCount,
+                durationHours = content.durationHours,
+                continueListening = content.continueListening,
+                syncStatus = content.syncStatus,
+            )
 
         fun playAudiobook(audiobook: AudiobookUiModel) {
             if (playbackConnection.playbackState.value.audiobook
@@ -253,12 +246,6 @@ class HomeViewModel
             }
         }
 
-        fun clearExpiredSession() {
-            viewModelScope.launch {
-                logoutUserUseCase()
-            }
-        }
-
         private fun showRefreshFailure(error: CatalogError) {
             when (error) {
                 CatalogError.CONNECTIVITY_UNAVAILABLE -> snackbar.warning(R.string.catalog_offline)
@@ -267,17 +254,19 @@ class HomeViewModel
             }
         }
 
+        /**
+         * The server ended the session, which is already signed out: back to sign-in. Nothing on the
+         * device is removed, so the same account finds its downloads and unsent progress when it
+         * signs back in (a different account's sign-in clears them).
+         */
         private fun expireSession() {
             snackbar.warning(R.string.error_session_expired)
             _events.tryEmit(HomeUiEvent.SessionExpired)
-            viewModelScope.launch {
-                logoutUserUseCase()
-            }
         }
 
         private fun toMessageRes(error: CatalogError): Int =
             when (error) {
-                CatalogError.AUTH -> R.string.error_login_failed
+                CatalogError.AUTH -> R.string.error_server_denied
                 CatalogError.NETWORK -> R.string.error_network
                 CatalogError.CONNECTIVITY_UNAVAILABLE -> R.string.error_network
                 CatalogError.NO_AUDIOBOOK_LIBRARIES -> R.string.home_no_libraries

@@ -14,14 +14,6 @@ class LoginServiceFactory
     ) {
         private val serviceCache = mutableMapOf<String, LoginApiService>()
 
-        init {
-            httpClients.registerInvalidator {
-                synchronized(this) {
-                    serviceCache.clear()
-                }
-            }
-        }
-
         @Synchronized
         fun create(baseUrl: String): LoginApiService {
             val normalizedBaseUrl = UrlUtils.normalizeBaseUrl(baseUrl)
@@ -29,7 +21,7 @@ class LoginServiceFactory
                 Retrofit
                     .Builder()
                     .baseUrl(normalizedBaseUrl)
-                    .client(httpClients.authClient)
+                    .callFactory(httpClients.authCallFactory)
                     .addConverterFactory(GsonConverterFactory.create())
                     .build()
                     .create(LoginApiService::class.java)

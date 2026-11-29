@@ -190,7 +190,7 @@ class DownloadsViewModelTest {
         }
 
     @Test
-    fun `a delete that fails for one book deletes the others and reports both outcomes`() =
+    fun `a delete that fails for one book deletes the others and reports both in one message`() =
         runTest {
             coEvery { deleteBookDownload("hail-mary") } throws RuntimeException("database or disk is full")
             val viewModel = subscribedViewModel()
@@ -198,11 +198,17 @@ class DownloadsViewModelTest {
             viewModel.requestDeleteSelected()
             snackbar.messages.test {
                 viewModel.confirmDelete()
-                assertEquals(deleted(2), awaitItem())
                 assertEquals(
-                    SnackbarMessage(UiText.Plural(R.plurals.downloads_delete_failed, 1), SnackbarType.ERROR),
+                    SnackbarMessage(
+                        UiText.Resource(
+                            R.string.downloads_delete_partly_failed,
+                            listOf(UiText.Plural(R.plurals.downloads_delete_failed, 1), UiText.Plural(R.plurals.downloads_deleted, 2)),
+                        ),
+                        SnackbarType.ERROR,
+                    ),
                     awaitItem(),
                 )
+                expectNoEvents()
             }
             coVerify(exactly = 1) { deleteBookDownload("dune") }
             coVerify(exactly = 1) { deleteBookDownload("hail-mary") }

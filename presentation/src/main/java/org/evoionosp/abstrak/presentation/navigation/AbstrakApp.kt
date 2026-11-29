@@ -41,6 +41,8 @@ import org.evoionosp.abstrak.presentation.settings.AppearanceAction
 import org.evoionosp.abstrak.presentation.settings.SettingsUiState
 import org.evoionosp.abstrak.presentation.splash.SplashUiState
 import org.evoionosp.abstrak.presentation.splash.StartupDestination
+import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailabilityViewModel
+import org.evoionosp.abstrak.presentation.ui.catalog.LocalCatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.message.LocalSnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.ShowSnackbarMessages
@@ -54,7 +56,9 @@ fun AbstrakApp(
     onLogout: () -> Unit,
     onAppearanceAction: (AppearanceAction) -> Unit,
     snackbarController: SnackbarController,
+    onTurnOffOfflineMode: () -> Unit = {},
     nowPlayingViewModel: NowPlayingViewModel = hiltViewModel(),
+    catalogAvailabilityViewModel: CatalogAvailabilityViewModel = hiltViewModel(),
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     ShowSnackbarMessages(controller = snackbarController, hostState = snackbarHostState)
@@ -98,9 +102,11 @@ fun AbstrakApp(
         if (homeDestination != null) {
             RequestNotificationPermissionEffect()
         }
+        val catalogAvailability by catalogAvailabilityViewModel.availability.collectAsStateWithLifecycle()
         CompositionLocalProvider(
             LocalSnackbarController provides snackbarController,
             LocalAccessToken provides accessToken,
+            LocalCatalogAvailability provides catalogAvailability,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 Scaffold(
@@ -135,6 +141,7 @@ fun AbstrakApp(
                             ),
                         miniTrailPadding = miniTrailPadding,
                         onRetryCatalogBootstrap = onRetryCatalogBootstrap,
+                        onTurnOffOfflineMode = onTurnOffOfflineMode,
                         onLogout = onLogout,
                         onAppearanceAction = onAppearanceAction,
                         onOpenAudiobook = { audiobook ->

@@ -11,7 +11,9 @@ import org.evoionosp.abstrak.data.connection.ConnectionSettingsDataStore
 import org.evoionosp.abstrak.data.session.SessionDataStore
 import org.evoionosp.abstrak.data.session.SessionPreferences
 import org.evoionosp.abstrak.data.settings.AppSettingsDataStore
+import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
 import org.evoionosp.abstrak.domain.connection.ConnectionSettingsStore
+import org.evoionosp.abstrak.domain.session.SessionOwnership
 import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 
@@ -23,6 +25,9 @@ object StorageModule {
     fun provideSessionStore(
         @ApplicationContext context: Context,
     ): SessionStore = SessionDataStore(SessionPreferences.create(context))
+
+    @Provides
+    fun provideSessionOwnership(coordinator: SessionRefreshCoordinator): SessionOwnership = coordinator
 
     @Provides
     @Singleton

@@ -1,23 +1,19 @@
 package org.evoionosp.abstrak.presentation.player.sheets
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.unit.dp
-import org.evoionosp.abstrak.presentation.designsystem.component.sheet.AbstrakBottomSheet
-import org.evoionosp.abstrak.presentation.designsystem.component.sheet.AbstrakBottomSheetDefaults
+import androidx.compose.runtime.remember
 import org.evoionosp.abstrak.presentation.player.NowPlayingUiState
 import org.evoionosp.abstrak.presentation.player.PlayerAction
+import org.evoionosp.abstrak.presentation.ui.bookmark.AddBookmarkButton
+import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarksSheet
+import org.evoionosp.abstrak.presentation.ui.chapter.ChaptersSheet
 
 enum class PlayerSheet {
     NONE,
     SPEED,
     CHAPTERS,
     SLEEP,
+    BOOKMARKS,
 }
 
 @Composable
@@ -27,6 +23,7 @@ internal fun PlayerSheets(
     persistedSleepMinutes: Int,
     onAction: (PlayerAction) -> Unit,
     onDismiss: () -> Unit,
+    bookmarkSnackbar: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     when (openSheet) {
         PlayerSheet.NONE -> {
@@ -42,14 +39,35 @@ internal fun PlayerSheets(
         }
 
         PlayerSheet.CHAPTERS -> {
+            // the book these chapters are, so a pick made as another book loads is turned down
+            val bookId = state.playback.audiobook?.id
             ChaptersSheet(
                 chapters = state.chapters,
                 currentChapterIndex = state.currentChapterIndex,
                 positionSeconds = state.playback.currentBookPositionSeconds,
                 totalSeconds = state.totalSeconds,
                 isPlaying = state.playback.isPlaying,
-                onPlayChapter = { onAction(PlayerAction.PlayChapter(it)) },
+                chapterDownloads = state.chapterDownloads,
+                onChapterClick = { chapter -> bookId?.let { onAction(PlayerAction.PlayChapter(it, chapter)) } },
+                onDownloadAction = { action -> bookId?.let { onAction(PlayerAction.ChapterDownload(it, action)) } },
                 onDismiss = onDismiss,
+            )
+        }
+
+        PlayerSheet.BOOKMARKS -> {
+            BookmarksSheet(
+                bookmarks = state.bookmarks,
+                onOpen = { onAction(PlayerAction.OpenBookmark(it)) },
+                onRename = { onAction(PlayerAction.RequestRenameBookmark(it)) },
+                onDelete = { onAction(PlayerAction.DeleteBookmark(it)) },
+                onDismiss = onDismiss,
+                snackbarHostState = bookmarkSnackbar,
+                addButton = {
+                    AddBookmarkButton(
+                        positionSeconds = state.playback.currentBookPositionSeconds,
+                        onClick = { onAction(PlayerAction.AddBookmark) },
+                    )
+                },
             )
         }
 
@@ -65,32 +83,4 @@ internal fun PlayerSheets(
             )
         }
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun PlayerBottomSheet(
-    onDismiss: () -> Unit,
-    title: String,
-    contentPadding: PaddingValues = AbstrakBottomSheetDefaults.ContentPadding,
-    titlePadding: PaddingValues = PaddingValues(0.dp),
-    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(24.dp),
-    horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    AbstrakBottomSheet(
-        onDismiss = onDismiss,
-        title = title,
-        skipPartiallyExpanded = true,
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
-        },
-        contentPadding = contentPadding,
-        titlePadding = titlePadding,
-        verticalArrangement = verticalArrangement,
-        horizontalAlignment = horizontalAlignment,
-        content = content,
-    )
 }

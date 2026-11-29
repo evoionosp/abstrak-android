@@ -1,6 +1,7 @@
 package org.evoionosp.abstrak.domain.testing
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
@@ -89,6 +90,13 @@ class FakeAudiobookRepository(
     val fetchedProgressBooks = mutableListOf<String>()
     val recordedProgress = mutableListOf<RecordedListeningProgress>()
 
+    /** The local Continue Listening shelf as the saves left it: each book's position, finished or reset books off it. */
+    val shelf = LinkedHashMap<String, Double>()
+    val droppedFromShelf = mutableListOf<String>()
+
+    /** Runs before a recording lands, so a test can hold it there. */
+    var beforeRecord: (suspend (RecordedListeningProgress) -> Unit)? = null
+
     fun setAudiobooks(
         libraryId: String,
         books: List<Audiobook>,
@@ -173,7 +181,15 @@ class FakeAudiobookRepository(
         positionSeconds: Double,
         isFinished: Boolean,
     ) {
-        recordedProgress += RecordedListeningProgress(libraryId, audiobookId, positionSeconds, isFinished)
+        val recording = RecordedListeningProgress(libraryId, audiobookId, positionSeconds, isFinished)
+        beforeRecord?.invoke(recording)
+        recordedProgress += recording
+        if (isFinished || positionSeconds <= 0.0) shelf.remove(audiobookId) else shelf[audiobookId] = positionSeconds
+    }
+
+    override suspend fun dropFromContinueListening(audiobookId: String) {
+        droppedFromShelf += audiobookId
+        shelf.remove(audiobookId)
     }
 
     override suspend fun saveProgress(
@@ -243,19 +259,20 @@ data class RecordedListeningProgress(
 
 class FakeDownloadRepository : DownloadRepository {
     private val trackFlows = mutableMapOf<String, MutableStateFlow<List<TrackDownload>>>()
-    private val summaryFlows = mutableMapOf<String, MutableStateFlow<BookDownloadSummary?>>()
     val downloadedBooksFlow = MutableStateFlow<List<DownloadedBook>>(emptyList())
     val storageFlow = MutableStateFlow(StorageUsage(downloadsBytes = 0L, cacheBytes = 0L, deviceFreeBytes = 0L))
     val enqueued = mutableListOf<Triple<String, List<Int>, Boolean>>()
     val cancelledBooks = mutableListOf<String>()
     val cancelledTracks = mutableListOf<Pair<String, List<Int>>>()
-    val retriedBooks = mutableListOf<String>()
     val deletedBooks = mutableListOf<String>()
     val deletedTracks = mutableListOf<Pair<String, Int>>()
     var deleteAllCount = 0
         private set
     val localFiles = mutableMapOf<Pair<String, Int>, String>()
     var reconcileCount = 0
+
+    /** Finished downloads that can't play any more (their file gone, or the server's replaced): book to track. */
+    val unusable = mutableSetOf<Pair<String, Int>>()
 
     fun setTracks(
         audiobookId: String,
@@ -264,18 +281,15 @@ class FakeDownloadRepository : DownloadRepository {
         trackFlows.getOrPut(audiobookId) { MutableStateFlow(emptyList()) }.value = downloads
     }
 
-    fun setSummary(
-        audiobookId: String,
-        summary: BookDownloadSummary?,
-    ) {
-        summaryFlows.getOrPut(audiobookId) { MutableStateFlow(null) }.value = summary
-    }
-
     override fun observeTrackDownloads(audiobookId: String): Flow<List<TrackDownload>> =
         trackFlows.getOrPut(audiobookId) { MutableStateFlow(emptyList()) }
 
-    override fun observeBookSummary(audiobookId: String): Flow<BookDownloadSummary?> =
-        summaryFlows.getOrPut(audiobookId) { MutableStateFlow(null) }
+    override suspend fun usableTrackIndexes(audiobookId: String): Set<Int> =
+        observeTrackDownloads(audiobookId)
+            .first()
+            .filter { it.status == DownloadStatus.COMPLETED && (audiobookId to it.trackIndex) !in unusable }
+            .map { it.trackIndex }
+            .toSet()
 
     override fun observeDownloadedBooks(): Flow<List<DownloadedBook>> = downloadedBooksFlow
 
@@ -298,10 +312,6 @@ class FakeDownloadRepository : DownloadRepository {
         trackIndexes: List<Int>,
     ) {
         cancelledTracks += audiobookId to trackIndexes
-    }
-
-    override suspend fun retryBook(audiobookId: String) {
-        retriedBooks += audiobookId
     }
 
     override suspend fun deleteBook(audiobookId: String) {
@@ -386,6 +396,30 @@ class FakeAppSettingsStore(
 
     override suspend fun setAppIcon(icon: AppIcon) {
         state.value = state.value.copy(appIcon = icon)
+    }
+
+    override suspend fun setColorPalette(palette: String) {
+        state.value = state.value.copy(colorPalette = palette)
+    }
+
+    override suspend fun setContrastLevel(level: String) {
+        state.value = state.value.copy(contrastLevel = level)
+    }
+
+    override suspend fun setShowNowPlayingBookProgress(enabled: Boolean) {
+        state.value = state.value.copy(showNowPlayingBookProgress = enabled)
+    }
+
+    override suspend fun setUseWavySeekBar(enabled: Boolean) {
+        state.value = state.value.copy(useWavySeekBar = enabled)
+    }
+
+    override suspend fun setSkipBackwardSeconds(seconds: Int) {
+        state.value = state.value.copy(skipBackwardSeconds = seconds)
+    }
+
+    override suspend fun setSkipForwardSeconds(seconds: Int) {
+        state.value = state.value.copy(skipForwardSeconds = seconds)
     }
 }
 

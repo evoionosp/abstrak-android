@@ -27,6 +27,7 @@ import org.evoionosp.abstrak.playback.SleepTimerState
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.list.SwitchListItem
 import org.evoionosp.abstrak.presentation.designsystem.component.picker.ValuePicker
+import org.evoionosp.abstrak.presentation.designsystem.component.sheet.SurfaceBottomSheet
 import org.evoionosp.abstrak.presentation.player.PlayerAction
 
 private val SLEEP_PRESETS = listOf(15, 30, 45, 60, 90)
@@ -71,7 +72,7 @@ internal fun SleepSheet(
     val timerControlsEnabled = sleepTimer == SleepTimerState.Off
     val isLandscape =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    PlayerBottomSheet(
+    SurfaceBottomSheet(
         onDismiss = onDismiss,
         title = stringResource(R.string.now_playing_sleep_sheet_title),
     ) {

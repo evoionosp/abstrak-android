@@ -27,6 +27,16 @@ class UiTextTest {
     }
 
     @Test
+    fun `text made of other texts reads each with its own plural`() {
+        val partly =
+            UiText.Resource(
+                R.string.downloads_delete_partly_failed,
+                listOf(UiText.Plural(R.plurals.downloads_delete_failed, 1), UiText.Plural(R.plurals.downloads_deleted, 2)),
+            )
+        assertEquals("Couldn't delete 1 download. Deleted 2 downloads.", partly.resolve(resources))
+    }
+
+    @Test
     fun `a plural picks the form for its count and formats the count by default`() {
         assertEquals("Deleted 1 download", UiText.Plural(R.plurals.downloads_deleted, 1).resolve(resources))
         assertEquals("Deleted 3 downloads", UiText.Plural(R.plurals.downloads_deleted, 3).resolve(resources))

@@ -115,4 +115,19 @@ class QueuedProgressMergeTest {
         isFinished = isFinished,
         savedAtMillis = savedAt,
     )
+
+    @Test
+    fun `a queued reset takes the book off the shelf`() {
+        val shelf = listOf(ContinueListeningEntity("book-1", "lib-1", progressLastUpdateMillis = 1_000L, currentTimeSeconds = 120.0))
+        val reset =
+            PendingProgressEntity(
+                audiobookId = "book-1",
+                libraryId = "lib-1",
+                currentTimeSeconds = 0.0,
+                durationSeconds = 300.0,
+                isFinished = false,
+                savedAtMillis = 2_000L,
+            )
+        assertEquals(emptyList<ContinueListeningEntity>(), mergeQueuedProgress(shelf, listOf(reset)))
+    }
 }

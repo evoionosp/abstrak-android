@@ -1,0 +1,162 @@
+package org.evoionosp.abstrak.presentation.settings
+import app.cash.turbine.test
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.evoionosp.abstrak.domain.bookmark.sync.PendingBookmarksFlusher
+import org.evoionosp.abstrak.domain.session.AccountDataLock
+import org.evoionosp.abstrak.domain.session.CoverArtCache
+import org.evoionosp.abstrak.domain.session.DownloadStore
+import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
+import org.evoionosp.abstrak.domain.session.LoginSession
+import org.evoionosp.abstrak.domain.session.PlayerLogoutHandler
+import org.evoionosp.abstrak.domain.session.SessionStore
+import org.evoionosp.abstrak.domain.session.usecase.ClearAccountDataUseCase
+import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
+import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
+import org.evoionosp.abstrak.domain.testing.FakeSessionStore
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarAction
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
+import org.evoionosp.abstrak.presentation.ui.message.UiText
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ProfileViewModelTest {
+    private val dispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `the profile shows the signed-in username and server address`() =
+        runTest {
+            val viewModel = viewModel(FakeSessionStore(signedInSession()))
+            viewModel.uiState.test {
+                assertEquals(ProfileUiState(), awaitItem())
+                assertEquals(ProfileUiState(username = "abstrak", serverUrl = "https://example.com"), awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `logging out clears the snackbars shown for the account that left`() =
+        runTest {
+            val snackbar = SnackbarController()
+            val viewModel = viewModel(FakeSessionStore(signedInSession()), snackbar = snackbar)
+            snackbar.show(SnackbarMessage(UiText.Plain("Marked finished"), action = SnackbarAction(UiText.Plain("Undo")) { }))
+            viewModel.logout()
+            advanceUntilIdle()
+            assertEquals(1, snackbar.clears.value)
+            snackbar.info(UiText.Plain("next"))
+            assertEquals(UiText.Plain("next"), snackbar.messages.first().text)
+        }
+
+    @Test
+    fun `logging out empties the profile`() =
+        runTest {
+            val sessionStore = FakeSessionStore(signedInSession())
+            val viewModel = viewModel(sessionStore)
+            viewModel.uiState.test {
+                skipItems(1)
+                assertEquals("abstrak", awaitItem().username)
+                viewModel.logout()
+                advanceUntilIdle()
+                assertEquals(ProfileUiState(), awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `logout runs the flow exposes progress and completes`() =
+        runTest {
+            val sessionStore = FakeSessionStore(signedInSession())
+            val viewModel = viewModel(sessionStore)
+            viewModel.isLoggingOut.test {
+                assertEquals(false, awaitItem())
+                viewModel.logout()
+                runCurrent()
+                assertEquals(true, awaitItem())
+                advanceUntilIdle()
+                assertEquals(false, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+            // whichever screen shows the profile then hears it's done
+            viewModel.loggedOut.test { awaitItem() }
+            assertNull(sessionStore.session.first())
+        }
+
+    @Test
+    fun `second logout while running is ignored`() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            var invocations = 0
+            val sessionStore = FakeSessionStore(signedInSession())
+            val viewModel =
+                viewModel(
+                    sessionStore,
+                    playerLogoutHandler =
+                        PlayerLogoutHandler {
+                            invocations++
+                            gate.await()
+                        },
+                )
+            viewModel.logout()
+            runCurrent()
+            viewModel.logout()
+            runCurrent()
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(1, invocations)
+        }
+
+    private fun viewModel(
+        sessionStore: SessionStore,
+        playerLogoutHandler: PlayerLogoutHandler = PlayerLogoutHandler { },
+        snackbar: SnackbarController = SnackbarController(),
+    ) = ProfileViewModel(
+        observeSessionUseCase = ObserveSessionUseCase(sessionStore),
+        logoutUserUseCase =
+            LogoutUserUseCase(
+                playerLogoutHandler = playerLogoutHandler,
+                sessionStore = sessionStore,
+                pendingBookmarksFlusher = PendingBookmarksFlusher { },
+                clearAccountData =
+                    ClearAccountDataUseCase(
+                        DownloadStore { },
+                        CoverArtCache { },
+                        LocalCatalogCleaner { },
+                        AccountDataLock(),
+                    ),
+            ),
+        snackbar = snackbar,
+    )
+
+    private fun signedInSession() =
+        LoginSession(
+            accessToken = "access",
+            refreshToken = "refresh",
+            userId = "user-1",
+            username = "abstrak",
+            baseUrl = "https://example.com",
+            accessTokenExpiresAtEpochSeconds = null,
+        )
+}

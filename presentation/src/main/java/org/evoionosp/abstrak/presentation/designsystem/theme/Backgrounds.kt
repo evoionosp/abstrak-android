@@ -25,17 +25,17 @@ internal fun abstrakBackgrounds(
         AbstrakBackgrounds(screenTop = scheme.surface, screenBottom = scheme.surfaceContainerLowest)
     }
 
-internal fun ColorScheme.moonlessNight(): ColorScheme =
+/**
+ * MaterialKolor's AMOLED dark colors (`isAmoled`) for a scheme it didn't generate: the wallpaper's,
+ * which comes from Android. The background and surface go pure black and the text and icons on
+ * them pure white; every other role, the containers included, keeps its color.
+ */
+internal fun ColorScheme.amoled(): ColorScheme =
     copy(
         background = Color.Black,
         surface = Color.Black,
-        surfaceDim = Color.Black,
-        surfaceContainerLowest = Color.Black,
-        surfaceContainerLow = surface,
-        surfaceContainer = surfaceContainerLow,
-        surfaceContainerHigh = surfaceContainer,
-        surfaceContainerHighest = surfaceContainerHigh,
-        surfaceBright = surfaceContainerHighest,
+        onBackground = Color.White,
+        onSurface = Color.White,
     )
 
 val LocalAbstrakBackgrounds =

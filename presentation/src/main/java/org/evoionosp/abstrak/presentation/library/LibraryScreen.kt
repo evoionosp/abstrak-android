@@ -42,14 +42,17 @@ import org.evoionosp.abstrak.presentation.home.HomeUiState
 import org.evoionosp.abstrak.presentation.home.HomeViewModel
 import org.evoionosp.abstrak.presentation.library.components.LibraryPicker
 import org.evoionosp.abstrak.presentation.library.components.LibraryStats
-import org.evoionosp.abstrak.presentation.library.components.LibrarySyncChip
-import org.evoionosp.abstrak.presentation.library.components.LibrarySyncSheet
 import org.evoionosp.abstrak.presentation.ui.catalog.AudiobookGridCard
 import org.evoionosp.abstrak.presentation.ui.catalog.AudiobookListCard
+import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailability
+import org.evoionosp.abstrak.presentation.ui.catalog.LocalCatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.catalog.RootHeader
 import org.evoionosp.abstrak.presentation.ui.catalog.RootScreenSurface
 import org.evoionosp.abstrak.presentation.ui.catalog.rememberCatalogBookClick
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
+import org.evoionosp.abstrak.presentation.ui.sync.LibrarySyncPill
+import org.evoionosp.abstrak.presentation.ui.sync.LibrarySyncSheet
+import org.evoionosp.abstrak.presentation.ui.sync.librarySyncStatusModel
 import org.evoionosp.abstrak.presentation.ui.time.rememberCurrentTimeMillis
 
 private const val GRID_COLUMNS = 12
@@ -58,7 +61,7 @@ private val SectionTopPadding = 12.dp
 
 @Composable
 fun LibraryRoute(
-    onOpenSettings: () -> Unit,
+    onOpenProfile: () -> Unit,
     onSessionExpired: () -> Unit,
     onOpenAudiobook: (AudiobookUiModel) -> Unit,
     bottomBarPadding: Dp,
@@ -77,7 +80,7 @@ fun LibraryRoute(
         onLibrarySelected = viewModel::onLibrarySelected,
         onToggleLayout = { isGridView = !isGridView },
         onOfflineModeChange = viewModel::setOfflineMode,
-        onOpenSettings = onOpenSettings,
+        onOpenProfile = onOpenProfile,
         onOpenAudiobook = rememberCatalogBookClick(onOpenAudiobook),
         modifier = modifier,
     )
@@ -94,16 +97,18 @@ fun LibraryScreen(
     onLibrarySelected: (String) -> Unit,
     onToggleLayout: () -> Unit,
     onOfflineModeChange: (Boolean) -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenProfile: () -> Unit,
     onOpenAudiobook: (AudiobookUiModel) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val availability = LocalCatalogAvailability.current
+    val syncModel = librarySyncStatusModel(state.syncStatus, availability.isOnline, nowMillis)
     var showSyncSheet by rememberSaveable { mutableStateOf(false) }
     if (showSyncSheet) {
         LibrarySyncSheet(
-            syncStatus = state.syncStatus,
+            model = syncModel,
+            lastSyncedAtMillis = state.syncStatus.lastSyncedAtMillis,
             isOfflineMode = state.isOfflineMode,
-            nowMillis = nowMillis,
             onOfflineModeChange = onOfflineModeChange,
             onDismiss = { showSyncSheet = false },
         )
@@ -137,7 +142,7 @@ fun LibraryScreen(
                 verticalArrangement = Arrangement.spacedBy(ItemGap),
             ) {
                 item(span = { GridItemSpan(GRID_COLUMNS) }) {
-                    RootHeader(onOpenSettings = onOpenSettings) {
+                    RootHeader(onOpenProfile = onOpenProfile) {
                         LibraryPicker(
                             modifier = Modifier.fillMaxWidth().weight(1f),
                             libraries = state.libraries,
@@ -150,12 +155,7 @@ fun LibraryScreen(
                 if (state.libraries.isNotEmpty()) {
                     item(span = { GridItemSpan(GRID_COLUMNS) }) {
                         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            LibrarySyncChip(
-                                syncStatus = state.syncStatus,
-                                isOfflineMode = state.isOfflineMode,
-                                nowMillis = nowMillis,
-                                onClick = { showSyncSheet = true },
-                            )
+                            LibrarySyncPill(model = syncModel, onClick = { showSyncSheet = true })
                         }
                     }
                 }
@@ -183,7 +183,12 @@ fun LibraryScreen(
                                 trailing = { LayoutToggle(isGridView = isGridView, onClick = onToggleLayout) },
                             )
                         }
-                        books(books = state.audiobooks, isGridView = isGridView, onClick = onOpenAudiobook)
+                        books(
+                            books = state.audiobooks,
+                            isGridView = isGridView,
+                            availability = availability,
+                            onClick = onOpenAudiobook,
+                        )
                     }
                     if (state.ebooks.isNotEmpty()) {
                         item(span = { GridItemSpan(GRID_COLUMNS) }) {
@@ -204,7 +209,12 @@ fun LibraryScreen(
                                     },
                             )
                         }
-                        books(books = state.ebooks, isGridView = isGridView, onClick = onOpenAudiobook)
+                        books(
+                            books = state.ebooks,
+                            isGridView = isGridView,
+                            availability = availability,
+                            onClick = onOpenAudiobook,
+                        )
                     }
                     if (state.audiobooks.isNotEmpty() || state.ebooks.isNotEmpty()) {
                         item(span = { GridItemSpan(GRID_COLUMNS) }) {
@@ -238,6 +248,7 @@ fun LibraryScreen(
 private fun LazyGridScope.books(
     books: List<AudiobookUiModel>,
     isGridView: Boolean,
+    availability: CatalogAvailability,
     onClick: (AudiobookUiModel) -> Unit,
 ) {
     items(
@@ -249,13 +260,13 @@ private fun LazyGridScope.books(
             AudiobookGridCard(
                 audiobook = audiobook,
                 onClick = { onClick(audiobook) },
-                enabled = audiobook.hasAudio,
+                enabled = availability.isPlayable(audiobook),
             )
         } else {
             AudiobookListCard(
                 audiobook = audiobook,
                 onClick = { onClick(audiobook) },
-                enabled = audiobook.hasAudio,
+                enabled = availability.isPlayable(audiobook),
             )
         }
     }

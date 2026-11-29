@@ -5,9 +5,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -20,11 +23,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlinx.coroutines.delay
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.ui.format.msToDurationLabel
 
@@ -44,6 +51,11 @@ internal fun shouldClearSeekTarget(
     diffFraction: Float,
 ): Boolean = elapsedMs > SEEK_LATCH_TIMEOUT_MS || diffFraction < SEEK_LATCH_TOLERANCE_FRACTION
 
+/**
+ * The player's seek bar, with the position and duration under it: the wavy slider that waves while
+ * a book plays, or, when [wavy] is off, Material 3 Expressive's standard slider. Both seek once a
+ * drag ends and hold the dragged-to position until playback catches up.
+ */
 @Composable
 internal fun PlayerSeekBar(
     positionMs: Long,
@@ -51,6 +63,7 @@ internal fun PlayerSeekBar(
     isPlaying: Boolean,
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    wavy: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
     val progress = progressFraction(positionMs, durationMs)
@@ -76,6 +89,13 @@ internal fun PlayerSeekBar(
             seekTarget = -1f
         }
     }
+    // a seek the player ignored (paused at the end, say) never moves the position: let go of its
+    // target after the timeout anyway, without waiting for a tick
+    LaunchedEffect(seekFinishedAt) {
+        if (seekTarget < 0f) return@LaunchedEffect
+        delay(SEEK_LATCH_TIMEOUT_MS + 1)
+        if (dragValue == null) seekTarget = -1f
+    }
     val displayFraction = dragValue ?: if (seekTarget >= 0f) seekTarget else progress
     val displayState = rememberUpdatedState(displayFraction)
     val displayedMs =
@@ -83,32 +103,61 @@ internal fun PlayerSeekBar(
     val positionLabel = ((displayedMs / 1000) * 1000).msToDurationLabel()
     val durationLabel = durationMs.coerceAtLeast(0L).msToDurationLabel()
     Column(modifier = modifier.fillMaxWidth()) {
-        WavySliderExpressive(
-            value = { displayState.value },
-            onValueChange = { newFraction ->
-                dragValue = newFraction
-                val quantized = (newFraction.coerceIn(0f, 1f) * 20f).toInt()
-                if (quantized != lastHapticStep[0]) {
-                    lastHapticStep[0] = quantized
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                }
-            },
-            onValueCommit = { finalFraction ->
-                seekTarget = finalFraction
-                seekFinishedAt = System.currentTimeMillis()
-                dragValue = null
-                onSeekTo(
-                    (finalFraction * durationMs).roundToLong().coerceIn(0L, durationMs.coerceAtLeast(0L)),
-                )
-            },
-            activeTrackColor = MaterialTheme.colorScheme.primary,
-            inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
-            thumbColor = MaterialTheme.colorScheme.primary,
-            isPlaying = isPlaying,
-            trackEdgePadding = 0.dp,
-            semanticsLabel = stringResource(R.string.now_playing_position),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        )
+        val onDrag: (Float) -> Unit = { newFraction ->
+            dragValue = newFraction
+            val quantized = (newFraction.coerceIn(0f, 1f) * 20f).toInt()
+            if (quantized != lastHapticStep[0]) {
+                lastHapticStep[0] = quantized
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+        val onCommit: (Float) -> Unit = { finalFraction ->
+            seekTarget = finalFraction
+            seekFinishedAt = System.currentTimeMillis()
+            dragValue = null
+            onSeekTo(
+                (finalFraction * durationMs).roundToLong().coerceIn(0L, durationMs.coerceAtLeast(0L)),
+            )
+        }
+        val positionLabelDescription = stringResource(R.string.now_playing_position)
+        // "1:23:45 of 20:00:00" says more than a percentage of a long book
+        val positionState = stringResource(R.string.now_playing_position_state, positionLabel, durationLabel)
+        if (wavy) {
+            WavySliderExpressive(
+                value = { displayState.value },
+                onValueChange = onDrag,
+                onValueCommit = onCommit,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
+                thumbColor = MaterialTheme.colorScheme.primary,
+                isPlaying = isPlaying,
+                trackEdgePadding = 0.dp,
+                semanticsLabel = positionLabelDescription,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            vertical = 8.dp,
+                        ).semantics { stateDescription = positionState },
+            )
+        } else {
+            val sliderState = rememberSliderState(value = displayFraction)
+            // follows playback outside of composition, and only while not being dragged
+            SideEffect { if (dragValue == null) sliderState.value = displayFraction }
+            Slider(
+                state = sliderState,
+                onValueChange = { newFraction ->
+                    sliderState.value = newFraction
+                    onDrag(newFraction)
+                },
+                onValueChangeFinished = { onCommit(sliderState.value) },
+                modifier =
+                    Modifier.fillMaxWidth().semantics {
+                        contentDescription = positionLabelDescription
+                        stateDescription = positionState
+                    },
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -15,10 +16,13 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import org.evoionosp.abstrak.domain.settings.AppIcon
 import org.evoionosp.abstrak.domain.settings.AppIconPalette
 import org.evoionosp.abstrak.domain.settings.AppIconVariant
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.designsystem.theme.ColorPalette
+import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
 import org.evoionosp.abstrak.presentation.designsystem.theme.ThemePreference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -87,6 +91,89 @@ class AppearanceSettingsScreenTest {
         assertEquals(listOf(AppearanceAction.AppIconPaletteChange(AppIconPalette.FOREST)), actions)
     }
 
+    @Test
+    @Config(qualifiers = "h2400dp")
+    fun `the color group offers every palette with the stored one selected, and three contrast levels`() {
+        show(SettingsUiState(colorPalette = ColorPalette.FERN, contrastLevel = ContrastLevel.MEDIUM))
+        colorPalette(R.string.color_palette_fern).assertIsSelected().assertIsEnabled()
+        listOf(
+            R.string.color_palette_hydrangea,
+            R.string.color_palette_orchid,
+            R.string.color_palette_raspberry,
+            R.string.color_palette_poppy,
+            R.string.color_palette_jade,
+            R.string.color_palette_spruce,
+        ).forEach { colorPalette(it).assertIsNotSelected().assertIsEnabled() }
+        assertTrue(topOf(R.string.color_palette_fern) > topOf(R.string.preferences_color))
+        assertTrue(topOf(R.string.contrast_level) < topOf(R.string.use_dynamic_color))
+        contrast(R.string.contrast_medium).assertIsOn()
+        listOf(R.string.contrast_standard, R.string.contrast_high).forEach {
+            contrast(it).assertIsOff().assertIsEnabled()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "h2400dp")
+    fun `tapping a palette or a contrast level picks it`() {
+        val actions = mutableListOf<AppearanceAction>()
+        show(SettingsUiState(colorPalette = ColorPalette.FERN), onAction = { actions += it })
+        colorPalette(R.string.color_palette_hydrangea).performClick()
+        contrast(R.string.contrast_high).performClick()
+        assertEquals(
+            listOf(
+                AppearanceAction.ColorPaletteChange(ColorPalette.HYDRANGEA),
+                AppearanceAction.ContrastLevelChange(ContrastLevel.HIGH),
+            ),
+            actions,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "h2400dp")
+    fun `while the colors come from the wallpaper, the palettes and contrast are off`() {
+        show(SettingsUiState(useDynamicColor = true))
+        colorPalette(R.string.color_palette_hydrangea).assertIsNotEnabled()
+        colorPalette(R.string.color_palette_fern).assertIsNotEnabled()
+        contrast(R.string.contrast_standard).assertIsNotEnabled()
+    }
+
+    @Test
+    @Config(qualifiers = "h2800dp")
+    fun `a now playing group follows the app icon, with the cover theme, book progress and wavy switches`() {
+        show(SettingsUiState())
+        val appIcon = topOf(R.string.preferences_app_icon)
+        val nowPlaying = topOf(R.string.preferences_now_playing)
+        val coverTheme = topOf(R.string.book_cover_theme)
+        val bookProgress = topOf(R.string.preferences_now_playing_book_progress)
+        val wavy = topOf(R.string.preferences_now_playing_wavy_seek_bar)
+        assertTrue(appIcon < nowPlaying)
+        assertEquals(listOf(nowPlaying, coverTheme, bookProgress, wavy).sorted(), listOf(nowPlaying, coverTheme, bookProgress, wavy))
+        assertTrue("the cover theme left the color group", coverTheme > appIcon)
+    }
+
+    @Test
+    @Config(qualifiers = "h2800dp")
+    fun `the now playing switches show the stored choices and flip them`() {
+        val actions = mutableListOf<AppearanceAction>()
+        show(
+            SettingsUiState(useCoverTheme = true, showNowPlayingBookProgress = false, useWavySeekBar = true),
+            onAction = { actions += it },
+        )
+        switch(R.string.book_cover_theme).assertIsOn().performClick()
+        switch(R.string.preferences_now_playing_book_progress).assertIsOff().performClick()
+        switch(R.string.preferences_now_playing_wavy_seek_bar).assertIsOn().performClick()
+        assertEquals(
+            listOf(
+                AppearanceAction.CoverThemeChange(false),
+                AppearanceAction.NowPlayingBookProgressChange(true),
+                AppearanceAction.WavySeekBarChange(false),
+            ),
+            actions,
+        )
+    }
+
+    private fun switch(label: Int): SemanticsNodeInteraction = composeRule.onNode(hasText(string(label)) and isToggleable())
+
     private fun show(
         state: SettingsUiState,
         onAction: (AppearanceAction) -> Unit = {},
@@ -107,6 +194,16 @@ class AppearanceSettingsScreenTest {
     private fun variant(label: Int): SemanticsNodeInteraction = composeRule.onNode(hasOnlyText(string(label)) and isSelectable())
 
     private fun palette(label: Int): SemanticsNodeInteraction = composeRule.onNode(hasText(string(label)) and isSelectable())
+
+    /** A color palette option, scrolled into view in the palette row first. */
+    private fun colorPalette(label: Int): SemanticsNodeInteraction {
+        composeRule
+            .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
+            .performScrollToNode(hasText(string(label)))
+        return palette(label)
+    }
+
+    private fun contrast(label: Int): SemanticsNodeInteraction = composeRule.onNode(hasText(string(label)) and isToggleable())
 
     private fun topOf(label: Int): Float =
         composeRule

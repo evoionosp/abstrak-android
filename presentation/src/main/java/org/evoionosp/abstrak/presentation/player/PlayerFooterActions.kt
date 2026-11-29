@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,6 +32,7 @@ private val FooterActionPadding = 4.dp
 internal fun PlayerFooterActions(
     sleepLabel: String,
     speedLabel: String,
+    hasBookmarks: Boolean,
     onOpenSheet: (PlayerSheet) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -54,6 +57,20 @@ internal fun PlayerFooterActions(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            FooterAction(
+                label = stringResource(R.string.now_playing_bookmarks),
+                labelStyle = MaterialTheme.typography.labelSmall,
+                spacing = 4.dp,
+                onClick = { onOpenSheet(PlayerSheet.BOOKMARKS) },
+            ) {
+                // filled once the book has bookmarks, like the official app
+                Icon(
+                    imageVector = if (hasBookmarks) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(24.dp),

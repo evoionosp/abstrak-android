@@ -12,6 +12,8 @@ import org.evoionosp.abstrak.domain.settings.AppIconPalette
 import org.evoionosp.abstrak.domain.settings.AppIconVariant
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
+import org.evoionosp.abstrak.presentation.designsystem.theme.ColorPalette
+import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -52,6 +54,33 @@ class SettingsViewModelTest {
         }
 
     @Test
+    fun `the stored now playing choices reach the ui state`() =
+        runTest(dispatcher) {
+            val viewModel =
+                SettingsViewModel(FakeAppSettingsStore(AppSettings(showNowPlayingBookProgress = true, useWavySeekBar = false)))
+            viewModel.uiState.test {
+                val defaults = awaitItem()
+                assertEquals(false, defaults.showNowPlayingBookProgress)
+                assertEquals(true, defaults.useWavySeekBar)
+                val stored = awaitItem()
+                assertEquals(true, stored.showNowPlayingBookProgress)
+                assertEquals(false, stored.useWavySeekBar)
+            }
+        }
+
+    @Test
+    fun `the book progress bar and wavy seek bar switches save their choices`() =
+        runTest(dispatcher) {
+            val store = FakeAppSettingsStore()
+            val viewModel = SettingsViewModel(store)
+            viewModel.onAppearanceAction(AppearanceAction.NowPlayingBookProgressChange(true))
+            viewModel.onAppearanceAction(AppearanceAction.WavySeekBarChange(false))
+            advanceUntilIdle()
+            assertEquals(true, store.state.value.showNowPlayingBookProgress)
+            assertEquals(false, store.state.value.useWavySeekBar)
+        }
+
+    @Test
     fun `the stored app icon reaches the ui state`() =
         runTest(dispatcher) {
             val viewModel = SettingsViewModel(FakeAppSettingsStore(AppSettings(appIcon = AppIcon.FOREST_DARK)))
@@ -59,6 +88,33 @@ class SettingsViewModelTest {
                 assertEquals(AppIcon.DEFAULT, awaitItem().appIcon)
                 assertEquals(AppIcon.FOREST_DARK, awaitItem().appIcon)
             }
+        }
+
+    @Test
+    fun `the stored palette and contrast reach the ui state, marked as loaded`() =
+        runTest(dispatcher) {
+            val viewModel = SettingsViewModel(FakeAppSettingsStore(AppSettings(colorPalette = "FERN", contrastLevel = "HIGH")))
+            viewModel.uiState.test {
+                val defaults = awaitItem()
+                assertEquals(ColorPalette.HYDRANGEA, defaults.colorPalette)
+                assertEquals(false, defaults.isLoaded)
+                val stored = awaitItem()
+                assertEquals(ColorPalette.FERN, stored.colorPalette)
+                assertEquals(ContrastLevel.HIGH, stored.contrastLevel)
+                assertEquals(true, stored.isLoaded)
+            }
+        }
+
+    @Test
+    fun `picking a palette and a contrast level saves them`() =
+        runTest(dispatcher) {
+            val store = FakeAppSettingsStore()
+            val viewModel = SettingsViewModel(store)
+            viewModel.onAppearanceAction(AppearanceAction.ColorPaletteChange(ColorPalette.FERN))
+            viewModel.onAppearanceAction(AppearanceAction.ContrastLevelChange(ContrastLevel.MEDIUM))
+            advanceUntilIdle()
+            assertEquals("FERN", store.state.value.colorPalette)
+            assertEquals("MEDIUM", store.state.value.contrastLevel)
         }
 
     @Test

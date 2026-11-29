@@ -58,4 +58,12 @@ internal fun AudiobookDetailEntity.toDomain(
         chapters = chapters.map { it.toDomain() },
         tracks = tracks.map { it.toDomain() },
         refreshedAtMillis = refreshedAtMillis,
+        subtitle = subtitle,
+        narrators = narrators,
+        seriesName = seriesName,
+        seriesSequence = seriesSequence,
+        genres = genres,
+        publishedYear = publishedYear,
+        language = language,
+        sizeBytes = sizeBytes,
     )

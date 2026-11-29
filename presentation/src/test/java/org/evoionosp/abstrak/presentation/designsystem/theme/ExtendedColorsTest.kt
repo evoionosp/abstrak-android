@@ -8,8 +8,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExtendedColorsTest {
-    private val staticLight = abstrakExtendedColors(primaryLight, isLight = true)
-    private val staticDark = abstrakExtendedColors(primaryDark, isLight = false)
+    private val staticLight =
+        abstrakExtendedColors(ColorPalette.FERN.colorScheme(isDark = false, ContrastLevel.STANDARD).primary, isLight = true)
+    private val staticDark =
+        abstrakExtendedColors(ColorPalette.FERN.colorScheme(isDark = true, ContrastLevel.STANDARD).primary, isLight = false)
     private val dynamicLight = abstrakExtendedColors(Color(0xFF3F5AA9), isLight = true)
 
     @Test

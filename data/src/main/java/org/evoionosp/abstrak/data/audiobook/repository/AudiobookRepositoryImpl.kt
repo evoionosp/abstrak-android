@@ -1,6 +1,5 @@
 package org.evoionosp.abstrak.data.audiobook.repository
 import android.util.Log
-import androidx.room.withTransaction
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Named
@@ -32,6 +31,7 @@ import org.evoionosp.abstrak.data.library.remote.mapper.toContinueListeningEntit
 import org.evoionosp.abstrak.data.library.remote.mapper.toDetailEntity
 import org.evoionosp.abstrak.data.library.remote.mapper.toEntity
 import org.evoionosp.abstrak.data.library.remote.mapper.toTrackEntities
+import org.evoionosp.abstrak.data.session.withTransactionIfOwned
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
@@ -40,6 +40,7 @@ import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
+import org.evoionosp.abstrak.domain.session.SessionOwnership
 import retrofit2.HttpException
 
 @Singleton
@@ -55,6 +56,7 @@ class AudiobookRepositoryImpl
         private val serviceFactory: AudiobookshelfLibraryServiceFactory,
         private val connectivityObserver: ConnectivityObserver,
         @param:Named("io") private val ioDispatcher: CoroutineDispatcher,
+        private val sessionOwnership: SessionOwnership,
     ) : AudiobookRepository {
         companion object {
             private const val TAG = "AudiobookRefresh"
@@ -147,7 +149,8 @@ class AudiobookRepositoryImpl
                                 baseUrl = baseUrl,
                                 audiobookId = detail.audiobookId,
                             )
-                        database.withTransaction {
+                        // an answer for a session that has since ended has nothing left to update
+                        database.withTransactionIfOwned(sessionOwnership, accessToken) {
                             audiobookDao.upsertAudiobooks(listOf(summary))
                             audiobookDetailDao.upsertDetail(detail)
                             audiobookDetailDao.deleteChapters(detail.audiobookId)
@@ -188,17 +191,21 @@ class AudiobookRepositoryImpl
         ): DomainResult<Unit> {
             return withContext(ioDispatcher) {
                 if (!connectivityObserver.isConnected()) {
-                    markSyncFailure(libraryId, CatalogError.CONNECTIVITY_UNAVAILABLE)
+                    markSyncFailure(libraryId, CatalogError.CONNECTIVITY_UNAVAILABLE, accessToken)
                     return@withContext DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE)
                 }
-                syncStateDao.upsert(
-                    LibrarySyncStateEntity(
-                        libraryId = libraryId,
-                        status = "SYNCING",
-                        lastSyncedAtMillis = currentLastSyncedAt(libraryId),
-                        error = null,
-                    ),
-                )
+                // like every write for this refresh: none once its session no longer speaks for the
+                // signed-in account, so a refresh begun before a sign-out leaves no row behind
+                database.withTransactionIfOwned(sessionOwnership, accessToken) {
+                    syncStateDao.upsert(
+                        LibrarySyncStateEntity(
+                            libraryId = libraryId,
+                            status = "SYNCING",
+                            lastSyncedAtMillis = currentLastSyncedAt(libraryId),
+                            error = null,
+                        ),
+                    )
+                }
                 try {
                     if (org.evoionosp.abstrak.data.BuildConfig.DEBUG) {
                         Log.d(
@@ -218,7 +225,7 @@ class AudiobookRepositoryImpl
                                 fallbackLibraryId = libraryId,
                             )
                         }
-                    database.withTransaction {
+                    database.withTransactionIfOwned(sessionOwnership, accessToken) {
                         audiobookDao.deleteByLibraryId(libraryId)
                         if (audiobooks.isNotEmpty()) {
                             audiobookDao.upsertAudiobooks(audiobooks)
@@ -253,7 +260,7 @@ class AudiobookRepositoryImpl
                         } else {
                             CatalogError.UNKNOWN
                         }
-                    markSyncFailure(libraryId, error)
+                    markSyncFailure(libraryId, error, accessToken)
                     DomainResult.Failure(error)
                 } catch (exception: IllegalArgumentException) {
                     if (org.evoionosp.abstrak.data.BuildConfig.DEBUG) {
@@ -263,7 +270,7 @@ class AudiobookRepositoryImpl
                             exception,
                         )
                     }
-                    markSyncFailure(libraryId, CatalogError.UNKNOWN)
+                    markSyncFailure(libraryId, CatalogError.UNKNOWN, accessToken)
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 } catch (exception: IOException) {
                     if (org.evoionosp.abstrak.data.BuildConfig.DEBUG) {
@@ -273,7 +280,7 @@ class AudiobookRepositoryImpl
                             exception,
                         )
                     }
-                    markSyncFailure(libraryId, CatalogError.NETWORK)
+                    markSyncFailure(libraryId, CatalogError.NETWORK, accessToken)
                     DomainResult.Failure(CatalogError.NETWORK)
                 } catch (exception: CancellationException) {
                     throw exception
@@ -285,7 +292,7 @@ class AudiobookRepositoryImpl
                             exception,
                         )
                     }
-                    markSyncFailure(libraryId, CatalogError.UNKNOWN)
+                    markSyncFailure(libraryId, CatalogError.UNKNOWN, accessToken)
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 }
             }
@@ -323,7 +330,7 @@ class AudiobookRepositoryImpl
                             item.toContinueListeningEntity(fallbackLibraryId = libraryId)
                         }
                     val hydratedItems = hydrateCurrentTime(service, accessToken, continueItems)
-                    database.withTransaction {
+                    database.withTransactionIfOwned(sessionOwnership, accessToken) {
                         if (audiobooks.isNotEmpty()) {
                             audiobookDao.upsertAudiobooks(audiobooks)
                         }
@@ -432,12 +439,16 @@ class AudiobookRepositoryImpl
                             durationSeconds = dto.duration,
                             isFinished = dto.isFinished ?: false,
                             lastUpdateMillis = dto.lastUpdate ?: 0L,
+                            finishedAtMillis = dto.finishedAt?.takeIf { dto.isFinished == true && it > 0L },
                         ),
                     )
                 } catch (exception: HttpException) {
                     when (exception.code()) {
-                        404 -> DomainResult.Success(null)
-                        401, 403 -> DomainResult.Failure(CatalogError.AUTH)
+                        // no progress to read: none yet, the book is gone, or it's no longer the user's
+                        403, 404 -> DomainResult.Success(null)
+
+                        401 -> DomainResult.Failure(CatalogError.AUTH)
+
                         else -> DomainResult.Failure(CatalogError.UNKNOWN)
                     }
                 } catch (exception: IllegalArgumentException) {
@@ -460,7 +471,7 @@ class AudiobookRepositoryImpl
         ) {
             withContext(ioDispatcher) {
                 try {
-                    if (isFinished) {
+                    if (leavesContinueListening(isFinished, positionSeconds)) {
                         continueListeningDao.deleteByAudiobookId(audiobookId)
                     } else {
                         continueListeningDao.upsert(
@@ -478,6 +489,18 @@ class AudiobookRepositoryImpl
                     throw exception
                 } catch (exception: Exception) {
                     Log.w(TAG, "Recording listening progress for $audiobookId failed", exception)
+                }
+            }
+        }
+
+        override suspend fun dropFromContinueListening(audiobookId: String) {
+            withContext(ioDispatcher) {
+                try {
+                    continueListeningDao.deleteByAudiobookId(audiobookId)
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: Exception) {
+                    Log.w(TAG, "Dropping $audiobookId from Continue Listening failed", exception)
                 }
             }
         }
@@ -511,27 +534,19 @@ class AudiobookRepositoryImpl
                                     progress = ratio,
                                     isFinished = progress.isFinished,
                                     lastUpdate = progress.lastUpdateMillis.takeIf { it > 0L },
+                                    // a finishing save finished it when recorded, unless it says otherwise
+                                    finishedAt =
+                                        (progress.finishedAtMillis ?: progress.lastUpdateMillis)
+                                            .takeIf { progress.isFinished && it > 0L },
                                 ),
                         )
                     if (response.isSuccessful) {
                         DomainResult.Success(Unit)
                     } else {
-                        val error =
-                            when (response.code()) {
-                                401, 403 -> CatalogError.AUTH
-                                404 -> CatalogError.NOT_FOUND
-                                else -> CatalogError.UNKNOWN
-                            }
-                        DomainResult.Failure(error)
+                        DomainResult.Failure(saveProgressError(response.code()))
                     }
                 } catch (exception: HttpException) {
-                    val error =
-                        when (exception.code()) {
-                            401, 403 -> CatalogError.AUTH
-                            404 -> CatalogError.NOT_FOUND
-                            else -> CatalogError.UNKNOWN
-                        }
-                    DomainResult.Failure(error)
+                    DomainResult.Failure(saveProgressError(exception.code()))
                 } catch (exception: IllegalArgumentException) {
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 } catch (exception: IOException) {
@@ -544,19 +559,34 @@ class AudiobookRepositoryImpl
             }
         }
 
+        /**
+         * A 403 says this user may not have the book (any more), which no retry changes: like a
+         * 404 it turns the save down for good, rather than reading as a session to sign in again.
+         */
+        private fun saveProgressError(code: Int): CatalogError =
+            when (code) {
+                401 -> CatalogError.AUTH
+                403, 404 -> CatalogError.NOT_FOUND
+                else -> CatalogError.UNKNOWN
+            }
+
+        /** Records [libraryId]'s refresh as failed, unless the session that made it is gone. */
         private suspend fun markSyncFailure(
             libraryId: String,
             error: CatalogError,
+            accessToken: String,
         ) {
-            val hasCachedItems = audiobookDao.countByLibraryId(libraryId) > 0
-            syncStateDao.upsert(
-                LibrarySyncStateEntity(
-                    libraryId = libraryId,
-                    status = if (hasCachedItems) "STALE" else "FAILED",
-                    lastSyncedAtMillis = currentLastSyncedAt(libraryId),
-                    error = error.name,
-                ),
-            )
+            database.withTransactionIfOwned(sessionOwnership, accessToken) {
+                val hasCachedItems = audiobookDao.countByLibraryId(libraryId) > 0
+                syncStateDao.upsert(
+                    LibrarySyncStateEntity(
+                        libraryId = libraryId,
+                        status = if (hasCachedItems) "STALE" else "FAILED",
+                        lastSyncedAtMillis = currentLastSyncedAt(libraryId),
+                        error = error.name,
+                    ),
+                )
+            }
         }
 
         private suspend fun currentLastSyncedAt(libraryId: String): Long? =

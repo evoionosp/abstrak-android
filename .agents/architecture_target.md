@@ -78,10 +78,11 @@ Downloads should be built around:
 ## Data Model Direction
 
 Playback shipped on richer local models for library item details, tracks, and chapters
-(`audiobook_details`, `audiobooks`, chapters/tracks tables). Still missing before
-offline playback is viable:
+(`audiobook_details`, `audiobooks`, `audiobook_chapters`, `audiobook_tracks`). Offline
+playback shipped on top of them:
 
-- playback progress beyond the sync queue (server-synced; offline saves queue in `pending_progress` until delivered)
-- bookmarks
-- download state
-- remote/local media source resolution
+- progress: every save is written to `pending_progress` first and sent in order, the newest winning per book
+- download state: one `track_downloads` row per track, tracked by WorkManager work per book
+- source resolution: `ResolveLocalTracksUseCase` plays a usable downloaded file and streams the rest
+
+Still open: a queue model (what plays next, across books) that Auto and Wear can share.

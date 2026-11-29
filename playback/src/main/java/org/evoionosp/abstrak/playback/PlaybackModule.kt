@@ -1,6 +1,8 @@
 package org.evoionosp.abstrak.playback
 import android.content.Context
 import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
@@ -21,7 +23,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import okhttp3.Call
 import org.evoionosp.abstrak.data.network.ManagedOkHttpClients
 import org.evoionosp.abstrak.domain.session.PlayerLogoutHandler
 import org.evoionosp.abstrak.domain.session.SessionStore
@@ -45,9 +46,7 @@ object PlaybackModule {
         httpClients: ManagedOkHttpClients,
     ): DataSource.Factory {
         val upstreamFactory =
-            OkHttpDataSource.Factory(
-                Call.Factory { request -> httpClients.apiClient.newCall(request) },
-            )
+            OkHttpDataSource.Factory(httpClients.apiCallFactory)
         val authorizedHttp =
             ResolvingDataSource.Factory(upstreamFactory) { dataSpec ->
                 val token = runBlocking { sessionStore.currentAccessToken() }
@@ -66,6 +65,20 @@ object PlaybackModule {
         ExoPlayer
             .Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            // Speech takes audio focus: another app's sound or a call pauses it rather than ducking
+            // it, and it resumes after a short interruption.
+            .setAudioAttributes(
+                AudioAttributes
+                    .Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+                    .build(),
+                true,
+            )
+            // unplugging headphones or a Bluetooth headset pauses instead of playing out loud
+            .setHandleAudioBecomingNoisy(true)
+            // keeps the CPU and Wi-Fi awake while streaming with the screen off
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 }
 

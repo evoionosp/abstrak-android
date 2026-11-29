@@ -1,200 +1,164 @@
 package org.evoionosp.abstrak.presentation.player.theme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import com.materialkolor.hct.Hct
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
+import org.evoionosp.abstrak.presentation.ui.cover.ArtColors
+import org.evoionosp.abstrak.presentation.ui.cover.MIN_SEED_CHROMA
+import org.evoionosp.abstrak.presentation.ui.cover.artColorsOf
+import org.evoionosp.abstrak.presentation.ui.cover.coverColorScheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerColorsTest {
+    private val yellow = Color(0xFFFFD600)
+
     @Test
-    fun `red converts to hue zero full saturation`() {
-        val hsv = rgbToHsv(255, 0, 0)
-        assertEquals(0f, hsv[0], 0.5f)
-        assertEquals(1f, hsv[1], 0.001f)
-        assertEquals(1f, hsv[2], 0.001f)
+    fun `mostly gray art with a yellow element seeds yellow, while gray covers most of it`() {
+        val pixels = IntArray(48) { 0xFF808080.toInt() } + IntArray(16) { yellow.toArgb() }
+        val art = requireNotNull(artColorsOf(pixels))
+        assertClose(Color(0xFF808080), art.dominant)
+        assertClose(yellow, requireNotNull(art.seed))
     }
 
     @Test
-    fun `green and blue land on their hues`() {
-        assertEquals(120f, rgbToHsv(0, 255, 0)[0], 0.5f)
-        assertEquals(240f, rgbToHsv(0, 0, 255)[0], 0.5f)
+    fun `all gray art has no seed, only the gray covering most of it`() {
+        val pixels = IntArray(40) { 0xFF202020.toInt() } + IntArray(24) { 0xFFE0E0E0.toInt() }
+        val art = requireNotNull(artColorsOf(pixels))
+        assertClose(Color(0xFF202020), art.dominant)
+        assertNull(art.seed)
     }
 
     @Test
-    fun `gray has no saturation`() {
-        val hsv = rgbToHsv(128, 128, 128)
-        assertEquals(0f, hsv[1], 0.001f)
-        assertEquals(128 / 255f, hsv[2], 0.001f)
+    fun `a barely tinted cover counts as gray`() {
+        val tintedGray = Hct.from(60.0, MIN_SEED_CHROMA - 2.5, 50.0).toInt()
+        assertNull(requireNotNull(artColorsOf(IntArray(64) { tintedGray })).seed)
     }
 
     @Test
-    fun `mostly gray art with a yellow element seeds yellow`() {
-        val pixels = IntArray(48) { 0xFF808080.toInt() } + IntArray(16) { 0xFFFFD600.toInt() }
-        assertEquals(0xFFFFD600.toInt(), scoreVibrantSeed(pixels))
+    fun `art with no opaque pixel has no colors`() {
+        assertNull(artColorsOf(IntArray(16) { 0x00FF0000 }))
+        assertNull(artColorsOf(intArrayOf()))
     }
 
     @Test
-    fun `all gray art falls back to the average`() {
-        val pixels = intArrayOf(0xFF000000.toInt(), 0xFFFFFFFF.toInt())
-        assertEquals(0xFF7F7F7F.toInt(), scoreVibrantSeed(pixels))
+    fun `a dark cover scheme pops a light accent near the seed hue, with readable pairs`() {
+        val scheme = coverColorScheme(ArtColors(dominant = Color.DarkGray, seed = yellow), isDark = true, ContrastLevel.STANDARD)
+        assertTrue(scheme.primary.luminance() > 0.4f)
+        assertTrue(hueDistance(scheme.primary, yellow) < 25.0)
+        assertTrue(contrastRatio(scheme.primary, scheme.onPrimary) >= 4.5)
+        assertTrue(contrastRatio(scheme.onSurface, scheme.surface) >= 4.5)
     }
 
     @Test
-    fun `scoring requires at least one pixel`() {
-        assertThrows(IllegalArgumentException::class.java) { scoreVibrantSeed(intArrayOf()) }
+    fun `a light cover scheme pops a dark accent, with readable pairs`() {
+        val scheme = coverColorScheme(ArtColors(dominant = Color.LightGray, seed = yellow), isDark = false, ContrastLevel.STANDARD)
+        assertTrue(scheme.primary.luminance() < 0.5f)
+        assertTrue(contrastRatio(scheme.primary, scheme.onPrimary) >= 4.5)
+        assertTrue(contrastRatio(scheme.onSurface, scheme.surface) >= 4.5)
     }
 
     @Test
-    fun `dark scheme pops a light accent near the seed hue`() {
-        val roles =
-            vibrantPlayerColors(
-                seedArgb = 0xFFFFD600.toInt(),
-                background = Color(0xFF1B1B1B),
-                darkTheme = true,
-            )
-        assertTrue(roles.accent.luminance() > 0.4f)
-        assertTrue(hueDiff(hueOf(roles.accent), 52f) < 35f)
-        assertTrue(contrastRatio(roles.accent, roles.onAccent) >= 4.0)
-        assertTrue(contrastRatio(roles.textPrimary, Color(0xFF1B1B1B)) >= 4.0)
+    fun `text stays readable on the tinted card whatever the cover, at every contrast level`() {
+        val covers = listOf(Color.White, Color.Black, Color(0xFFE53935), Color(0xFF1E88E5), Color(0xFFFFEB3B))
+        for (isDark in listOf(true, false)) {
+            for (level in listOf(ContrastLevel.STANDARD, ContrastLevel.HIGH)) {
+                for (dominant in covers) {
+                    val scheme = coverColorScheme(ArtColors(dominant = dominant, seed = Color(0xFFE53935)), isDark, level)
+                    val card = playerCardColor(scheme.surface, dominant, 0.38f)
+                    val minimum = if (level == ContrastLevel.HIGH) 7.0 else 4.5
+                    val label = "dominant=$dominant dark=$isDark level=$level"
+                    assertTrue("onSurface $label", contrastRatio(scheme.onSurface, card) >= minimum)
+                    assertTrue("onSurfaceVariant $label", contrastRatio(scheme.onSurfaceVariant, card) >= 4.5)
+                }
+            }
+        }
     }
 
     @Test
-    fun `light scheme pops a dark accent with contrast-correct pairs`() {
-        val background = Color(0xFFFAFAFA)
-        val roles =
-            vibrantPlayerColors(
-                seedArgb = 0xFFFFD600.toInt(),
-                background = background,
-                darkTheme = false,
-            )
-        assertTrue(roles.accent.luminance() < 0.5f)
-        assertTrue(contrastRatio(roles.accent, roles.onAccent) >= 4.0)
-        assertTrue(contrastRatio(roles.textPrimary, background) >= 4.0)
+    fun `a colorful cover still tints the card`() {
+        val surface = Color(0xFF141218)
+        val card = playerCardColor(surface, Color(0xFFE53935), 0.38f)
+        assertTrue(Hct.fromInt(card.toArgb()).chroma > 10.0)
+        assertEquals(Hct.fromInt(surface.toArgb()).tone, Hct.fromInt(card.toArgb()).tone, 1.0)
     }
 
     @Test
-    fun `gray seed yields honest gray accents`() {
-        val roles =
-            vibrantPlayerColors(
-                seedArgb = 0xFF808080.toInt(),
-                background = Color(0xFF1B1B1B),
-                darkTheme = true,
-            )
-        assertTrue(rgbToHsv(roles.accent.redInt(), roles.accent.greenInt(), roles.accent.blueInt())[1] < 0.12f)
-        assertTrue(contrastRatio(roles.accent, roles.onAccent) >= 4.0)
+    fun `gray art yields honest gray accents`() {
+        val scheme = coverColorScheme(ArtColors(dominant = Color(0xFF808080), seed = null), isDark = true, ContrastLevel.STANDARD)
+        listOf(scheme.primary, scheme.secondaryContainer, scheme.tertiary).forEach { color ->
+            assertTrue("$color is not gray", abs(color.red - color.green) < 0.01f && abs(color.green - color.blue) < 0.01f)
+        }
+        assertTrue(contrastRatio(scheme.primary, scheme.onPrimary) >= 4.5)
     }
 
     @Test
-    fun `subtle tones mix background toward the accent`() {
-        val background = Color(0xFF1B1B1B)
-        val roles =
-            vibrantPlayerColors(
-                seedArgb = 0xFFFFD600.toInt(),
-                background = background,
-                darkTheme = true,
-            )
-        assertEquals(
-            background.red * 0.84f + roles.accent.red * 0.16f,
-            roles.containerSubtle.red,
-            0.002f,
-        )
-        assertEquals(
-            background.red * 0.72f + roles.accent.red * 0.28f,
-            roles.trackSubtle.red,
-            0.002f,
-        )
+    fun `the cover scheme follows the app's contrast`() {
+        val art = ArtColors(dominant = Color.DarkGray, seed = yellow)
+        val ratios =
+            ContrastLevel.entries.map { level ->
+                val scheme = coverColorScheme(art, isDark = true, level)
+                contrastRatio(scheme.onSurfaceVariant, scheme.surface)
+            }
+        assertEquals(ratios.sorted(), ratios)
+        assertTrue(ratios.last() > ratios.first() + 1.0)
     }
 
     @Test
-    fun `fallback maps theme roles one to one`() {
-        val scheme =
-            lightColorScheme(
-                primary = Color.Red,
-                onPrimary = Color.Green,
-                onSurface = Color.Blue,
-                onSurfaceVariant = Color.Yellow,
-                surfaceContainerHigh = Color.Cyan,
-                surfaceVariant = Color.Magenta,
-            )
-        val roles = playerColorsFallback(scheme)
-        assertEquals(Color.Red, roles.accent)
-        assertEquals(Color.Green, roles.onAccent)
-        assertEquals(Color.Blue, roles.textPrimary)
-        assertEquals(Color.Yellow, roles.textSecondary)
-        assertEquals(Color.Cyan, roles.containerSubtle)
-        assertEquals(Color.Magenta, roles.trackSubtle)
+    fun `under moonless night the cover scheme is MaterialKolor's AMOLED one`() {
+        val art = ArtColors(dominant = Color.DarkGray, seed = yellow)
+        val amoled = coverColorScheme(art, isDark = true, ContrastLevel.STANDARD, isAmoled = true)
+        val regular = coverColorScheme(art, isDark = true, ContrastLevel.STANDARD)
+        assertEquals(Color.Black, amoled.surface)
+        assertEquals(Color.White, amoled.onSurface)
+        assertEquals(regular.primary, amoled.primary)
+        assertEquals(regular.surfaceContainerLow, amoled.surfaceContainerLow)
     }
 
     @Test
-    fun `card keeps tint when theme from cover is on`() {
+    fun `the card takes the cover's dominant hue at the app surface's own tone`() {
         val surface = Color(0xFF1B1B1B)
-        val dominant = Color(0xFFFFD600)
-        val got = playerCardColor(surface, dominant, true, 0.38f)
-        assertEquals(surface.red * 0.62f + dominant.red * 0.38f, got.red, 0.002f)
-        assertEquals(surface.green * 0.62f + dominant.green * 0.38f, got.green, 0.002f)
-        assertEquals(surface.blue * 0.62f + dominant.blue * 0.38f, got.blue, 0.002f)
+        val card = Hct.fromInt(playerCardColor(surface, yellow, 0.38f).toArgb())
+        assertEquals(Hct.fromInt(surface.toArgb()).tone, card.tone, 1.0)
+        assertEquals(Hct.fromInt(yellow.toArgb()).hue, card.hue, 15.0)
     }
 
     @Test
-    fun `card falls back to surface without dominant color`() {
-        val surface = Color(0xFF1B1B1B)
-        assertEquals(surface, playerCardColor(surface, null, true, 0.38f))
+    fun `on the card, its container and track tones lean toward the accent and the rest stays the cover's`() {
+        val cover = coverColorScheme(ArtColors(dominant = Color.DarkGray, seed = yellow), isDark = true, ContrastLevel.STANDARD)
+        val card = Color(0xFF3A3420)
+        val player = cover.onPlayerCard(card)
+        assertEquals(card, player.surface)
+        assertEquals(card.red * 0.84f + cover.primary.red * 0.16f, player.surfaceContainerHigh.red, 0.002f)
+        assertEquals(card.red * 0.72f + cover.primary.red * 0.28f, player.surfaceVariant.red, 0.002f)
+        assertEquals(cover.primary, player.primary)
+        assertEquals(cover.secondaryContainer, player.secondaryContainer)
+        assertEquals(cover.onSurface, player.onSurface)
+        assertEquals(cover.surfaceContainerLow, player.surfaceContainerLow)
     }
 
-    @Test
-    fun `card ignores dominant color when theme from cover is off`() {
-        val surface = Color(0xFF1B1B1B)
-        assertEquals(surface, playerCardColor(surface, Color(0xFFFFD600), false, 0.38f))
+    private fun assertClose(
+        expected: Color,
+        actual: Color,
+    ) {
+        val x = expected.toArgb()
+        val y = actual.toArgb()
+        val distance = listOf(16, 8, 0).maxOf { shift -> abs(((x shr shift) and 0xFF) - ((y shr shift) and 0xFF)) }
+        assertTrue("expected $expected, got $actual", distance <= 2)
     }
 
-    @Test
-    fun `fallback roles on the plain surface reproduce the app scheme`() {
-        val scheme = lightColorScheme()
-        val player = scheme.withPlayerRoles(playerColorsFallback(scheme), scheme.surface)
-        assertEquals(scheme.primary, player.primary)
-        assertEquals(scheme.onPrimary, player.onPrimary)
-        assertEquals(scheme.onSurface, player.onSurface)
-        assertEquals(scheme.onSurfaceVariant, player.onSurfaceVariant)
-        assertEquals(scheme.surfaceContainerHigh, player.surfaceContainerHigh)
-        assertEquals(scheme.surfaceVariant, player.surfaceVariant)
-        assertEquals(scheme.surface, player.surface)
-    }
-
-    @Test
-    fun `player roles land on the scheme roles components read`() {
-        val roles =
-            PlayerColors(
-                accent = Color.Red,
-                onAccent = Color.Green,
-                textPrimary = Color.Blue,
-                textSecondary = Color.Yellow,
-                containerSubtle = Color.Cyan,
-                trackSubtle = Color.Magenta,
-            )
-        val card = Color(0xFF123456)
-        val scheme = lightColorScheme().withPlayerRoles(roles, card)
-        assertEquals(Color.Red, scheme.primary)
-        assertEquals(Color.Green, scheme.onPrimary)
-        assertEquals(Color.Blue, scheme.onSurface)
-        assertEquals(Color.Yellow, scheme.onSurfaceVariant)
-        assertEquals(Color.Cyan, scheme.surfaceContainerHigh)
-        assertEquals(Color.Magenta, scheme.surfaceVariant)
-        assertEquals(card, scheme.surface)
-    }
-
-    private fun hueOf(color: Color): Float = rgbToHsv(color.redInt(), color.greenInt(), color.blueInt())[0]
-
-    private fun hueDiff(
-        a: Float,
-        b: Float,
-    ): Float {
-        val d = abs(a - b) % 360f
-        return if (d > 180f) 360f - d else d
+    private fun hueDistance(
+        a: Color,
+        b: Color,
+    ): Double {
+        val d = abs(Hct.fromInt(a.toArgb()).hue - Hct.fromInt(b.toArgb()).hue) % 360.0
+        return if (d > 180.0) 360.0 - d else d
     }
 
     private fun contrastRatio(
@@ -205,10 +169,4 @@ class PlayerColorsTest {
         val l2 = b.luminance().toDouble() + 0.05
         return max(l1, l2) / min(l1, l2)
     }
-
-    private fun Color.redInt(): Int = (red * 255).toInt()
-
-    private fun Color.greenInt(): Int = (green * 255).toInt()
-
-    private fun Color.blueInt(): Int = (blue * 255).toInt()
 }

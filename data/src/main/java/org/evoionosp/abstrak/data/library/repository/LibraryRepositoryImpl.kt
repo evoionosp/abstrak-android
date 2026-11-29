@@ -18,11 +18,13 @@ import org.evoionosp.abstrak.data.library.local.mapper.toDomain
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
 import org.evoionosp.abstrak.data.library.remote.mapper.isAudiobookLibrary
 import org.evoionosp.abstrak.data.library.remote.mapper.toEntity
+import org.evoionosp.abstrak.data.session.withTransactionIfOwned
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
 import org.evoionosp.abstrak.domain.library.model.AudiobookLibrary
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.repository.LibraryRepository
+import org.evoionosp.abstrak.domain.session.SessionOwnership
 import retrofit2.HttpException
 
 @Singleton
@@ -36,6 +38,7 @@ class LibraryRepositoryImpl
         private val serviceFactory: AudiobookshelfLibraryServiceFactory,
         private val connectivityObserver: ConnectivityObserver,
         @param:Named("io") private val ioDispatcher: CoroutineDispatcher,
+        private val sessionOwnership: SessionOwnership,
     ) : LibraryRepository {
         companion object {
             private const val TAG = "LibraryRefresh"
@@ -80,11 +83,11 @@ class LibraryRepositoryImpl
                                 .orEmpty()
                                 .filter { it.isAudiobookLibrary() }
                         if (libraries.isEmpty()) {
-                            database.withTransaction {
+                            database.withTransactionIfOwned(sessionOwnership, accessToken) {
                                 libraryDao.deleteAll()
                                 audiobookDao.deleteAll()
                                 syncStateDao.deleteAll()
-                            }
+                            } ?: return@withContext DomainResult.Success(Unit)
                             return@withContext DomainResult.Failure(
                                 CatalogError.NO_AUDIOBOOK_LIBRARIES,
                             )
@@ -96,12 +99,13 @@ class LibraryRepositoryImpl
                             libraries.mapNotNull { dto ->
                                 dto.toEntity(isSelected = dto.id == selectedLibraryId)
                             }
-                        database.withTransaction {
+                        // an answer for a session that has since ended has nothing left to update
+                        database.withTransactionIfOwned(sessionOwnership, accessToken) {
                             libraryDao.upsertLibraries(entities)
                             libraryDao.deleteLibrariesNotIn(entities.map { it.id })
                             audiobookDao.deleteByLibrariesNotIn(entities.map { it.id })
                             syncStateDao.deleteByLibrariesNotIn(entities.map { it.id })
-                        }
+                        } ?: return@withContext DomainResult.Success(Unit)
                         if (org.evoionosp.abstrak.data.BuildConfig.DEBUG) {
                             Log.d(
                                 TAG,
@@ -117,16 +121,19 @@ class LibraryRepositoryImpl
                                 exception,
                             )
                         }
-                        if (libraryDao.countLibraries() > 0) {
-                            DomainResult.Success(Unit)
-                        } else {
-                            val error =
-                                if (exception.code() == 401 || exception.code() == 403) {
-                                    CatalogError.AUTH
-                                } else {
-                                    CatalogError.UNKNOWN
-                                }
-                            DomainResult.Failure(error)
+                        when {
+                            // never hidden behind the cache: the caller decides whether the session ended
+                            exception.code() == 401 || exception.code() == 403 -> {
+                                DomainResult.Failure(CatalogError.AUTH)
+                            }
+
+                            libraryDao.countLibraries() > 0 -> {
+                                DomainResult.Success(Unit)
+                            }
+
+                            else -> {
+                                DomainResult.Failure(CatalogError.UNKNOWN)
+                            }
                         }
                     } catch (exception: IllegalArgumentException) {
                         if (org.evoionosp.abstrak.data.BuildConfig.DEBUG) {
