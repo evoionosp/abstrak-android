@@ -35,12 +35,7 @@ internal fun LibraryItemDto.toEntity(
     if (idValue.isBlank()) return null
     val metadata = media?.metadata
     val titleValue = metadata?.title.orEmpty().ifBlank { "Untitled" }
-    val authorValue =
-        metadata
-            ?.authorName
-            .orEmpty()
-            .toDisplayAuthorName()
-            .ifBlank { "Unknown Author" }
+    val authorValue = metadata?.displayAuthorName().orEmpty().ifBlank { "Unknown Author" }
     val normalizedBaseUrl = UrlUtils.normalizeBaseUrl(baseUrl)
     val coverUrl = "${normalizedBaseUrl}api/items/$idValue/cover?width=400&format=webp"
     return AudiobookEntity(
@@ -286,6 +281,14 @@ internal fun LibraryItemDto.toContinueListeningEntity(fallbackLibraryId: String)
         currentTimeSeconds = userMediaProgress?.currentTime,
     )
 }
+
+/**
+ * The authors as the server joins them, "Terry Pratchett, Neil Gaiman". Only from a server that
+ * sends just the last-name-first form is that turned round, which reads right for one author.
+ */
+private fun LibraryItemMetadataDto.displayAuthorName(): String =
+    authorName?.trim()?.takeIf { it.isNotEmpty() }
+        ?: authorNameLF.orEmpty().toDisplayAuthorName()
 
 private fun String.toDisplayAuthorName(): String {
     val trimmed = trim()

@@ -53,13 +53,14 @@ class LibraryRemoteMappersTest {
     }
 
     @Test
-    fun `item toEntity maps summary with cover url and flipped author name`() {
+    fun `item toEntity maps summary with cover url and author name`() {
         val entity =
             bookItem(
                 metadata =
                     LibraryItemMetadataDto(
                         title = "The Fellowship",
-                        authorName = "Tolkien, J.R.R.",
+                        authorName = "J.R.R. Tolkien",
+                        authorNameLF = "Tolkien, J.R.R.",
                         seriesName = "LOTR",
                     ),
             ).toEntity(baseUrl = "https://host", fallbackLibraryId = "lib1")!!
@@ -126,13 +127,37 @@ class LibraryRemoteMappersTest {
     }
 
     @Test
+    fun `co-authors keep their names as the server joins them`() {
+        val entity =
+            bookItem(
+                metadata =
+                    LibraryItemMetadataDto(
+                        title = "Good Omens",
+                        authorName = "Terry Pratchett, Neil Gaiman",
+                        authorNameLF = "Pratchett, Terry, Gaiman, Neil",
+                    ),
+            ).toEntity(baseUrl = "https://host", fallbackLibraryId = "lib1")!!
+        assertEquals("Terry Pratchett, Neil Gaiman", entity.author)
+    }
+
+    @Test
+    fun `a last name first author is turned round only when it's the only name sent`() {
+        val entity =
+            bookItem(
+                metadata = LibraryItemMetadataDto(title = "The Fellowship", authorNameLF = "Tolkien, J.R.R."),
+            ).toEntity(baseUrl = "https://host", fallbackLibraryId = "lib1")!!
+        assertEquals("J.R.R. Tolkien", entity.author)
+    }
+
+    @Test
     fun `item toDetailEntity carries description and refresh time`() {
         val detail =
             bookItem(
                 metadata =
                     LibraryItemMetadataDto(
                         title = "Dune",
-                        authorName = "Herbert, Frank",
+                        authorName = "Frank Herbert",
+                        authorNameLF = "Herbert, Frank",
                         description = "Desert epic.",
                     ),
             ).toDetailEntity(
