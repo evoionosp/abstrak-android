@@ -12,9 +12,9 @@ RepoType: git
 Repo: https://github.com/evoionosp/abstrak-android.git
 
 Builds:
-  - versionName: 1.0.0-foss-release
-    versionCode: 10000
-    commit: v1.0.0
+  - versionName: 0.1.0-foss-release
+    versionCode: 100
+    commit: v0.1.0
     subdir: app
     gradle:
       - foss
@@ -26,5 +26,5 @@ Builds:
 AutoUpdateMode: Version +-foss-release v%v
 UpdateCheckMode: Tags ^v\d+\.\d+\.\d+$
 UpdateCheckData: gradle/libs.versions.toml|versionCode\s*=\s*"(\d+)"|.|versionName\s*=\s*"(\d+\.\d+\.\d+)"
-CurrentVersion: 1.0.0
-CurrentVersionCode: 10000
+CurrentVersion: 0.1.0
+CurrentVersionCode: 100

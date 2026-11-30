@@ -108,7 +108,7 @@ Build Variants window, and run the `app` configuration. Debug builds install nex
 as `org.evoionosp.abstrak.debug`.
 
 Versions follow `X.Y.Z`, and a build's version name adds its flavor and build type, as in
-`1.0.0-foss-release`.
+`0.1.0-foss-release`.
 
 Checks and tests, as CI runs them:
 
