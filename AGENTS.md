@@ -152,6 +152,8 @@ Gradle enforces these edges. Never add another.
 
 ## 5. Kotlin, coroutines and dependency injection
 
+- Write a comment only where the code needs explaining or something important must be said, and keep
+  it short. Leave no blank lines that don't separate anything, and never mention AI in comments.
 - Inject dispatchers; never hard-code `Dispatchers.IO` or `Dispatchers.Default` in a class. Use
   `@Named("io")`, `@Named("default")` and `@Named("main")`, provided by `CoroutineModule` in `:app`.
   The only exceptions:

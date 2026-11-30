@@ -129,6 +129,6 @@ follow [AGENTS.md](AGENTS.md).
 
 ## License
 
-Abstrak is licensed under the [MIT License](LICENSE).
+Abstrak is licensed under the [MIT License](LICENSE). It is developed with the help of AI coding assistants.
 
 Abstrak is an independent project. It isn't affiliated with or endorsed by the Audiobookshelf project.
