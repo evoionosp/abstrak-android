@@ -60,11 +60,18 @@ fun AudiobookLibrary.toUiModel(): LibraryUiModel =
         isSelected = isSelected,
     )
 
-internal fun String.toAuthorNames(): List<String> =
+internal fun String.toAuthorNames(): List<String> = authorNames().ifEmpty { listOf(Audiobook.UNKNOWN_AUTHOR) }
+
+/**
+ * The names in a book's [Audiobook.author], which the catalog keeps joined ("A, B"), to credit
+ * one by one: none for a book the server names no author for.
+ */
+internal fun String.creditedAuthorNames(): List<String> = authorNames().filterNot { it == Audiobook.UNKNOWN_AUTHOR }
+
+private fun String.authorNames(): List<String> =
     split(',')
         .map { it.trim() }
         .filter { it.isNotBlank() }
-        .ifEmpty { listOf("Unknown Author") }
 
 internal fun timeLeftLabel(
     durationInSeconds: Long?,

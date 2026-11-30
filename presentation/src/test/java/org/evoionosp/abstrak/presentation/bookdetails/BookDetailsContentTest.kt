@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.presentation.bookdetails
 
+import android.content.ClipboardManager
 import android.text.format.DateUtils
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
@@ -9,19 +10,30 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
 import coil.Coil
 import coil.ImageLoader
 import kotlin.math.abs
@@ -38,8 +50,11 @@ import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
 import org.evoionosp.abstrak.presentation.ui.format.formatStorageSize
 import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.image.newCoverArtInterceptor
+import org.evoionosp.abstrak.presentation.ui.message.LocalSnackbarController
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -79,8 +94,9 @@ class BookDetailsContentTest {
         bookDownload: DownloadUiState = DownloadUiState(),
         bookmarks: List<Bookmark> = emptyList(),
         info: BookInfo = BookInfo(),
+        author: String = book.author,
     ) = BookDetailsUiState(
-        audiobook = book,
+        audiobook = book.copy(author = author),
         info = info,
         chapters = chapters,
         bookmarks = bookmarks,
@@ -121,7 +137,7 @@ class BookDetailsContentTest {
         coverTheme = themeFromCover
         if (first) {
             composeRule.setContent {
-                CompositionLocalProvider(LocalAccessToken provides "") {
+                CompositionLocalProvider(LocalAccessToken provides "", LocalSnackbarController provides SnackbarController()) {
                     AbstrakTheme(themePreference = ThemePreference.LIGHT, animateColors = false) {
                         appPrimary = MaterialTheme.colorScheme.primary
                         shown?.let {
@@ -149,6 +165,28 @@ class BookDetailsContentTest {
     }
 
     private val page get() = composeRule.onNode(hasScrollToIndexAction())
+
+    private fun boundsOf(text: String) = composeRule.onNodeWithText(text).getUnclippedBoundsInRoot()
+
+    /** A line of credits, as TalkBack gets it: the line its icon, described as [descriptionId], leads. */
+    private fun credits(descriptionId: Int) = composeRule.onNodeWithContentDescription(string(descriptionId))
+
+    private fun namesIn(descriptionId: Int): List<String>? =
+        credits(descriptionId)
+            .fetchSemanticsNode()
+            .config
+            .getOrNull(SemanticsProperties.Text)
+            ?.map { it.text }
+
+    private fun nameAt(name: String) = composeRule.onNodeWithText(name, useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+    private fun copied(): String? =
+        composeRule.activity
+            .getSystemService(ClipboardManager::class.java)
+            .primaryClip
+            ?.getItemAt(0)
+            ?.text
+            ?.toString()
 
     private fun string(
         id: Int,
@@ -253,13 +291,111 @@ class BookDetailsContentTest {
                     ),
             ),
         )
-        composeRule.onNodeWithText(string(R.string.book_details_read_by, "Kim Braun, Marian Brown +2")).assertIsDisplayed()
         composeRule.onNode(hasText("1912") and hasClickAction()).assertDoesNotExist()
         composeRule.onNode(hasText("Aesop's Fables #7")).assertExists()
         // its unit picked for its size: about 15.4 megabytes
         composeRule.onNode(hasText(formatStorageSize(16_186_868L)) and hasClickAction()).assertDoesNotExist()
         composeRule.onNode(hasText("15.4 MB")).assertExists()
         composeRule.onNode(hasText("3 chapters") and hasClickAction()).assertExists()
+    }
+
+    @Test
+    fun `the credits name the authors and then the narrators, a line each after its icon, between the chips and About`() {
+        show(
+            state(
+                author = "Aesop, Thomas James",
+                info = BookInfo(description = "Fables.", narrators = listOf("Kim Braun", "Marian Brown")),
+            ),
+        )
+        val authored = credits(R.string.book_details_authored_by).getUnclippedBoundsInRoot()
+        val narrated = credits(R.string.book_details_narrated_by).getUnclippedBoundsInRoot()
+        assertTrue(authored.top >= composeRule.onNode(hasText("3 chapters") and hasClickAction()).getUnclippedBoundsInRoot().bottom)
+        assertTrue(narrated.top >= authored.bottom)
+        assertTrue(boundsOf(string(R.string.book_details_about)).top >= narrated.bottom)
+        // TalkBack reads a line as one, "Authored by, Aesop, Thomas James", and can scroll it
+        assertEquals(listOf("Aesop", "Thomas James"), namesIn(R.string.book_details_authored_by))
+        assertEquals(listOf("Kim Braun", "Marian Brown"), namesIn(R.string.book_details_narrated_by))
+        credits(R.string.book_details_narrated_by).assert(hasScrollAction())
+        // a line is one row
+        assertEquals(nameAt("Aesop").top, nameAt("Thomas James").top)
+        assertEquals(nameAt("Kim Braun").top, nameAt("Marian Brown").top)
+        listOf("Aesop", "Thomas James", "Kim Braun", "Marian Brown").forEach { name ->
+            // once, in its pill, which does nothing: the title no longer names anyone under it
+            composeRule.onAllNodesWithText(name, useUnmergedTree = true).assertCountEquals(1)
+            composeRule.onNodeWithText(name, useUnmergedTree = true).assertIsDisplayed()
+            composeRule.onNode(hasText(name) and hasClickAction()).assertDoesNotExist()
+        }
+        // the icons say who's who; nothing spells it out on screen
+        composeRule.onNodeWithText(string(R.string.book_details_authored_by), useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNode(hasText("Read by", substring = true)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `many narrators stay on one row, which scrolls sideways without moving the page`() {
+        val narrators = (1..12).map { "Narrator $it" }
+        show(state(author = "Aesop", info = BookInfo(description = "Fables.", narrators = narrators)))
+        assertEquals(1, narrators.map { nameAt(it).top }.distinct().size)
+        val first = nameAt("Narrator 1")
+        val about = boundsOf(string(R.string.book_details_about))
+        credits(R.string.book_details_narrated_by).performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertTrue(nameAt("Narrator 1").left < first.left)
+        assertEquals(first.top, nameAt("Narrator 1").top)
+        assertEquals(about, boundsOf(string(R.string.book_details_about)))
+    }
+
+    /** Short enough, with a long description, for the page to scroll with the credits in view. */
+    @Test
+    @Config(qualifiers = "w411dp-h760dp")
+    fun `a long press on a name copies it, and a swipe up that starts on one scrolls the page instead`() {
+        show(state(author = "Aesop", info = BookInfo(description = "Fables. ".repeat(80), narrators = listOf("Kim Braun", "Marian Brown"))))
+        val credits = nameAt("Kim Braun")
+        composeRule.onNodeWithText("Marian Brown", useUnmergedTree = true).performTouchInput {
+            swipeUp(startY = centerY, endY = centerY - 150f)
+        }
+        composeRule.waitForIdle()
+        assertTrue(nameAt("Kim Braun").top < credits.top)
+        assertEquals(credits.left, nameAt("Kim Braun").left)
+        assertNull(copied())
+        composeRule.onNodeWithText("Marian Brown", useUnmergedTree = true).performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        assertEquals("Marian Brown", copied())
+    }
+
+    @Test
+    fun `a book without narrators has only the authors' line`() {
+        show(state(author = "Aesop"))
+        credits(R.string.book_details_authored_by).assertIsDisplayed()
+        assertEquals(listOf("Aesop"), namesIn(R.string.book_details_authored_by))
+        credits(R.string.book_details_narrated_by).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a book the server names no author for has only the narrators' line`() {
+        show(state(author = Audiobook.UNKNOWN_AUTHOR, info = BookInfo(narrators = listOf("Kim Braun"))))
+        credits(R.string.book_details_narrated_by).assertIsDisplayed()
+        assertEquals(listOf("Kim Braun"), namesIn(R.string.book_details_narrated_by))
+        credits(R.string.book_details_authored_by).assertDoesNotExist()
+        composeRule.onNodeWithText(Audiobook.UNKNOWN_AUTHOR, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a book with neither authors nor narrators shows no credits`() {
+        show(state(author = Audiobook.UNKNOWN_AUTHOR, info = BookInfo(description = "Fables.")))
+        credits(R.string.book_details_authored_by).assertDoesNotExist()
+        credits(R.string.book_details_narrated_by).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.book_details_about)).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land")
+    fun `in landscape the credits are in the pane beside the header`() {
+        show(state(author = "Aesop", info = BookInfo(narrators = listOf("Kim Braun"))))
+        val headline = composeRule.onNodeWithText("Aesop's Fables, Volume 07").getUnclippedBoundsInRoot()
+        val authored = credits(R.string.book_details_authored_by).getUnclippedBoundsInRoot()
+        assertTrue(authored.left >= headline.right)
+        assertTrue(credits(R.string.book_details_narrated_by).getUnclippedBoundsInRoot().top >= authored.bottom)
+        composeRule.onAllNodesWithText("Aesop", useUnmergedTree = true).assertCountEquals(1)
     }
 
     @Test

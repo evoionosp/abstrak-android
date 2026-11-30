@@ -77,7 +77,46 @@ class MiniPlayerTest {
         )
     }
 
+    /** Two lines of different lengths used to drift apart, each on its own loop; they now move as one. */
+    @Test
+    fun `the chapter title and the book line start scrolling together, and the one through first waits for the other`() {
+        show(chapterTitle = LONG_CHAPTER)
+        val lines = listOf(LONG_CHAPTER, subtitle())
+        val moving = mutableListOf<List<Boolean>>()
+        // frame by frame, until each line has started twice (or a minute has passed)
+        while (moving.size < 3_750 && lines.indices.any { line -> starts(moving.map { it[line] }).size < 2 }) {
+            composeRule.mainClock.advanceTimeByFrame()
+            moving += lines.map { layoutOf(it) == null }
+        }
+        val chapterStarts = starts(moving.map { it[0] })
+        val bookStarts = starts(moving.map { it[1] })
+        assertEquals("the lines start scrolling in the same frames", chapterStarts.take(2), bookStarts.take(2))
+        // the first scroll: each line moves once, the shorter one stopping first and resting until both start again
+        val (first, second) = chapterStarts.take(2)
+        val scroll = moving.subList(first, second)
+        val runs = lines.indices.map { line -> runs(scroll.map { it[line] }) }
+        runs.forEach { assertEquals("one run of scrolling for each line in a cycle", 1, it.size) }
+        assertTrue("the two lines are not the same length", runs[0].single() != runs[1].single())
+        // after the longer line is through, both rest together for the whole rest before starting again
+        val longest = maxOf(runs[0].single(), runs[1].single())
+        val restFrames = second - first - longest
+        assertEquals(MarqueeTextDefaults.REST_MILLIS / FRAME_MILLIS, restFrames.toDouble(), 2.0)
+    }
+
     private fun subtitle(): String = composeRule.activity.getString(R.string.now_playing_mini_subtitle, audiobook.title, audiobook.author)
+
+    /** The frames at which [moving] goes from resting to moving. */
+    private fun starts(moving: List<Boolean>): List<Int> = moving.indices.filter { moving[it] && (it == 0 || !moving[it - 1]) }
+
+    /** How many frames each stretch of moving lasts. */
+    private fun runs(moving: List<Boolean>): List<Int> =
+        moving
+            .fold(mutableListOf<Int>() to false) { (runs, wasMoving), isMoving ->
+                if (isMoving) {
+                    if (wasMoving) runs[runs.lastIndex]++ else runs += 1
+                }
+                runs to isMoving
+            }.first
 
     /** The line's text layout while it rests as plain text; null while it scrolls, drawn by hand. */
     private fun layoutOf(text: String): TextLayoutResult? {
@@ -151,5 +190,11 @@ class MiniPlayerTest {
     private companion object {
         /** A sliver at each end of the line; a fade over its first and last 8% left this under half strength. */
         const val EDGE = 0.04f
+
+        /** A chapter title too long for the mini player, and not as long as the book line under it. */
+        const val LONG_CHAPTER = "The Wolf and the Shepherd's Boy"
+
+        /** The test clock's frame. */
+        const val FRAME_MILLIS = 16.0
     }
 }

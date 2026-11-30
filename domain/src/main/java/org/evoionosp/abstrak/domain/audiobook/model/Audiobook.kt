@@ -10,4 +10,9 @@ data class Audiobook(
     val durationInSeconds: Long?,
     val progressSeconds: Double? = null,
     val hasAudio: Boolean = true,
-)
+) {
+    companion object {
+        /** The [author] of a book the server names no author for. */
+        const val UNKNOWN_AUTHOR = "Unknown Author"
+    }
+}

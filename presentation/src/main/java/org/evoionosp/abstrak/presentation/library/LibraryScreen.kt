@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -55,7 +54,6 @@ import org.evoionosp.abstrak.presentation.ui.sync.LibrarySyncSheet
 import org.evoionosp.abstrak.presentation.ui.sync.librarySyncStatusModel
 import org.evoionosp.abstrak.presentation.ui.time.rememberCurrentTimeMillis
 
-private const val GRID_COLUMNS = 12
 private val ItemGap = 12.dp
 private val SectionTopPadding = 12.dp
 
@@ -129,7 +127,8 @@ fun LibraryScreen(
             },
         ) {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(GRID_COLUMNS),
+                // as many tiles a row as the width holds: three on a phone, more on wider screens
+                columns = LibraryGridCells,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding =
                     PaddingValues(
@@ -141,7 +140,7 @@ fun LibraryScreen(
                 horizontalArrangement = Arrangement.spacedBy(ItemGap),
                 verticalArrangement = Arrangement.spacedBy(ItemGap),
             ) {
-                item(span = { GridItemSpan(GRID_COLUMNS) }) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     RootHeader(onOpenProfile = onOpenProfile) {
                         LibraryPicker(
                             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -153,14 +152,14 @@ fun LibraryScreen(
                     }
                 }
                 if (state.libraries.isNotEmpty()) {
-                    item(span = { GridItemSpan(GRID_COLUMNS) }) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
                         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             LibrarySyncPill(model = syncModel, onClick = { showSyncSheet = true })
                         }
                     }
                 }
                 if (state.audiobooks.isEmpty() && state.ebooks.isEmpty() && state.libraries.isNotEmpty()) {
-                    item(span = { GridItemSpan(GRID_COLUMNS) }) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
                         EmptyState(
                             title = stringResource(R.string.home_no_books),
                             subtitle = stringResource(R.string.home_no_books_hint),
@@ -170,7 +169,7 @@ fun LibraryScreen(
                 } else {
                     val showAudiobooks = state.audiobooks.isNotEmpty() || state.ebooks.isEmpty()
                     if (showAudiobooks) {
-                        item(span = { GridItemSpan(GRID_COLUMNS) }) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
                             SectionHeader(
                                 modifier = Modifier.padding(top = SectionTopPadding),
                                 title = stringResource(R.string.library_audiobooks),
@@ -191,7 +190,7 @@ fun LibraryScreen(
                         )
                     }
                     if (state.ebooks.isNotEmpty()) {
-                        item(span = { GridItemSpan(GRID_COLUMNS) }) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
                             SectionHeader(
                                 modifier = Modifier.padding(top = SectionTopPadding),
                                 title = stringResource(R.string.library_books),
@@ -217,13 +216,13 @@ fun LibraryScreen(
                         )
                     }
                     if (state.audiobooks.isNotEmpty() || state.ebooks.isNotEmpty()) {
-                        item(span = { GridItemSpan(GRID_COLUMNS) }) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
                             SectionHeader(
                                 modifier = Modifier.padding(top = SectionTopPadding),
                                 title = stringResource(R.string.library_stats),
                             )
                         }
-                        item(span = { GridItemSpan(GRID_COLUMNS) }) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
                             LibraryStats(
                                 booksCount = state.audiobooks.size + state.ebooks.size,
                                 authorsCount = state.authorCount,
@@ -254,7 +253,8 @@ private fun LazyGridScope.books(
     items(
         items = books,
         key = { it.id },
-        span = { GridItemSpan(if (isGridView) 4 else GRID_COLUMNS) },
+        span = { GridItemSpan(if (isGridView) 1 else maxLineSpan) },
+        contentType = { if (isGridView) "tile" else "row" },
     ) { audiobook ->
         if (isGridView) {
             AudiobookGridCard(

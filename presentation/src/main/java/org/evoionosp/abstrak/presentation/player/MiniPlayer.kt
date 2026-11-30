@@ -59,6 +59,8 @@ internal fun MiniPlayer(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.Center,
         ) {
+            // the two lines rest and scroll together, so neither starts while the other still moves
+            val marquee = rememberMarqueeGroup()
             MarqueeText(
                 text = chapterTitle ?: audiobook.title,
                 style =
@@ -66,10 +68,12 @@ internal fun MiniPlayer(
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
+                group = marquee,
             )
             MarqueeText(
                 text = stringResource(R.string.now_playing_mini_subtitle, audiobook.title, audiobook.author),
                 style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                group = marquee,
             )
         }
         Spacer(modifier = Modifier.width(8.dp))

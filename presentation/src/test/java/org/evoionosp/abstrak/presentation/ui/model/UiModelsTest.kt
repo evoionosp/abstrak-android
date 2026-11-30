@@ -56,6 +56,20 @@ class UiModelsTest {
         assertTrue(audiobook(progressSeconds = null).toUiModel().toDomain().hasAudio)
     }
 
+    @Test
+    fun `a book's authors are credited one by one, as the catalog joins them`() {
+        assertEquals(listOf("Terry Pratchett", "Neil Gaiman"), "Terry Pratchett, Neil Gaiman".creditedAuthorNames())
+        assertEquals(listOf("Aesop"), " Aesop ,, ".creditedAuthorNames())
+    }
+
+    @Test
+    fun `a book the server names no author for credits none, while its card still reads Unknown Author`() {
+        assertEquals(emptyList<String>(), Audiobook.UNKNOWN_AUTHOR.creditedAuthorNames())
+        assertEquals(emptyList<String>(), "  ".creditedAuthorNames())
+        assertEquals(listOf(Audiobook.UNKNOWN_AUTHOR), Audiobook.UNKNOWN_AUTHOR.toAuthorNames())
+        assertEquals(listOf(Audiobook.UNKNOWN_AUTHOR), "".toAuthorNames())
+    }
+
     private fun audiobook(progressSeconds: Double?) =
         Audiobook(
             id = "book-1",

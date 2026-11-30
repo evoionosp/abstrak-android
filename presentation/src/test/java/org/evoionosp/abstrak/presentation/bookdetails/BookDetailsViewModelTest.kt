@@ -771,6 +771,7 @@ class BookDetailsViewModelTest {
                     ),
                     loaded.info,
                 )
+                assertEquals(listOf("Frank Herbert"), loaded.authors)
                 cancelAndIgnoreRemainingEvents()
             }
         }

@@ -52,8 +52,15 @@ data class LibraryItemMediaDto(
 data class LibraryItemMetadataDto(
     @SerializedName("title")
     val title: String? = null,
-    @SerializedName(value = "authorName", alternate = ["author", "authorNameLF"])
+    /** The authors as the book credits them, joined: "Terry Pratchett, Neil Gaiman". */
+    @SerializedName(value = "authorName", alternate = ["author"])
     val authorName: String? = null,
+    /**
+     * The same names last name first, "Pratchett, Terry, Gaiman, Neil". Its own field: as an
+     * alternate name of [authorName], which it follows in the server's JSON, it would replace it.
+     */
+    @SerializedName("authorNameLF")
+    val authorNameLF: String? = null,
     @SerializedName("description")
     val description: String? = null,
     @SerializedName("descriptionPlain")

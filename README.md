@@ -1,32 +1,134 @@
 # Abstrak
 
-A simple Android client for [Audiobookshelf](https://www.audiobookshelf.org/).
+Abstrak is an open-source audiobook player for Android that works with
+[Audiobookshelf](https://www.audiobookshelf.org/), the self-hosted audiobook and podcast server. Sign
+in to your own server, browse your audiobook libraries, and listen, streaming or offline, with your
+progress and bookmarks kept in sync. Abstrak plays audiobooks only for now; podcasts and e-books are
+on the roadmap.
+
+It is written in Kotlin with Jetpack Compose and Material 3 Expressive, and runs on Android 8.0
+(API 26) and later.
+
+> [!NOTE]
+> Abstrak is in active development and isn't on Google Play or F-Droid yet. Each new version is
+> published on the [Releases](https://github.com/evoionosp/abstrak-android/releases) page.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="25%">
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_library.png" width="200" alt="Library grid in a light theme" /><br />
+      <b>Library</b><br />
+      <sub>Your library as a grid or a list</sub>
+    </td>
+    <td align="center" valign="top" width="25%">
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_book_details.png" width="200" alt="Book Details themed from the book's cover" /><br />
+      <b>Book Details</b><br />
+      <sub>Themed from the cover, with credits, chapters and bookmarks</sub>
+    </td>
+    <td align="center" valign="top" width="25%">
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_now_playing.png" width="200" alt="Now Playing in a dark theme" /><br />
+      <b>Now Playing</b><br />
+      <sub>Chapters, speed, sleep timer and bookmarks</sub>
+    </td>
+    <td align="center" valign="top" width="25%">
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_bookmarks.png" width="200" alt="Bookmarks sheet with the Add bookmark button" /><br />
+      <b>Bookmarks</b><br />
+      <sub>Added in one tap and synced with your server</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top" width="25%">
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_search.png" width="200" alt="Search results for a title" /><br />
+      <b>Search</b><br />
+      <sub>Titles and authors across your libraries</sub>
+    </td>
+    <td align="center" valign="top" width="25%">
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6_downloads.png" width="200" alt="Downloads and storage settings" /><br />
+      <b>Downloads</b><br />
+      <sub>Listen offline and keep storage in check</sub>
+    </td>
+    <td align="center" valign="top" width="25%">
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/7_offline_mode.png" width="200" alt="Library sync status with the offline mode switch" /><br />
+      <b>Offline mode</b><br />
+      <sub>Sync status, and a switch to use the app offline</sub>
+    </td>
+    <td align="center" valign="top" width="25%">
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/8_appearance.png" width="200" alt="Appearance settings with color palettes and contrast levels" /><br />
+      <b>Appearance</b><br />
+      <sub>Themes, color palettes and contrast</sub>
+    </td>
+  </tr>
+</table>
 
 ## Features
 
-- Browse and search your audiobook libraries.
-- Stream audiobooks with background playback and media controls.
-- Sync playback progress with your server.
-- Navigate chapters, adjust playback speed, and set a sleep timer.
-- Download books and chapters and listen offline; progress made offline reaches your server once you're back online.
-- Bookmark moments in a book, synced with your server.
+- Sign in to your Audiobookshelf server and switch between its libraries.
+- Pick up where you left off, browse as a grid or a list, and search all your libraries.
+- See a book's description, credits, series, chapters and bookmarks, in its cover's colors.
+- Mark a book finished or reset its progress.
+- Listen in the background, with notification, lock-screen, headset and Bluetooth controls.
+- Jump between chapters, play at 0.5x to 4x, set a sleep timer and pick your skip lengths.
+- Your progress syncs with your server, even when you listen offline.
+- Add bookmarks in one tap from Now Playing or the notification; they sync too.
+- Download whole books or single chapters, and switch to offline mode when you need it.
+- Make it yours with color palettes, contrast levels, a pure-black dark theme and app icons.
+- Works behind a reverse proxy, with custom headers and client certificates.
 
-## Getting started
+## Roadmap
 
-You’ll need [Android Studio](https://developer.android.com/studio) with JDK 21 and the Android SDK for API 37, and an Audiobookshelf server. The app runs on Android 8.0 (API 26) and later.
+Abstrak is working toward its first release on Google Play and F-Droid. The major pieces still to come:
+
+- Author and narrator pages.
+- Podcasts from your Audiobookshelf server.
+- E-book reading, for the e-books that show grayed out today.
+- Android Auto and Android Automotive OS.
+- Layouts for tablets and foldables.
+- A playback queue, to choose what plays next.
+- Wear OS, with your current book on your watch.
+- Translations on Weblate, after the first store release.
+
+## Build and run
+
+You need [Android Studio](https://developer.android.com/studio) (or the Android SDK with platform 37)
+and JDK 21, plus an Audiobookshelf server you can sign in to.
+
+The app has two build flavors: `play` for Google Play and `foss` for F-Droid and other open-source
+channels. They are the same app today; Play-only parts, such as Android Auto, will go in `play` only.
 
 ```bash
 git clone https://github.com/evoionosp/abstrak-android.git
+cd abstrak-android
+./gradlew installFossDebug   # builds the foss debug app and installs it on a connected device or emulator
 ```
 
-Open the project in Android Studio, let Gradle sync, then run the `app` configuration on a device or emulator.
+In Android Studio, open the project, let Gradle sync, choose a build variant such as `fossDebug` in the
+Build Variants window, and run the `app` configuration. Debug builds install next to a release build,
+as `org.evoionosp.abstrak.debug`.
 
-Run the unit tests with:
+Versions follow `X.Y.Z`, and a build's version name adds its flavor and build type, as in
+`1.0.0-foss-release`.
+
+Checks and tests, as CI runs them:
 
 ```bash
-./gradlew testDebugUnitTest
+./gradlew ktlintCheck :app:lintPlayDebug :app:lintFossDebug
+./gradlew testDebugUnitTest :app:testPlayDebugUnitTest :app:testFossDebugUnitTest koverVerify
 ```
+
+`./gradlew assembleRelease` builds release APKs of both flavors, and `./gradlew bundlePlayRelease` the
+bundle for Google Play. They are signed with the debug key unless a `keystore.properties` file (with
+`storeFile`, `storePassword`, `keyAlias` and `keyPassword`) sits at the repository root.
+
+## Contributing
+
+Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, and
+[ARCHITECTURE.md](ARCHITECTURE.md) for how the app fits together. If you use AI coding tools, they must
+follow [AGENTS.md](AGENTS.md).
 
 ## License
 
 Abstrak is licensed under the [MIT License](LICENSE).
+
+Abstrak is an independent project. It isn't affiliated with or endorsed by the Audiobookshelf project.

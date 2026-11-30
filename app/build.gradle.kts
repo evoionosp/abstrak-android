@@ -17,6 +17,19 @@ val keystoreProperties =
         }
     }
 val hasReleaseSigning = keystorePropertiesFile.exists()
+
+// The version is X.Y.Z (versionName) with versionCode = X * 10000 + Y * 100 + Z, Y and Z from 0 to 99:
+// 1.0.15 is 10015, 1.1.15 is 10115. Both are literals in gradle/libs.versions.toml, where F-Droid's
+// update check reads them, and the build fails when they disagree.
+val appVersionName = libs.versions.versionName.get()
+val appVersionCode =
+    libs.versions.versionCode
+        .get()
+        .toInt()
+check(appVersionCode == versionCodeFor(appVersionName)) {
+    "gradle/libs.versions.toml: versionCode $appVersionCode doesn't match versionName $appVersionName; " +
+        "it should be ${versionCodeFor(appVersionName)} (major * 10000 + minor * 100 + patch)"
+}
 android {
     namespace = "org.evoionosp.abstrak"
     compileSdk =
@@ -33,13 +46,9 @@ android {
             libs.versions.targetSdk
                 .get()
                 .toInt()
-        // One more with every commit, so a build of a later commit updates an earlier one, here or
-        // in CI (whose jobs that build APKs check out the full history); without git history it
-        // falls back to the catalog's. A shallow clone counts only what it fetched: see below.
-        versionCode = commitCount() ?: libs.versions.versionCode
-            .get()
-            .toInt()
-        versionName = libs.versions.versionName.get()
+        versionCode = appVersionCode
+        // the flavor and the build type each add theirs: 1.0.15-play-release, 1.0.15-foss-debug
+        versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -52,6 +61,19 @@ android {
             }
         }
     }
+    flavorDimensions += "distribution"
+    productFlavors {
+        // Google Play: the place for Play-only parts, such as the Android Auto declaration
+        create("play") {
+            dimension = "distribution"
+            versionNameSuffix = "-play"
+        }
+        // F-Droid and other open-source channels: free software only
+        create("foss") {
+            dimension = "distribution"
+            versionNameSuffix = "-foss"
+        }
+    }
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -59,6 +81,7 @@ android {
             isMinifyEnabled = false
         }
         release {
+            versionNameSuffix = "-release"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -136,40 +159,11 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 
-// A shallow clone (a CI checkout's default) counts only the commits it fetched, so an APK built from
-// one carries a versionCode far below the real count, 1 for a depth-1 checkout, and won't install
-// over a newer build. Say so when one is being built.
-if (isShallowClone() && gradle.startParameter.taskNames.any(::buildsAnApk)) {
-    logger.warn(
-        "w: This is a shallow clone, so the APK's versionCode (${commitCount()}) counts only the commits " +
-            "fetched, not the branch's. Run `git fetch --unshallow` first for an APK that updates others.",
-    )
+/** The versionCode for an X.Y.Z [versionName]: X * 10000 + Y * 100 + Z, with Y and Z from 0 to 99. */
+fun versionCodeFor(versionName: String): Int {
+    val parts = Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(versionName)?.destructured
+    checkNotNull(parts) { "versionName $versionName isn't X.Y.Z" }
+    val (major, minor, patch) = parts.toList().map(String::toInt)
+    check(minor in 0..99 && patch in 0..99) { "versionName $versionName: minor and patch go from 0 to 99" }
+    return major * 10000 + minor * 100 + patch
 }
-
-fun buildsAnApk(taskName: String): Boolean =
-    taskName.substringAfterLast(':').let { name ->
-        listOf("assemble", "bundle", "install", "package").any { name.startsWith(it) } || name == "build"
-    }
-
-fun isShallowClone(): Boolean =
-    runCatching {
-        providers
-            .exec {
-                commandLine("git", "rev-parse", "--is-shallow-repository")
-                isIgnoreExitValue = true
-            }.standardOutput.asText
-            .get()
-            .trim() == "true"
-    }.getOrDefault(false)
-
-fun commitCount(): Int? =
-    runCatching {
-        providers
-            .exec {
-                commandLine("git", "rev-list", "--count", "HEAD")
-                isIgnoreExitValue = true
-            }.standardOutput.asText
-            .get()
-            .trim()
-            .toInt()
-    }.getOrNull()

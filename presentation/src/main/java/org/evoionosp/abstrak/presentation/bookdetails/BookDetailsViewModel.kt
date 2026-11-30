@@ -60,6 +60,7 @@ import org.evoionosp.abstrak.presentation.ui.message.SnackbarAction
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 import org.evoionosp.abstrak.presentation.ui.message.UiText
+import org.evoionosp.abstrak.presentation.ui.model.creditedAuthorNames
 
 /** What the server says about a book beyond its title and author. */
 data class BookInfo(
@@ -107,6 +108,9 @@ data class BookDetailsUiState(
             else -> 0f
         }
     val hasProgress: Boolean = progressSeconds > 0 && !isFinished
+
+    /** Who wrote the book, one name each, for its credits; none when the server names no author. */
+    val authors: List<String> = audiobook?.author?.creditedAuthorNames().orEmpty()
     val secondsLeft: Double? =
         totalSeconds
             .takeIf {

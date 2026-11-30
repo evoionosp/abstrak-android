@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookAbout
+import org.evoionosp.abstrak.presentation.bookdetails.components.BookCredits
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookDetailsTopBar
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookDetailsTopBarHeight
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookHeadline
@@ -38,7 +39,8 @@ private val PaneHorizontalPadding = 24.dp
 
 /**
  * Two panes: the header on its glow at the start, scrolling on its own if it must, and the
- * book's chips (the chapters and bookmarks ones open their sheets) and description beside it.
+ * book's chips (the chapters and bookmarks ones open their sheets), credits and description
+ * beside it.
  */
 @Composable
 internal fun BookDetailsLandscape(
@@ -111,6 +113,16 @@ private fun BookDetailsSidePane(
                 onBookmarksClick = { onAction(BookDetailsAction.OpenSheet(BookSheet.BOOKMARKS)) },
                 contentPadding = PaddingValues(horizontal = PaneHorizontalPadding),
             )
+        }
+        if (state.authors.isNotEmpty() || state.info.narrators.isNotEmpty()) {
+            item(key = "credits", contentType = "credits") {
+                BookCredits(
+                    authors = state.authors,
+                    narrators = state.info.narrators,
+                    modifier = Modifier.padding(top = 20.dp),
+                    contentPadding = PaddingValues(horizontal = PaneHorizontalPadding),
+                )
+            }
         }
         state.info.description?.let { description ->
             item(key = "about", contentType = "about") {

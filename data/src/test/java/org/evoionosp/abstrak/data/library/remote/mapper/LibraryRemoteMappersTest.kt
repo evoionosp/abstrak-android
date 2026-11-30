@@ -53,13 +53,14 @@ class LibraryRemoteMappersTest {
     }
 
     @Test
-    fun `item toEntity maps summary with cover url and flipped author name`() {
+    fun `item toEntity maps summary with cover url and author name`() {
         val entity =
             bookItem(
                 metadata =
                     LibraryItemMetadataDto(
                         title = "The Fellowship",
-                        authorName = "Tolkien, J.R.R.",
+                        authorName = "J.R.R. Tolkien",
+                        authorNameLF = "Tolkien, J.R.R.",
                         seriesName = "LOTR",
                     ),
             ).toEntity(baseUrl = "https://host", fallbackLibraryId = "lib1")!!
@@ -126,13 +127,37 @@ class LibraryRemoteMappersTest {
     }
 
     @Test
+    fun `co-authors keep their names as the server joins them`() {
+        val entity =
+            bookItem(
+                metadata =
+                    LibraryItemMetadataDto(
+                        title = "Good Omens",
+                        authorName = "Terry Pratchett, Neil Gaiman",
+                        authorNameLF = "Pratchett, Terry, Gaiman, Neil",
+                    ),
+            ).toEntity(baseUrl = "https://host", fallbackLibraryId = "lib1")!!
+        assertEquals("Terry Pratchett, Neil Gaiman", entity.author)
+    }
+
+    @Test
+    fun `a last name first author is turned round only when it's the only name sent`() {
+        val entity =
+            bookItem(
+                metadata = LibraryItemMetadataDto(title = "The Fellowship", authorNameLF = "Tolkien, J.R.R."),
+            ).toEntity(baseUrl = "https://host", fallbackLibraryId = "lib1")!!
+        assertEquals("J.R.R. Tolkien", entity.author)
+    }
+
+    @Test
     fun `item toDetailEntity carries description and refresh time`() {
         val detail =
             bookItem(
                 metadata =
                     LibraryItemMetadataDto(
                         title = "Dune",
-                        authorName = "Herbert, Frank",
+                        authorName = "Frank Herbert",
+                        authorNameLF = "Herbert, Frank",
                         description = "Desert epic.",
                     ),
             ).toDetailEntity(
@@ -218,32 +243,33 @@ class LibraryRemoteMappersTest {
     }
 
     @Test
-    fun `the description loses its HTML but keeps its line breaks`() {
+    fun `the description keeps its HTML, for Book Details to draw`() {
+        val html = "<p>Volume 7 of 12.<br />(Summary by <b>Chip</b>)</p><ul><li>One &amp; two</li></ul>"
         val detail =
             bookItem(
                 metadata =
                     LibraryItemMetadataDto(
                         title = "Aesop",
-                        description = "<p>Volume 7 of 12.<br />(Summary by Chip)</p><ul><li>One &amp; two</li></ul>",
+                        description = "  $html\n",
                         descriptionPlain = "Volume 7 of 12.(Summary by Chip)",
                     ),
             ).toDetailEntity(baseUrl = "https://host", fallbackLibraryId = "lib1", refreshedAtMillis = 1L)!!
-        assertEquals("Volume 7 of 12.\n(Summary by Chip)\n• One & two", detail.description)
-        val plainOnly =
-            bookItem(metadata = LibraryItemMetadataDto(title = "Aesop", descriptionPlain = " Just text. "))
-                .toDetailEntity(baseUrl = "https://host", fallbackLibraryId = "lib1", refreshedAtMillis = 1L)!!
-        assertEquals("Just text.", plainOnly.description)
+        assertEquals(html, detail.description)
     }
 
     @Test
-    fun `named and numeric entities read as their characters, and a stray less-than stays text`() {
-        assertEquals(
-            "It\u2019s 1\u20132 \u2014 caf\u00E9\u2026 \u2019 \u2014",
-            htmlToText("It&rsquo;s 1&ndash;2 &mdash; caf&eacute;&hellip; &#8217; &#x2014;"),
-        )
-        assertEquals("a < b and c > d", htmlToText("a < b and c > d"))
-        // decoded once: an escaped entity stays an entity
-        assertEquals("&lt; and &unknown;", htmlToText("&amp;lt; and &unknown;"))
+    fun `without HTML to show, the description is the server's plain version`() {
+        fun description(
+            html: String?,
+            plain: String?,
+        ) = bookItem(metadata = LibraryItemMetadataDto(title = "Aesop", description = html, descriptionPlain = plain))
+            .toDetailEntity(baseUrl = "https://host", fallbackLibraryId = "lib1", refreshedAtMillis = 1L)!!
+            .description
+        assertEquals("Just text.", description(html = null, plain = " Just text. "))
+        // an editor's empty paragraphs say nothing
+        assertEquals("Just text.", description(html = "<p></p><div><br></div><p>&nbsp;</p>", plain = "Just text."))
+        assertNull(description(html = "<p> </p>", plain = null))
+        assertNull(description(html = null, plain = "  "))
     }
 
     @Test

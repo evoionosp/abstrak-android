@@ -1,7 +1,10 @@
 name: Release APK
+# A release is a version: it publishes when master carries a versionName that has no release yet.
+# Bump the version on dev and merge dev into master to release; a merge without a bump publishes
+# nothing. It can also be started by hand, with the same check.
 on:
-  schedule:
-    - cron: '0 4 * * *'
+  push:
+    branches: [master]
   workflow_dispatch:
 concurrency:
   group: release-${{ github.workflow }}
@@ -12,49 +15,39 @@ env:
   GRADLE_ARGS: --stacktrace
 jobs:
   check-release:
-    name: Check release schedule
-    if: github.ref == 'refs/heads/master'
+    name: Check for a new version
+    # Releases come from master, whichever branch a run starts on: a run started by hand starts on
+    # the default branch, so both jobs check out master themselves.
     runs-on: ubuntu-latest
     outputs:
       publish: ${{ steps.check.outputs.publish }}
+      tag: ${{ steps.check.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: master
           fetch-depth: 0
-      - name: Check daily limit and new commits
+      - name: Check whether this version is released
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TODAY_UTC=$(date -u +%F)
-          # Every published release, prereleases (the debug-signed builds) included: /releases/latest
-          # leaves those out, so a repo with only prereleases would publish again every day.
-          if ! RELEASES=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100"); then
-            # an API failure isn't "no release yet": publishing on a guess could duplicate a build
-            echo "::error::Couldn't list this repository's releases; not publishing."
-            exit 1
-          fi
-          LATEST_RELEASE=$(printf '%s' "$RELEASES" | jq -c '[.[] | select(.draft | not)] | sort_by(.published_at // .created_at) | last // empty')
-          if [ -z "$LATEST_RELEASE" ]; then
-            echo "No release yet; publishing the first."
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          PUBLISHED_AT=$(printf '%s' "$LATEST_RELEASE" | jq -r '.published_at // .created_at // empty')
-          LATEST_TAG=$(printf '%s' "$LATEST_RELEASE" | jq -r '.tag_name // empty')
-          if [ -n "$PUBLISHED_AT" ] && [ "$(date -u -d "$PUBLISHED_AT" +%F)" = "$TODAY_UTC" ]; then
-            echo "A release has already been published today (UTC); skipping."
+          VERSION_NAME=$(grep '^versionName' gradle/libs.versions.toml | cut -d'"' -f2)
+          TAG="v${VERSION_NAME}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "$TAG is already released; bump the version to publish."
             echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ -n "$LATEST_TAG" ] && git rev-parse -q --verify "refs/tags/$LATEST_TAG" >/dev/null; then
-            if [ -z "$(git log -1 --format=%H "$LATEST_TAG..HEAD")" ]; then
-              echo "No commits since $LATEST_TAG; skipping."
-              echo "publish=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
+          # a release can exist before its tag is fetched (a draft, or one made by hand)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "A release named $TAG already exists; bump the version to publish."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          echo "Publishing $TAG."
           echo "publish=true" >> "$GITHUB_OUTPUT"
   build-and-release:
     name: Build release APK & publish GitHub Release
@@ -67,6 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: master
           fetch-depth: 0
       - uses: ./.github/actions/setup-build
       - name: Configure release signing (optional)
@@ -96,13 +90,16 @@ jobs:
       - name: Prepare release metadata
         id: meta
         run: |
-          VERSION_NAME=$(grep '^versionName' gradle/libs.versions.toml | cut -d'"' -f2)
           SHORT_SHA=$(git rev-parse --short HEAD)
-          TAG="v${VERSION_NAME}-${{ github.run_number }}"
-          APK_NAME="abstrak-${TAG}-${SHORT_SHA}.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
+          TAG="${{ needs.check-release.outputs.tag }}"
+          # one APK per flavor: play for Google Play, foss for F-Droid and sideloading
+          PLAY_APK="abstrak-${TAG}-${SHORT_SHA}-play.apk"
+          FOSS_APK="abstrak-${TAG}-${SHORT_SHA}-foss.apk"
+          cp app/build/outputs/apk/play/release/app-play-release.apk "$PLAY_APK"
+          cp app/build/outputs/apk/foss/release/app-foss-release.apk "$FOSS_APK"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "apk=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "play_apk=$PLAY_APK" >> "$GITHUB_OUTPUT"
+          echo "foss_apk=$FOSS_APK" >> "$GITHUB_OUTPUT"
           echo "sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
           # the commit this APK was built from, which the release's tag must name
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -113,17 +110,19 @@ jobs:
           if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
             gh release create "${{ steps.meta.outputs.tag }}" \
               --target "${{ steps.meta.outputs.commit }}" \
-              --title "Abstrak ${{ steps.meta.outputs.tag }} (${{ steps.meta.outputs.sha }})" \
+              --title "Abstrak ${{ steps.meta.outputs.tag }}" \
               --generate-notes \
               --latest \
-              "${{ steps.meta.outputs.apk }}#Abstrak release APK"
+              "${{ steps.meta.outputs.play_apk }}#Abstrak release APK (play)" \
+              "${{ steps.meta.outputs.foss_apk }}#Abstrak release APK (foss)"
           else
             # Signed with this runner's throwaway debug key: it installs fresh but can't update an
             # earlier install, so it isn't published as a normal release.
             gh release create "${{ steps.meta.outputs.tag }}" \
               --target "${{ steps.meta.outputs.commit }}" \
-              --title "Abstrak ${{ steps.meta.outputs.tag }} (${{ steps.meta.outputs.sha }}, debug-signed)" \
+              --title "Abstrak ${{ steps.meta.outputs.tag }} (debug-signed)" \
               --notes "Debug-signed build: it can't update an earlier install. Uninstall the app first, or configure the release signing secrets." \
               --prerelease \
-              "${{ steps.meta.outputs.apk }}#Abstrak debug-signed APK"
+              "${{ steps.meta.outputs.play_apk }}#Abstrak debug-signed APK (play)" \
+              "${{ steps.meta.outputs.foss_apk }}#Abstrak debug-signed APK (foss)"
           fi

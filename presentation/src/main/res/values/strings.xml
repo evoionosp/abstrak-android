@@ -33,6 +33,7 @@
     <string name="app_icon_island">Island</string>
     <string name="app_icon_applies_in_background">Your home screen shows the new icon once you leave Abstrak.</string>
     <string name="preferences_now_playing">Now Playing</string>
+    <string name="preferences_playback">Playback</string>
     <string name="preferences_now_playing_summary">How far the skip buttons jump.</string>
     <string name="now_playing_settings_skip">Skip buttons</string>
     <string name="preferences_now_playing_book_progress">Show book progress bar</string>
@@ -51,6 +52,13 @@
     <string name="preferences_search">Search</string>
     <string name="preferences_search_all_libraries">Search across all libraries</string>
     <string name="preferences_search_all_libraries_desc">Find books in every library on your server. When off, search covers only the selected library.</string>
+    <string name="preferences_about">About</string>
+    <!-- The product's name and its build's full version, as the about row shows and copies it: "Abstrak 1.0.0-play-release" -->
+    <string name="preferences_about_version" translatable="false">Abstrak %1$s</string>
+    <string name="preferences_about_copyright" translatable="false">© 2026 Shubh Patel. MIT License</string>
+    <string name="preferences_about_copy_version">Copy version</string>
+    <!-- What the app says after a long press copies a text, below Android 13 (from 13 on the system says so itself) -->
+    <string name="copied">Copied</string>
     <string name="preferences_logout">Log out</string>
     <string name="preferences_logout_summary">Remove this account from the device and return to login.</string>
     <string name="preferences_storage_downloads">Downloads &amp; Storage</string>
@@ -201,8 +209,10 @@
     <string name="book_details_undo_not_saved">Couldn\'t undo that change.</string>
     <string name="book_details_change_not_saved">Couldn\'t save that change. The server turned it down.</string>
     <string name="book_details_progress_reset">Progress reset</string>
-    <string name="book_details_read_by">Read by %1$s</string>
-    <string name="book_details_more_narrators">%1$s +%2$d</string>
+    <string name="book_details_authored_by">Authored by</string>
+    <string name="book_details_narrated_by">Narrated by</string>
+    <!-- TalkBack's action on a line of the credits, one for each name on it: "Copy Neil Gaiman" -->
+    <string name="book_details_copy_credit">Copy %1$s</string>
     <string name="book_details_finished">Finished</string>
     <string name="book_details_finished_on">Finished · %1$s</string>
     <string name="book_details_progress_line">%1$s · %2$s</string>

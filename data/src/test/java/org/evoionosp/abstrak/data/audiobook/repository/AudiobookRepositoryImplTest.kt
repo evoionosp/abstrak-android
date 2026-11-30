@@ -131,6 +131,48 @@ class AudiobookRepositoryImplTest {
             assertNotNull(sync.lastSyncedAtMillis)
         }
 
+    /** The server sends its authors joined twice, "First Last" and then "Last, First"; the first is the one to keep. */
+    @Test
+    fun `refreshAudiobooks keeps co-authors as the server joins them`() =
+        runTest(testDispatcher) {
+            serverRule.enqueueJson(
+                200,
+                """{"results": [{"id": "item1", "libraryId": "lib1", "mediaType": "book",
+                    "media": {"duration": 100.0, "metadata": {"title": "Good Omens",
+                      "authorName": "Terry Pratchett, Neil Gaiman", "authorNameLF": "Pratchett, Terry, Gaiman, Neil"}}}]}""",
+            )
+            repository.refreshAudiobooks(baseUrl = serverRule.baseUrl(), accessToken = "token", libraryId = "lib1")
+            assertEquals(
+                "Terry Pratchett, Neil Gaiman",
+                database
+                    .audiobookDao()
+                    .getAudiobooks("lib1")
+                    .single()
+                    .author,
+            )
+        }
+
+    @Test
+    fun `refreshAudiobookDetail keeps co-authors as the server joins them`() =
+        runTest(testDispatcher) {
+            serverRule.enqueueJson(
+                200,
+                """{"id": "item1", "libraryId": "lib1", "mediaType": "book",
+                    "media": {"duration": 100.0, "metadata": {"title": "Good Omens",
+                      "authors": [{"id": "a1", "name": "Terry Pratchett"}, {"id": "a2", "name": "Neil Gaiman"}],
+                      "authorName": "Terry Pratchett, Neil Gaiman", "authorNameLF": "Pratchett, Terry, Gaiman, Neil"}}}""",
+            )
+            repository.refreshAudiobookDetail(
+                baseUrl = serverRule.baseUrl(),
+                accessToken = "token",
+                libraryId = "lib1",
+                audiobookId = "item1",
+            )
+            repository.observeAudiobookDetail("lib1", "item1").filterNotNull().test {
+                assertEquals("Terry Pratchett, Neil Gaiman", awaitItem().audiobook.author)
+            }
+        }
+
     @Test
     fun `refreshAudiobooks propagates auth errors without cache fallback`() =
         runTest(testDispatcher) {
@@ -1100,7 +1142,7 @@ class AudiobookRepositoryImplTest {
         val updated = progressLastUpdate?.let { """, "progressLastUpdate": $it""" }.orEmpty()
         return """{"id": "$id", "libraryId": "$libraryId", "mediaType": "$mediaType",
             "media": {"duration": 7265.0,
-              "metadata": {"title": "Dune", "authorName": "Herbert, Frank"}}$progress$updated}"""
+              "metadata": {"title": "Dune", "authorName": "Frank Herbert", "authorNameLF": "Herbert, Frank"}}$progress$updated}"""
     }
 
     private fun minifiedJson(
@@ -1119,7 +1161,7 @@ class AudiobookRepositoryImplTest {
     private fun fullBookJson(): String =
         """{"id": "item1", "libraryId": "lib1", "mediaType": "book",
             "media": {"duration": 200.0,
-              "metadata": {"title": "Dune", "authorName": "Herbert, Frank",
+              "metadata": {"title": "Dune", "authorName": "Frank Herbert", "authorNameLF": "Herbert, Frank",
                 "description": "Desert epic."},
               "chapters": [
                 {"title": "One", "start": 0.0, "end": 100.0},
