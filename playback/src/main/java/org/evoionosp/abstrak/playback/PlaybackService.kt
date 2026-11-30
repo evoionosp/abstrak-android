@@ -37,7 +37,6 @@ class PlaybackService : MediaLibraryService() {
     @Inject
     lateinit var playbackBookmarks: PlaybackBookmarks
 
-    // an error in one of its jobs is logged, not a crash that takes playback down with it
     private val serviceScope =
         CoroutineScope(
             SupervisorJob() + Dispatchers.Main.immediate +
@@ -65,7 +64,6 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaLibrarySession
 
-    /** "Add bookmark" on the media notification and lock screen, with Media3's own bookmark icon. */
     @OptIn(UnstableApi::class)
     private fun addBookmarkButton(): CommandButton =
         CommandButton
@@ -91,8 +89,7 @@ class PlaybackService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo,
         ): MediaSession.ConnectionResult {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
-            // bookmarking is for the media notification and lock screen, car and watch apps and the
-            // app itself, not for any app that connects
+            // bookmarking is for the notification, car and watch apps and the app itself, not any app that connects
             if (session.isMediaNotificationController(controller) ||
                 session.isAutoCompanionController(controller) ||
                 session.isAutomotiveController(controller) ||

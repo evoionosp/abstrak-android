@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.presentation.settings
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -7,11 +8,15 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.ui.message.LocalSnackbarController
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -23,17 +28,20 @@ class PreferencesScreenTest {
     private val actions = mutableListOf<PreferencesAction>()
 
     @Test
-    fun `now playing is a page of its own, listed after appearance`() {
+    fun `playback is a page of its own, listed after appearance`() {
         show(PreferencesUiState())
         val rows =
             listOf(
                 R.string.preferences_appearance,
-                R.string.preferences_now_playing,
+                R.string.preferences_playback,
                 R.string.preferences_server_connection,
                 R.string.preferences_storage_downloads,
             ).map { topOf(string(it)) }
         assertEquals(rows.sorted(), rows)
+        assertEquals("Playback", string(R.string.preferences_playback))
         composeRule.onNodeWithText(string(R.string.preferences_now_playing_summary)).assertExists()
+        // Now Playing is Appearance's group, for how Now Playing looks
+        composeRule.onNodeWithText(string(R.string.preferences_now_playing)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.preferences_now_playing_book_progress)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.preferences_now_playing_skip_backward)).assertDoesNotExist()
     }
@@ -43,7 +51,7 @@ class PreferencesScreenTest {
         show(PreferencesUiState())
         listOf(
             R.string.preferences_appearance,
-            R.string.preferences_now_playing,
+            R.string.preferences_playback,
             R.string.preferences_server_connection,
             R.string.preferences_storage_downloads,
         ).forEach { composeRule.onNodeWithText(string(it)).performClick() }
@@ -71,13 +79,29 @@ class PreferencesScreenTest {
     @Test
     fun `until the settings load, only the pages show`() {
         show(null)
-        composeRule.onNodeWithText(string(R.string.preferences_now_playing)).assertExists()
+        composeRule.onNodeWithText(string(R.string.preferences_playback)).assertExists()
         composeRule.onNodeWithText(string(R.string.preferences_search)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.preferences_about)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the page ends with an about row after the Search group, the app's version over its copyright`() {
+        val activity = composeRule.activity
+        shadowOf(activity.packageManager).getInternalMutablePackageInfo(activity.packageName).versionName = "1.0.0-foss-release"
+        show(PreferencesUiState())
+        val version = "Abstrak 1.0.0-foss-release"
+        val search = topOf(string(R.string.preferences_search_all_libraries))
+        val about = topOf(string(R.string.preferences_about))
+        assertTrue(about > search)
+        assertTrue(topOf(version) > about)
+        composeRule.onNodeWithText(string(R.string.preferences_about_copyright)).assertExists()
     }
 
     private fun show(state: PreferencesUiState?) {
         composeRule.setContent {
-            PreferencesScreen(state = state, onBackClick = {}, onAction = { actions += it })
+            CompositionLocalProvider(LocalSnackbarController provides SnackbarController()) {
+                PreferencesScreen(state = state, onBackClick = {}, onAction = { actions += it })
+            }
         }
         composeRule.waitForIdle()
     }

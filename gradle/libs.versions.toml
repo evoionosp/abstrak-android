@@ -2,8 +2,9 @@
 compileSdk = "37"
 minSdk = "26"
 targetSdk = "37"
-versionCode = "1"
-versionName = "1.0"
+# X.Y.Z, with versionCode = X * 10000 + Y * 100 + Z (app/build.gradle.kts checks it): bump both together
+versionCode = "100"
+versionName = "0.1.0"
 agp = "9.2.1"
 kotlin = "2.4.0"
 ksp = "2.3.2"
@@ -37,9 +38,7 @@ work = "2.12.0"
 turbine = "1.2.1"
 mockk = "1.14.11"
 robolectric = "4.17"
-# The Android 14 (SDK 34) framework jar Robolectric 4.17 runs the tests on. Gradle downloads it
-# and the tests run Robolectric offline against it (root build.gradle.kts), so a Robolectric
-# upgrade or another test SDK needs this version updated too; the tests say which jar is missing.
+# Robolectric 4.17's Android 14 jar, which the tests run offline against: update it with Robolectric.
 robolectricAndroidAll = "14-robolectric-10818077-i7"
 archCoreTesting = "2.2.0"
 androidxTestCore = "1.7.0"

@@ -7,18 +7,14 @@ import javax.inject.Inject
 import org.evoionosp.abstrak.domain.settings.AppIcon
 
 /**
- * Puts an app icon on the launcher. Each icon has its own launcher entry, an activity-alias of
- * MainActivity declared in AndroidManifest.xml; this enables the chosen one and disables the rest.
- *
- * Switching makes the launcher redraw the icon, and on some devices closes the app or drops it
- * from Recents, so it is meant to run while the app is in the background.
+ * Enables the chosen icon's activity-alias and disables the rest. Switching can close the app or drop
+ * it from Recents on some devices, so it is meant to run while the app is in the background.
  */
 class LauncherIconSwitcher
     @Inject
     constructor(
         @param:ApplicationContext private val context: Context,
     ) {
-        /** The icon whose launcher entry is enabled. */
         fun current(): AppIcon = AppIcon.entries.firstOrNull(::isEnabled) ?: AppIcon.DEFAULT
 
         /** Makes [icon] the app's only launcher entry. Does nothing when it already is. */

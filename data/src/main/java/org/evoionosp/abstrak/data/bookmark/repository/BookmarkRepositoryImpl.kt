@@ -106,10 +106,7 @@ class BookmarkRepositoryImpl
             }
         }
 
-        /**
-         * Hides the bookmark and queues the delete, even for one the server may not have yet: its
-         * create could be on the way, and a delete the server doesn't need just finds nothing.
-         */
+        /** Hides the bookmark and queues the delete, even before the server has it: its create could be on the way. */
         override suspend fun deleteBookmark(
             audiobookId: String,
             timeSeconds: Double,
@@ -203,8 +200,6 @@ class BookmarkRepositoryImpl
                 } catch (_: RuntimeException) {
                     return BookmarkSyncResult.RETRY
                 }
-            // the user's bookmarks as of a session that has since ended (signed out, or someone else
-            // signed in) stay out of the database
             localChanges.withLock {
                 database.withTransactionIfOwned(sessionOwnership, accessToken) {
                     val merge = BookmarkMerge.merge(bookmarkDao.getAll(), server, clock.nowMillis())
@@ -266,12 +261,6 @@ class BookmarkRepositoryImpl
             return settle(row, status)
         }
 
-        /**
-         * What a reply means for the row. A 401 ends the run signed out, and a server error or an
-         * unexpected reply leaves the change queued. A reply that can never turn into a success
-         * settles it: a create for a book the server lost or keeps from the user, a rename of a
-         * bookmark deleted elsewhere, or a delete of one already gone.
-         */
         private suspend fun settle(
             row: BookmarkEntity,
             status: Int,

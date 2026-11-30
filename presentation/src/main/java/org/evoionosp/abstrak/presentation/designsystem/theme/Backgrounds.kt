@@ -25,11 +25,7 @@ internal fun abstrakBackgrounds(
         AbstrakBackgrounds(screenTop = scheme.surface, screenBottom = scheme.surfaceContainerLowest)
     }
 
-/**
- * MaterialKolor's AMOLED dark colors (`isAmoled`) for a scheme it didn't generate: the wallpaper's,
- * which comes from Android. The background and surface go pure black and the text and icons on
- * them pure white; every other role, the containers included, keeps its color.
- */
+/** MaterialKolor's AMOLED dark colors (`isAmoled`) for a scheme it didn't generate: the wallpaper's. */
 internal fun ColorScheme.amoled(): ColorScheme =
     copy(
         background = Color.Black,

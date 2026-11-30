@@ -41,10 +41,6 @@ import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.ui.format.toDurationLabel
 
-/**
- * A bookmark in a list: its title and where it is in the book. Tapping it goes there; its menu
- * (also offered to screen readers as actions) renames or deletes it.
- */
 @Composable
 fun BookmarkRow(
     bookmark: Bookmark,

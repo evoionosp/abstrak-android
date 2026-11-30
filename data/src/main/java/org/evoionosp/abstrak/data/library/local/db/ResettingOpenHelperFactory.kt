@@ -4,11 +4,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 
-/**
- * Room's open helper, starting the database over when Room refuses the file as not fitting the
- * app's schema (see [isRoomSchemaMismatch]): the pre-release policy is a reset on a known schema
- * change, never on an unexpected error, which fails the open and keeps the file.
- */
+/** Starts the database over only when Room refuses its schema ([isRoomSchemaMismatch]); other errors keep the file. */
 class ResettingOpenHelperFactory(
     private val delegate: SupportSQLiteOpenHelper.Factory = FrameworkSQLiteOpenHelperFactory(),
 ) : SupportSQLiteOpenHelper.Factory {
@@ -84,12 +80,8 @@ internal class ResettingCallback(
 }
 
 /**
- * Whether Room refused the file for not fitting the app's schema: changed in place at the same
- * version (its identity check), a file it can't validate, or a migration that's missing or leaves
- * the schema wrong. Room says each with an [IllegalStateException] and one of these messages (the
- * Room version is pinned, and a test opens real files against plain Room to keep them honest).
- * Anything else, a full or failing disk, a locked or read-only file, a bug in a callback, isn't
- * one: starting over would throw away unsent progress and bookmarks for something that may pass.
+ * Whether Room refused the file's schema, by its [IllegalStateException] messages (the Room version is pinned
+ * and a test checks them). Anything else, like a full disk, must not reset: unsent changes would be lost.
  */
 internal fun Throwable.isRoomSchemaMismatch(): Boolean {
     if (this !is IllegalStateException) return false

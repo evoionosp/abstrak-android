@@ -17,11 +17,8 @@ import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.presentation.launcher.LauncherIconSwitcher
 
 /**
- * Puts the app icon chosen in Settings on the launcher whenever the app goes to the background,
- * and for any change saved while it is there. The home screen is out of sight while the app is
- * open, and switching launcher entries can close the app on some devices, so nothing changes
- * while it is in front, however often the choice changes. A process started without ever coming
- * to the front (a background job) changes nothing either.
+ * Applies the app icon chosen in Settings only while the app is in the background: switching launcher
+ * entries can close the app on some devices. A process that never came to the front changes nothing.
  */
 @Singleton
 class AppIconCoordinator

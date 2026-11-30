@@ -46,8 +46,5 @@ class MockWebServerRule : TestWatcher() {
     fun takeRequest(): RecordedRequest = server.takeRequest(5, TimeUnit.SECONDS)!!
 }
 
-/**
- * A server address nothing answers on: a connection there is refused at once. A just-stopped mock
- * server's port can be taken by another test running alongside, which then answers instead.
- */
+/** A connection here is refused at once; a just-stopped mock server's port can be taken by another test, which then answers. */
 const val DEAD_URL = "http://127.0.0.1:1/"

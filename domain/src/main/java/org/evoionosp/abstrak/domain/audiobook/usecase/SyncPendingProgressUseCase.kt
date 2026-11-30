@@ -23,16 +23,8 @@ enum class ProgressSyncResult {
 }
 
 /**
- * Delivers queued progress: each book's queued save goes to the server if it's newer than the
- * server's, and otherwise the server's place replaces it on the device. The queue is read once the
- * session that sends it is in hand (a sign-in to another account empties it before its session is
- * stored), and each book is sent only while that session still speaks for the signed-in account.
- * Settling a row on the device runs under [AccountDataLock], so a save made meanwhile either comes
- * first, and keeps its row, or after.
- *
- * One book is delivered at a time, under a lock a fresh save also holds from queueing its row to
- * sending it ([delivering], [SavePlaybackProgressUseCase]): each row is read again under it, so the
- * queue never sends a save already on its way, which could land after a newer one.
+ * Sends each book's queued save if it's newer than the server's; otherwise the server's place replaces it here.
+ * The queue is read once the session is in hand, and each row again under the delivery lock ([delivering]).
  */
 @Singleton
 class SyncPendingProgressUseCase
@@ -62,10 +54,7 @@ class SyncPendingProgressUseCase
                 if (queued(audiobookId).isEmpty()) ProgressSyncResult.DONE else ProgressSyncResult.RETRY
             }
 
-        /**
-         * Runs [block], a fresh save queueing its row and sending it, while the queue delivers
-         * nothing, so the queue can't pick that row up meanwhile and send it a second time.
-         */
+        /** Holds the delivery lock around a fresh save's queue-and-send, so the queue can't send that row again. */
         internal suspend fun <T> delivering(block: suspend () -> T): T = deliveryLock.withLock { block() }
 
         private suspend fun queued(audiobookId: String?): List<PendingProgress> =
@@ -79,8 +68,7 @@ class SyncPendingProgressUseCase
             session: LoginSession,
             audiobookId: String,
         ): ProgressSyncResult {
-            // Read again under the delivery lock: since the list was read, a fresh save may have
-            // delivered the row itself, or queued a newer one in its place.
+            // Read again under the delivery lock: a fresh save may have sent the row or queued a newer one.
             val pending = pendingProgressStore.get(audiobookId) ?: return ProgressSyncResult.DONE
             // another sign-in since the session was read: the queue is its own now, for its own run
             if (!sessionOwnership.isCurrent(session.accessToken)) return ProgressSyncResult.RETRY
@@ -107,8 +95,7 @@ class SyncPendingProgressUseCase
                 }
                 return ProgressSyncResult.DONE
             }
-            // Audiobookshelf puts a finished book back at its start when it's un-finished, dropping the
-            // position sent with it: a first send un-finishes it, so the second one's place sticks.
+            // Audiobookshelf drops the place sent with an un-finish: one send un-finishes, a second sets the place.
             if (server?.isFinished == true && !pending.progress.isFinished &&
                 pending.progress.currentTimeSeconds > 0.0
             ) {
@@ -150,10 +137,7 @@ class SyncPendingProgressUseCase
                 }
             }
 
-        /**
-         * A 401 is the session's end only once it's really gone: the authenticator leaves one in
-         * place when the refresh itself failed for now, and then the queue tries again.
-         */
+        /** A 401 means signed out only once the session is gone: a refresh that failed for now leaves it in place. */
         private suspend fun CatalogError.toSyncResult(): ProgressSyncResult =
             when {
                 this != CatalogError.AUTH -> ProgressSyncResult.RETRY

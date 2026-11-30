@@ -87,8 +87,7 @@ class HomeViewModel
                 }
             }
             viewModelScope.launch {
-                // One state per library: its name, books, Continue Listening and sync status arrive
-                // together, so a switch never shows the new library's name over the last one's books.
+                // One state per library, so a switch never shows the new library's name over the last one's books.
                 observeSelectedLibraryUseCase()
                     .distinctUntilChanged()
                     .flatMapLatest { library ->
@@ -113,7 +112,6 @@ class HomeViewModel
             }
         }
 
-        /** What Home and Library show of the selected library, all of it from that one library. */
         private data class LibraryContent(
             val libraryId: String? = null,
             val libraryName: String? = null,
@@ -254,11 +252,7 @@ class HomeViewModel
             }
         }
 
-        /**
-         * The server ended the session, which is already signed out: back to sign-in. Nothing on the
-         * device is removed, so the same account finds its downloads and unsent progress when it
-         * signs back in (a different account's sign-in clears them).
-         */
+        /** Back to sign-in, removing nothing: the same account finds its downloads and unsent progress again. */
         private fun expireSession() {
             snackbar.warning(R.string.error_session_expired)
             _events.tryEmit(HomeUiEvent.SessionExpired)

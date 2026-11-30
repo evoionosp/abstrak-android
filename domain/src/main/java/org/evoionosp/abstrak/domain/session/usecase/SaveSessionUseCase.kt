@@ -7,13 +7,8 @@ import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionStore
 
 /**
- * Saves the session a sign-in made. Signing in to a different account than the one the local data
- * belongs to removes that data first ([ClearAccountDataUseCase]): its books, downloads, and the
- * progress and bookmarks not yet sent, which would otherwise go to the new account's server as if
- * they were its own. If any of it can't be removed, the sign-in installs nothing and returns null,
- * so the new account never opens over the last one's data; signing in again tries the removal again.
- * The same account signing back in after its session expired keeps everything, and the changes it
- * kept meanwhile are sent at once.
+ * Signing in to another account than the local data's owner clears that data first ([ClearAccountDataUseCase]).
+ * If any of it can't be cleared, nothing is saved and it returns null.
  */
 class SaveSessionUseCase
     @Inject

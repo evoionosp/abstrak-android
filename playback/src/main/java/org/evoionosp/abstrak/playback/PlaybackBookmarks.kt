@@ -12,17 +12,13 @@ import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseC
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkResult
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkUseCase
 
-/** The media session's own commands, beyond the standard player ones. */
 object PlaybackCommands {
     const val ACTION_ADD_BOOKMARK = "org.evoionosp.abstrak.playback.ADD_BOOKMARK"
 
     val ADD_BOOKMARK = SessionCommand(ACTION_ADD_BOOKMARK, Bundle.EMPTY)
 }
 
-/**
- * Bookmarks the playing book from outside the app's screens (the media notification, the lock
- * screen, other controllers), at the second the player is at, and says so in a toast.
- */
+/** Bookmarks the playing book from outside the app's screens: the notification, lock screen or other controllers. */
 @Singleton
 class PlaybackBookmarks
     @Inject
@@ -35,8 +31,6 @@ class PlaybackBookmarks
         /** Null when no book is loaded, or one is still loading (which says so). */
         suspend fun addAtPlaybackPosition(): AddBookmarkResult? {
             val state = playbackConnection.playbackState.value
-            // while a book loads the player still holds the last one, so there's no place to bookmark
-            // yet: Now Playing says the same
             if (state.isPreparing) {
                 Toast.makeText(context, R.string.playback_bookmark_book_loading, Toast.LENGTH_SHORT).show()
                 return null

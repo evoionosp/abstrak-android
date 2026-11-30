@@ -52,9 +52,8 @@ class ManagedOkHttpClients
             get() = ensureCurrent().auth
 
         /**
-         * Calls go through whichever client is current at the time, so whatever caches a Retrofit
-         * service or a downloader keeps working across a rebuild, with nothing to invalidate and no
-         * second lock taken while this one is held.
+         * Reads the current client on every call, so a cached service or downloader survives a rebuild with
+         * nothing to invalidate and no second lock taken while this one is held.
          */
         val apiCallFactory: Call.Factory = Call.Factory { request -> apiClient.newCall(request) }
 

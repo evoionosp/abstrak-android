@@ -5,7 +5,6 @@ import org.evoionosp.abstrak.presentation.designsystem.theme.ColorPalette
 import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
 import org.evoionosp.abstrak.presentation.designsystem.theme.ThemePreference
 
-/** What the Appearance settings screen asks for. */
 sealed interface AppearanceAction {
     data class ThemePreferenceChange(
         val preference: ThemePreference,
@@ -23,22 +22,18 @@ sealed interface AppearanceAction {
         val enabled: Boolean,
     ) : AppearanceAction
 
-    /** Whether Now Playing shows the whole-book progress bar under the cover. */
     data class NowPlayingBookProgressChange(
         val enabled: Boolean,
     ) : AppearanceAction
 
-    /** Whether Now Playing's seek bar is the wavy one or a standard slider. */
     data class WavySeekBarChange(
         val enabled: Boolean,
     ) : AppearanceAction
 
-    /** The palette the app's colors are generated from. */
     data class ColorPaletteChange(
         val palette: ColorPalette,
     ) : AppearanceAction
 
-    /** How strongly the generated colors contrast. */
     data class ContrastLevelChange(
         val level: ContrastLevel,
     ) : AppearanceAction

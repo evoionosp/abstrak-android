@@ -39,12 +39,7 @@ import org.evoionosp.abstrak.presentation.designsystem.theme.ColorPalette
 import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
 import org.evoionosp.abstrak.presentation.designsystem.theme.PaletteSwatch
 
-/**
- * Picks the app's color palette and contrast. Each palette shows as a swatch of the colors it
- * would apply, in the current light or dark mode at [contrastLevel], so changing the contrast
- * changes every swatch along with the app. [enabled] is off while the colors come from the
- * wallpaper instead.
- */
+/** [enabled] is off while the colors come from the wallpaper. */
 @Composable
 internal fun ColorPalettePicker(
     selected: ColorPalette,
@@ -60,7 +55,6 @@ internal fun ColorPalettePicker(
         modifier = modifier.fillMaxWidth().padding(vertical = AbstrakSpacing.item),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Opens scrolled so the selected palette shows, with its neighbor before it when there is one.
         val paletteRowState =
             rememberLazyListState(
                 initialFirstVisibleItemIndex = (ColorPalette.entries.indexOf(selected) - 1).coerceAtLeast(0),
@@ -114,10 +108,6 @@ internal fun ColorPalettePicker(
     }
 }
 
-/**
- * One palette: a circle with its primary color over its secondary and tertiary containers, and its
- * name. The selected one is ringed, with a gap, like the app icon picker's.
- */
 @Composable
 private fun PaletteOption(
     palette: ColorPalette,

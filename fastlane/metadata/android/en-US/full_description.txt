@@ -1,0 +1,35 @@
+Abstrak is an open-source audiobook player for Audiobookshelf, the self-hosted audiobook server. Sign in to your own server, browse your audiobook libraries, and listen, streaming or offline, with your progress and bookmarks kept in sync.
+
+You need an Audiobookshelf server and an account on it. Abstrak plays audiobooks; podcasts and e-books aren't supported yet.
+
+Listen
+• Background playback with notification, lock-screen, headset and Bluetooth controls
+• Chapter navigation, speeds from 0.5x to 4x, and a sleep timer (minutes or end of chapter)
+• Skip buttons that jump as far as you choose
+• Bookmarks in one tap, from Now Playing or the notification
+
+Stay in sync
+• Your place is saved as you listen and synced with your server
+• Progress made offline reaches the server once you're back online, and the most recent listen wins across devices
+• Bookmarks sync with your Audiobookshelf account
+
+Listen offline
+• Download whole books or single chapters, on Wi-Fi only if you like
+• Auto-delete the chapters you've finished
+• An offline mode makes the app act as if there were no network
+
+Browse
+• Home picks up where you left off, with the time left in each book
+• Your library as a grid or a list, and search across all your libraries
+• Book details with the description, narrators, series, genres, chapters and bookmarks, themed from the cover
+
+Make it yours
+• Material 3 Expressive design with seven color palettes and three contrast levels
+• Wallpaper colors on Android 12 and later, light and dark themes, and a pure-black option
+• A choice of app icons
+
+Works with your setup
+• Custom request headers, client certificates and a custom user agent for servers behind a reverse proxy
+• An opt-in for servers with self-signed certificates
+
+Abstrak is open source under the MIT License. It is an independent project and isn't affiliated with or endorsed by the Audiobookshelf project.

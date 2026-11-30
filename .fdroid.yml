@@ -1,0 +1,30 @@
+Categories:
+  - Audiobook
+License: MIT
+AuthorName: Shubh Patel
+SourceCode: https://github.com/evoionosp/abstrak-android
+IssueTracker: https://github.com/evoionosp/abstrak-android/issues
+Changelog: https://github.com/evoionosp/abstrak-android/releases
+
+AutoName: Abstrak
+
+RepoType: git
+Repo: https://github.com/evoionosp/abstrak-android.git
+
+Builds:
+  - versionName: 0.1.0-foss-release
+    versionCode: 100
+    commit: v0.1.0
+    subdir: app
+    gradle:
+      - foss
+    prebuild:
+      - sed -i -e '/foojay-resolver-convention/d' ../settings.gradle.kts
+      - sed -i -e '/^play-/d' ../gradle/libs.versions.toml
+      - sed -i -e '/libs\.play\./d' build.gradle.kts
+
+AutoUpdateMode: Version +-foss-release v%v
+UpdateCheckMode: Tags ^v\d+\.\d+\.\d+$
+UpdateCheckData: gradle/libs.versions.toml|versionCode\s*=\s*"(\d+)"|.|versionName\s*=\s*"(\d+\.\d+\.\d+)"
+CurrentVersion: 0.1.0
+CurrentVersionCode: 100

@@ -33,13 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-/**
- * A list row that picks one of a few [options] from a Material 3 Expressive dropdown menu: its
- * headline and supporting text, with the selected option at its end. Tapping anywhere on the row
- * opens the menu under that option, the selected one highlighted and checked.
- * [optionDescription], when given, is what screen readers say for an option ("15 seconds" for
- * "15s").
- */
+/** [optionDescription], when given, is what screen readers say for an option ("15 seconds" for "15s"). */
 @Composable
 fun <T> DropdownListItem(
     headline: String,

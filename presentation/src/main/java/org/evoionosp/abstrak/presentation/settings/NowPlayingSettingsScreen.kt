@@ -14,7 +14,6 @@ import org.evoionosp.abstrak.presentation.designsystem.component.list.DropdownLi
 import org.evoionosp.abstrak.presentation.designsystem.component.list.GroupDivider
 import org.evoionosp.abstrak.presentation.designsystem.component.list.ListGroup
 
-/** The Now Playing settings page, opened from its row in Preferences. */
 @Composable
 fun NowPlayingSettingsRoute(
     onBackClick: () -> Unit,
@@ -32,7 +31,6 @@ fun NowPlayingSettingsRoute(
     )
 }
 
-/** How far Now Playing's skip buttons jump, once [state] has loaded. */
 @Composable
 fun NowPlayingSettingsScreen(
     state: NowPlayingSettingsUiState?,
@@ -42,7 +40,7 @@ fun NowPlayingSettingsScreen(
     miniTrailPadding: Dp = 0.dp,
 ) {
     SettingsScaffold(
-        title = stringResource(R.string.preferences_now_playing),
+        title = stringResource(R.string.preferences_playback),
         onBack = onBackClick,
         modifier = modifier,
         miniTrailPadding = miniTrailPadding,

@@ -22,10 +22,6 @@ import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.sheet.AbstrakBottomSheet
 
-/**
- * The library's sync status in full, and the switch to use the app offline, as a Material 3
- * Expressive segmented list.
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LibrarySyncSheet(

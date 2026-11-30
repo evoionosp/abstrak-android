@@ -38,7 +38,6 @@ interface BookmarkDao {
     @Delete
     suspend fun deleteAll(entities: List<BookmarkEntity>)
 
-    /** Marks a change the server took as done, unless the bookmark changed again since it was sent. */
     @Query(
         """
         UPDATE bookmarks SET syncState = 'SYNCED'
@@ -53,7 +52,6 @@ interface BookmarkDao {
         sentChangedAtMillis: Long,
     ): Int
 
-    /** Drops a bookmark once its change is settled, unless it changed again since it was sent. */
     @Query(
         """
         DELETE FROM bookmarks

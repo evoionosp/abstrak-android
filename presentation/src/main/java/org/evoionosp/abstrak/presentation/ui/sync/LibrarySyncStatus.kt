@@ -16,7 +16,6 @@ import org.evoionosp.abstrak.domain.library.sync.SyncFreshness
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.theme.extendedColors
 
-/** How the library's sync status looks: offline, syncing now, or how fresh the last sync is. */
 enum class LibrarySyncTone {
     OFFLINE,
     SYNCING,
@@ -25,7 +24,6 @@ enum class LibrarySyncTone {
     OUTDATED,
 }
 
-/** What the library's sync status says about the last sync. */
 sealed interface LibrarySyncLabel {
     data object Syncing : LibrarySyncLabel
 
@@ -51,11 +49,7 @@ data class LibrarySyncStatusModel(
     val label: LibrarySyncLabel,
 )
 
-/**
- * The library's sync status. Offline (no network, or offline mode on) it is neutral whatever the
- * last sync, since nothing can sync; otherwise a running sync shows as such, and the time since the
- * last successful sync picks the look and the words.
- */
+/** Offline, the status is neutral whatever the last sync, since nothing can sync. */
 fun librarySyncStatusModel(
     syncStatus: SyncStatus,
     isOnline: Boolean,
@@ -96,7 +90,6 @@ private fun syncedAgoLabel(
     }
 }
 
-/** What the status says: "Offline · " before the last sync while offline. */
 @Composable
 fun LibrarySyncStatusModel.text(): String {
     val status = label.text()

@@ -120,7 +120,6 @@ class BookDetailsViewModelTest {
             AudiobookTrack(4, 240, 60, "Track 4", "https://example.com/4.mp3", "audio/mpeg"),
         )
 
-    /** The app's scope: it outlives the view model, as the real one does. */
     private val appScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(dispatcher.scheduler))
 
     @Before
@@ -771,6 +770,7 @@ class BookDetailsViewModelTest {
                     ),
                     loaded.info,
                 )
+                assertEquals(listOf("Frank Herbert"), loaded.authors)
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -833,7 +833,6 @@ class BookDetailsViewModelTest {
             }
             harness.viewModel.viewModelScope.cancel()
             gate.complete(Unit)
-            // the save finished, and offered its Undo, after the page was gone
             assertEquals(
                 UiText.Resource(R.string.book_details_marked_finished),
                 harness.snackbar.messages
@@ -853,7 +852,6 @@ class BookDetailsViewModelTest {
                 awaitSatisfying { it.audiobook != null && it.totalSeconds > 0 }
                 harness.viewModel.markFinished()
                 awaitSatisfying { it.isFinished }
-                // the record from before Mark finished: in progress at 2:00
                 answer.complete(PlaybackProgress(120.0, 300.0, isFinished = false, lastUpdateMillis = 1L))
                 advanceUntilIdle()
                 assertTrue(harness.viewModel.uiState.value.isFinished)
@@ -864,8 +862,7 @@ class BookDetailsViewModelTest {
     @Test
     fun `a progress fetch sent after Mark finished, while its save waits to be queued, can't undo it`() =
         runTest {
-            // the detail refresh is out when the listener taps Mark finished, whose save then waits
-            // behind another save on the network, so the fetch after the refresh finds nothing queued
+            // the refresh is out when Mark finished is tapped, and its save waits, so the fetch after the refresh finds nothing queued
             val refreshed = CompletableDeferred<DomainResult<Unit>>()
             val refresh = mockk<RefreshAudiobookDetailUseCase>()
             coEvery { refresh(any(), any(), any(), any()) } coAnswers { refreshed.await() }
@@ -875,7 +872,6 @@ class BookDetailsViewModelTest {
                 createHarness(
                     session = session,
                     refreshAudiobookDetail = refresh,
-                    // what the server had before the tap: in progress at 2:00
                     serverProgress = PlaybackProgress(120.0, 300.0, isFinished = false, lastUpdateMillis = NOW_MILLIS - 60_000L),
                     setBookPosition = setBookPosition,
                 )
@@ -956,7 +952,6 @@ class BookDetailsViewModelTest {
                     assertEquals(UiText.Resource(R.string.book_details_undo_not_saved), awaitItem().text)
                 }
                 coVerify { setBookPosition("lib-1", "book-1", 150.0, 300.0, null, true, SIGN_IN) }
-                // the change stands, so the page shows it again
                 awaitSatisfying { it.isFinished }
                 cancelAndIgnoreRemainingEvents()
             }

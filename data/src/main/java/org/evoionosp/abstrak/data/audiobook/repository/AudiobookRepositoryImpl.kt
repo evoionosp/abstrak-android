@@ -149,7 +149,6 @@ class AudiobookRepositoryImpl
                                 baseUrl = baseUrl,
                                 audiobookId = detail.audiobookId,
                             )
-                        // an answer for a session that has since ended has nothing left to update
                         database.withTransactionIfOwned(sessionOwnership, accessToken) {
                             audiobookDao.upsertAudiobooks(listOf(summary))
                             audiobookDetailDao.upsertDetail(detail)
@@ -194,8 +193,6 @@ class AudiobookRepositoryImpl
                     markSyncFailure(libraryId, CatalogError.CONNECTIVITY_UNAVAILABLE, accessToken)
                     return@withContext DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE)
                 }
-                // like every write for this refresh: none once its session no longer speaks for the
-                // signed-in account, so a refresh begun before a sign-out leaves no row behind
                 database.withTransactionIfOwned(sessionOwnership, accessToken) {
                     syncStateDao.upsert(
                         LibrarySyncStateEntity(
@@ -534,7 +531,6 @@ class AudiobookRepositoryImpl
                                     progress = ratio,
                                     isFinished = progress.isFinished,
                                     lastUpdate = progress.lastUpdateMillis.takeIf { it > 0L },
-                                    // a finishing save finished it when recorded, unless it says otherwise
                                     finishedAt =
                                         (progress.finishedAtMillis ?: progress.lastUpdateMillis)
                                             .takeIf { progress.isFinished && it > 0L },
@@ -559,10 +555,7 @@ class AudiobookRepositoryImpl
             }
         }
 
-        /**
-         * A 403 says this user may not have the book (any more), which no retry changes: like a
-         * 404 it turns the save down for good, rather than reading as a session to sign in again.
-         */
+        /** A 403 means the user may no longer have the book: like a 404, no retry changes it, so it isn't AUTH. */
         private fun saveProgressError(code: Int): CatalogError =
             when (code) {
                 401 -> CatalogError.AUTH
@@ -570,7 +563,6 @@ class AudiobookRepositoryImpl
                 else -> CatalogError.UNKNOWN
             }
 
-        /** Records [libraryId]'s refresh as failed, unless the session that made it is gone. */
         private suspend fun markSyncFailure(
             libraryId: String,
             error: CatalogError,

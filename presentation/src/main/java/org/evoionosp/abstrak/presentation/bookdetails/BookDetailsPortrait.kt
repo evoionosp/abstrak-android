@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookAbout
+import org.evoionosp.abstrak.presentation.bookdetails.components.BookCredits
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookDetailsTopBar
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookDetailsTopBarHeight
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookHeadline
@@ -40,11 +41,6 @@ import org.evoionosp.abstrak.presentation.ui.book.BookCoverBackdrop
 private val ListHorizontalPadding = 20.dp
 private val HeadlineTopSpacing = 24.dp
 
-/**
- * One scrolling page: the header (cover on its blurred glow, title, progress and actions), then
- * the book's chips (the chapters and bookmarks ones open their sheets) and description. The top
- * bar takes the title once the header's title scrolls under it.
- */
 @Composable
 internal fun BookDetailsPortrait(
     audiobook: Audiobook,
@@ -90,6 +86,16 @@ internal fun BookDetailsPortrait(
                     modifier = Modifier.padding(top = 16.dp),
                     contentPadding = PaddingValues(horizontal = ListHorizontalPadding),
                 )
+            }
+            if (state.authors.isNotEmpty() || state.info.narrators.isNotEmpty()) {
+                item(key = "credits", contentType = "credits") {
+                    BookCredits(
+                        authors = state.authors,
+                        narrators = state.info.narrators,
+                        modifier = Modifier.padding(top = 20.dp),
+                        contentPadding = PaddingValues(horizontal = ListHorizontalPadding),
+                    )
+                }
             }
             state.info.description?.let { description ->
                 item(key = "about", contentType = "about") {

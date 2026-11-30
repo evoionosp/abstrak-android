@@ -8,7 +8,6 @@ import org.evoionosp.abstrak.domain.bookmark.usecase.RefreshBookmarksUseCase
 import org.evoionosp.abstrak.domain.bookmark.usecase.RenameBookmarkUseCase
 import org.evoionosp.abstrak.domain.bookmark.usecase.RestoreBookmarkUseCase
 
-/** The bookmark use cases a screen works with, injected together. */
 class BookmarkInteractions
     @Inject
     constructor(

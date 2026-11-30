@@ -3,18 +3,10 @@ import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 
 /**
  * Most recently updated wins, by [PlaybackProgress.lastUpdateMillis] on both sides.
- *
- * The device's time is when the position was saved here, and every save sends that time to the
- * server as lastUpdate, so a record this device wrote compares on this device's own clock. A
- * record another client wrote carries that client's clock, or the server's when the client sent
- * none; skew between those clocks can only decide updates made within the skew of each other.
+ * Each record carries its writer's clock, so skew only decides updates made within the skew of each other.
  */
 object ProgressMerge {
-    /**
-     * The more recently updated of [device] and [server]. The device wins only when strictly
-     * newer: a tie, or an undated device record, keeps the server's, so an older device position
-     * is never sent over a more recent server one.
-     */
+    /** The device wins only when strictly newer: a tie, or an undated device record, keeps the server's. */
     fun newest(
         device: PlaybackProgress?,
         server: PlaybackProgress?,

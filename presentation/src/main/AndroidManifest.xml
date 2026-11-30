@@ -9,11 +9,8 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/AppTheme.Splash" />
 
-        <!--
-            The launcher entries, one per app icon (Settings > Appearance > App icon), all opening
-            MainActivity. Exactly one is enabled: Island Light by default, after that whichever
-            LauncherIconSwitcher enabled. They must follow MainActivity, their target.
-        -->
+        <!-- One alias per app icon; LauncherIconSwitcher keeps exactly one enabled.
+             They must follow MainActivity, their target. -->
         <activity-alias
             android:name=".launcher.IslandLight"
             android:enabled="true"

@@ -195,7 +195,6 @@ class AppearanceSettingsScreenTest {
 
     private fun palette(label: Int): SemanticsNodeInteraction = composeRule.onNode(hasText(string(label)) and isSelectable())
 
-    /** A color palette option, scrolled into view in the palette row first. */
     private fun colorPalette(label: Int): SemanticsNodeInteraction {
         composeRule
             .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))

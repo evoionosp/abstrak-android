@@ -40,7 +40,6 @@ sealed interface PlayerAction {
 
     data object CancelSleepTimer : PlayerAction
 
-    /** Bookmarks where playback is now. */
     data object AddBookmark : PlayerAction
 
     /** Goes to a bookmark, keeping play or pause as it was. */

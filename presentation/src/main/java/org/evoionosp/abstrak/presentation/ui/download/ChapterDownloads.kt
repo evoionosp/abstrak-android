@@ -14,7 +14,6 @@ import org.evoionosp.abstrak.domain.download.usecase.DeleteChapterDownloadUseCas
 import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
 
-/** A download the listener is asked to confirm deleting: one chapter's, or the whole book's. */
 sealed interface DeleteDownloadTarget {
     val name: String
     val bytes: Long
@@ -25,7 +24,6 @@ sealed interface DeleteDownloadTarget {
         override val bytes: Long,
         /** Other chapters in the same audio files, whose downloads go too. */
         val sharedWith: Int = 0,
-        /** The chapter's file is the whole book's, so deleting it deletes the book's download. */
         val removesWholeBook: Boolean = false,
     ) : DeleteDownloadTarget
 
@@ -35,7 +33,6 @@ sealed interface DeleteDownloadTarget {
     ) : DeleteDownloadTarget
 }
 
-/** What a chapter download action needs to know about the book: its chapters, tracks, length and download states. */
 data class ChapterDownloadBook(
     val chapters: List<AudiobookChapter>,
     val tracks: List<AudiobookTrack>,
@@ -43,10 +40,6 @@ data class ChapterDownloadBook(
     val states: List<DownloadUiState>,
 )
 
-/**
- * Downloading a book's chapters one at a time, the same on Book Details and in Now Playing: each
- * chapter's download state, and downloading, cancelling or deleting one.
- */
 class ChapterDownloads
     @Inject
     constructor(
@@ -56,10 +49,8 @@ class ChapterDownloads
         private val deleteChapterDownload: DeleteChapterDownloadUseCase,
         private val scopeCalculator: DownloadScopeCalculator,
     ) {
-        /** The book's track downloads, as they change. */
         fun observe(audiobookId: String): Flow<List<TrackDownload>> = observeBookDownloads(audiobookId)
 
-        /** Each chapter's download button. */
         fun states(
             chapters: List<AudiobookChapter>,
             tracks: List<AudiobookTrack>,
@@ -67,10 +58,7 @@ class ChapterDownloads
             totalSeconds: Double,
         ): List<DownloadUiState> = chapterDownloadUiStates(chapters, tracks, downloads, totalSeconds, scopeCalculator)
 
-        /**
-         * Carries out [action] for the book in [scope]: a download or a cancel starts at once, while
-         * a delete only returns what it would remove, for the screen to confirm before [delete].
-         */
+        /** A delete only returns its target, for the screen to confirm before calling [delete]. */
         fun onAction(
             scope: CoroutineScope,
             libraryId: String,
@@ -126,7 +114,6 @@ class ChapterDownloads
             book: ChapterDownloadBook,
         ): List<Int> = scopeCalculator.chapterTrackIndexes(chapterIndex, book.chapters, book.tracks, book.totalSeconds)
 
-        /** Deletes the chapter's downloaded files, once the listener has confirmed. */
         suspend fun delete(
             libraryId: String,
             audiobookId: String,

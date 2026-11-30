@@ -96,10 +96,7 @@ class SplashViewModel
             }
         }
 
-        /**
-         * Turns offline mode off and loads the catalog again: the way out of the startup error when
-         * offline mode is what kept the catalog from loading (a cache cleared while it was on).
-         */
+        /** The way out of the startup error when offline mode kept the catalog from loading. */
         fun turnOffOfflineModeAndRetry() {
             if (currentSession == null) return
             viewModelScope.launch {
@@ -164,7 +161,6 @@ class SplashViewModel
         }
 
         private companion object {
-            /** How long to wait for connectivity to follow offline mode turning off before trying anyway. */
             const val OFFLINE_MODE_SETTLE_MILLIS = 2_000L
         }
     }

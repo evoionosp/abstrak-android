@@ -7,10 +7,6 @@ import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.dialog.ConfirmDialog
 import org.evoionosp.abstrak.presentation.ui.format.formatStorageSize
 
-/**
- * Asks before deleting a book's or a chapter's download, saying when a chapter's file holds other
- * chapters too, or the whole book, since deleting it removes theirs.
- */
 @Composable
 fun DeleteDownloadTargetDialog(
     target: DeleteDownloadTarget,

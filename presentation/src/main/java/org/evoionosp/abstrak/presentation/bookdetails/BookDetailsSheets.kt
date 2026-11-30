@@ -5,18 +5,13 @@ import androidx.compose.runtime.Composable
 import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarksSheet
 import org.evoionosp.abstrak.presentation.ui.chapter.ChaptersSheet
 
-/** The sheets Book Details opens over the page. */
 enum class BookSheet {
     NONE,
     CHAPTERS,
     BOOKMARKS,
 }
 
-/**
- * The book's chapters or bookmarks, in the sheets Now Playing uses too. Picking a chapter or a
- * bookmark plays from it (asking first when that leaves the listener's place); bookmarks can't be
- * added here, only in Now Playing.
- */
+/** The chapters and bookmarks sheets Now Playing shows too; bookmarks can be added only in Now Playing. */
 @Composable
 internal fun BookDetailsSheets(
     openSheet: BookSheet,

@@ -213,7 +213,7 @@ class SyncPendingProgressUseCaseTest {
     @Test
     fun `a book turned down for good doesn't hold up the books behind it`() =
         runTest {
-            // a 403 now reads as NOT_FOUND: no retry would ever get it through
+            // a 403 reads as NOT_FOUND: no retry would ever get it through
             store.put("lib-1", "book-1", at(600.0, lastUpdateMillis = 5L))
             store.put("lib-1", "book-2", at(100.0, lastUpdateMillis = 6L))
             repository.saveProgressByBook = mapOf("book-1" to DomainResult.Failure(CatalogError.NOT_FOUND))
@@ -228,8 +228,7 @@ class SyncPendingProgressUseCaseTest {
         runTest {
             store.put("lib-1", "book-a", at(600.0, lastUpdateMillis = 5L))
             val expired = testSession().copy(accessTokenExpiresAtEpochSeconds = 1L)
-            // while the session is refreshed, the queue changes (another account's sign-in emptied
-            // it and queued its own): the list sent is the one there once the session is ready
+            // while the session refreshes, another account's sign-in empties the queue and queues its own
             val refreshing =
                 object : AuthRepository by FakeAuthRepository(LoginResult.Failure(AuthError.UNEXPECTED)) {
                     override suspend fun refreshSession(

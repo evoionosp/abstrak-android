@@ -68,7 +68,6 @@ internal fun PlayerFooterActions(
                 spacing = 4.dp,
                 onClick = { onOpenSheet(PlayerSheet.BOOKMARKS) },
             ) {
-                // filled once the book has bookmarks, like the official app
                 Icon(
                     imageVector = if (hasBookmarks) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                     contentDescription = null,

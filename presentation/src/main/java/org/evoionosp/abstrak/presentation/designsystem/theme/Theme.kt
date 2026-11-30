@@ -20,16 +20,9 @@ import com.materialkolor.material3.ktx.animateColorScheme
 /** How long the app's colors take to move to a new palette or contrast, as the MaterialKolor export animates them. */
 internal const val COLOR_SCHEME_ANIMATION_MILLIS = 300
 
-/** Whether this device can take the app's colors from the wallpaper, as Android 12 and later can. */
 @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
 fun isDynamicColorSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-/**
- * The app's Material 3 Expressive theme. Its colors are generated with MaterialKolor from
- * [colorPalette] at [contrastLevel], or taken from the wallpaper when [dynamicColor] is on and the
- * device supports it. [moonlessNight] is MaterialKolor's AMOLED mode in the dark theme. A new
- * palette, contrast or light and dark mode animates in when [animateColors] is on.
- */
 @Composable
 fun AbstrakTheme(
     themePreference: ThemePreference = ThemePreference.SYSTEM,

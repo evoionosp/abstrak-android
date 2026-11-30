@@ -25,10 +25,6 @@ import org.evoionosp.abstrak.presentation.ui.image.authorizedImageRequest
 /** How long the page waits for its cover before showing anyway and finishing in place. */
 internal const val BOOK_DETAILS_READY_TIMEOUT_MILLIS = 3_000L
 
-/**
- * Whether a page can show as it will look: once [colorsSettled] and [loadImages] has run, or after
- * [timeoutMillis] with whatever has loaded by then. Starts over for a new [key].
- */
 @Composable
 internal fun rememberPageReady(
     key: Any,
@@ -50,10 +46,7 @@ internal fun rememberPageReady(
     return (imagesLoaded && colorsSettled) || timedOut
 }
 
-/**
- * Loads [audiobook]'s cover, at [coverSize], and the backdrop drawn from it into memory, as the
- * page's images will ask for them, so the page draws both on its first frame.
- */
+/** Preloads the cover and backdrop as the page's images will request them, so both draw on the first frame. */
 @Composable
 internal fun rememberBookImagesLoader(
     audiobook: Audiobook,

@@ -20,7 +20,6 @@ data class SnackbarMessage(
     val action: SnackbarAction? = null,
 )
 
-/** A button on a snackbar ("Undo", "Rename") and what tapping it does. */
 class SnackbarAction(
     val label: UiText,
     val onAction: () -> Unit,
@@ -41,10 +40,7 @@ class SnackbarController
             queue.trySend(message)
         }
 
-        /**
-         * Drops every message still waiting and dismisses the one showing, with its action: after a
-         * logout, an Undo or Rename made for the account that left mustn't stay on screen.
-         */
+        /** After a logout, an Undo or Rename made for the account that left mustn't stay on screen. */
         fun clear() {
             while (queue.tryReceive().isSuccess) Unit
             clearCount.update { it + 1 }

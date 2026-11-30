@@ -11,7 +11,6 @@ import org.evoionosp.abstrak.domain.audiobook.usecase.SetBookPositionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetCurrentSessionUseCase
 import org.evoionosp.abstrak.playback.PlaybackConnection
 
-/** Where a book is: its position, and whether (and when) it was finished. */
 data class BookPlace(
     val positionSeconds: Double,
     val isFinished: Boolean,
@@ -25,14 +24,8 @@ data class BookPlaceMove(
 )
 
 /**
- * Moves a book from outside the player (Mark finished, Reset progress, Mark not finished) and back
- * (their Undo). The work runs in the app's scope, so leaving the screen that asked neither cancels
- * the save nor turns an Undo still on the snackbar into nothing. The player stops first when it has
- * the book, so its own saves don't follow. A move is made for the sign-in current when it's asked
- * for, and an Undo passes that sign-in back, so it can't act for whoever signed in since.
- *
- * The work runs on the main thread (the use cases it calls are main-safe), so the screen hears back
- * there, where its state lives, not on the app scope's background threads.
+ * Moves a book from outside the player and back (Undo) in the app's scope, so leaving the screen cancels neither.
+ * The work runs on the main thread (the use cases are main-safe), so the screen hears back where its state lives.
  */
 @Singleton
 class BookPlaceEditor
@@ -44,11 +37,7 @@ class BookPlaceEditor
         @param:Named("application_scope") private val scope: CoroutineScope,
         @param:Named("main") private val mainDispatcher: CoroutineDispatcher,
     ) {
-        /**
-         * Moves [audiobookId] from [from] to [place], for [signInKey] (an Undo's), else for whoever is
-         * signed in now; [onResult] hears on the main thread whether the change was kept, and for
-         * which sign-in.
-         */
+        /** Acts for [signInKey] (an Undo's), else for whoever is signed in now; [onResult] runs on the main thread. */
         fun move(
             libraryId: String,
             audiobookId: String,

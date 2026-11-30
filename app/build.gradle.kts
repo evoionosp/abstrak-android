@@ -17,6 +17,17 @@ val keystoreProperties =
         }
     }
 val hasReleaseSigning = keystorePropertiesFile.exists()
+
+// Both are literals in gradle/libs.versions.toml because F-Droid's update check reads them there.
+val appVersionName = libs.versions.versionName.get()
+val appVersionCode =
+    libs.versions.versionCode
+        .get()
+        .toInt()
+check(appVersionCode == versionCodeFor(appVersionName)) {
+    "gradle/libs.versions.toml: versionCode $appVersionCode doesn't match versionName $appVersionName; " +
+        "it should be ${versionCodeFor(appVersionName)} (major * 10000 + minor * 100 + patch)"
+}
 android {
     namespace = "org.evoionosp.abstrak"
     compileSdk =
@@ -33,13 +44,8 @@ android {
             libs.versions.targetSdk
                 .get()
                 .toInt()
-        // One more with every commit, so a build of a later commit updates an earlier one, here or
-        // in CI (whose jobs that build APKs check out the full history); without git history it
-        // falls back to the catalog's. A shallow clone counts only what it fetched: see below.
-        versionCode = commitCount() ?: libs.versions.versionCode
-            .get()
-            .toInt()
-        versionName = libs.versions.versionName.get()
+        versionCode = appVersionCode
+        versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -52,6 +58,19 @@ android {
             }
         }
     }
+    flavorDimensions += "distribution"
+    productFlavors {
+        // Google Play: the place for Play-only parts, such as the Android Auto declaration
+        create("play") {
+            dimension = "distribution"
+            versionNameSuffix = "-play"
+        }
+        // F-Droid and other open-source channels: free software only
+        create("foss") {
+            dimension = "distribution"
+            versionNameSuffix = "-foss"
+        }
+    }
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -59,6 +78,7 @@ android {
             isMinifyEnabled = false
         }
         release {
+            versionNameSuffix = "-release"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -136,40 +156,114 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 
-// A shallow clone (a CI checkout's default) counts only the commits it fetched, so an APK built from
-// one carries a versionCode far below the real count, 1 for a depth-1 checkout, and won't install
-// over a newer build. Say so when one is being built.
-if (isShallowClone() && gradle.startParameter.taskNames.any(::buildsAnApk)) {
-    logger.warn(
-        "w: This is a shallow clone, so the APK's versionCode (${commitCount()}) counts only the commits " +
-            "fetched, not the branch's. Run `git fetch --unshallow` first for an APK that updates others.",
-    )
+// Well-known proprietary SDKs, most of them on F-Droid's non-free list.
+val verifyFossDependencies =
+    tasks.register<VerifyFossDependenciesTask>("verifyFossDependencies") {
+        group = "verification"
+        description = "Fails when a proprietary library is on the foss release runtime classpath."
+        proprietaryGroups.set(
+            listOf(
+                "com.google.android.gms", // Google Play services
+                "com.google.firebase", // Firebase, Crashlytics included
+                "com.google.android.play", // Play Core, In-App Review and Updates, Integrity, Play delivery
+                "com.android.billingclient", // Play Billing
+                "com.android.installreferrer", // Play Install Referrer
+                "com.google.android.ump", // Google's User Messaging Platform
+                "com.google.android.libraries", // Places, Maps and Google's other Android SDKs
+                "com.google.android.wearable", // Wear OS's platform library
+                "com.google.mlkit", // ML Kit
+                "com.google.ads", // Google's ads SDKs, IMA included
+                "com.crashlytics.sdk.android", // Crashlytics before Firebase
+                "io.fabric.sdk.android", // Fabric
+                "com.huawei.hms", // Huawei Mobile Services
+                "com.huawei.agconnect", // Huawei AppGallery Connect
+                "com.amazon.device", // Amazon's device SDKs
+            ),
+        )
+        proprietaryModules.set(
+            listOf(
+                "androidx.media3:media3-cast", // Cast, through Play services
+                "androidx.media3:media3-datasource-cronet", // Cronet, through Play services
+                "androidx.media3:media3-exoplayer-ima", // Google's IMA ads SDK
+                "androidx.core:core-google-shortcuts", // Google shortcuts, through Play services
+                "androidx.credentials:credentials-play-services-auth", // sign-in through Play services
+                "androidx.navigation:navigation-dynamic-features", // Play Feature Delivery
+                "androidx.work:work-gcm", // Google Cloud Messaging
+            ),
+        )
+    }
+androidComponents {
+    onVariants(selector().withName("fossRelease")) { variant ->
+        verifyFossDependencies.configure {
+            rootComponent.set(variant.runtimeConfiguration.incoming.resolutionResult.rootComponent)
+        }
+    }
 }
 
-fun buildsAnApk(taskName: String): Boolean =
-    taskName.substringAfterLast(':').let { name ->
-        listOf("assemble", "bundle", "install", "package").any { name.startsWith(it) } || name == "build"
+fun versionCodeFor(versionName: String): Int {
+    val parts = Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(versionName)?.destructured
+    checkNotNull(parts) { "versionName $versionName isn't X.Y.Z" }
+    val (major, minor, patch) = parts.toList().map(String::toInt)
+    check(minor in 0..99 && patch in 0..99) { "versionName $versionName: minor and patch go from 0 to 99" }
+    return major * 10000 + minor * 100 + patch
+}
+
+abstract class VerifyFossDependenciesTask : DefaultTask() {
+    @get:Input
+    abstract val rootComponent: Property<ResolvedComponentResult>
+
+    @get:Input
+    abstract val proprietaryGroups: ListProperty<String>
+
+    @get:Input
+    abstract val proprietaryModules: ListProperty<String>
+
+    @TaskAction
+    fun verify() {
+        val groups = proprietaryGroups.get()
+        val modules = proprietaryModules.get().toSet()
+        val offenders = mutableListOf<String>()
+        val unresolved = mutableListOf<String>()
+        // breadth first, so each library is reported with the shortest path that brings it in
+        val visited = mutableSetOf<ComponentIdentifier>()
+        val queue = ArrayDeque(listOf(rootComponent.get() to emptyList<String>()))
+        while (queue.isNotEmpty()) {
+            val (component, path) = queue.removeFirst()
+            for (dependency in component.dependencies) {
+                if (dependency is UnresolvedDependencyResult) {
+                    unresolved += "${dependency.requested.displayName}: ${dependency.failure.message}"
+                    continue
+                }
+                val selected = (dependency as ResolvedDependencyResult).selected
+                if (!visited.add(selected.id)) continue
+                val id = selected.id
+                if (id is ModuleComponentIdentifier && isProprietary(id, groups, modules)) {
+                    val through = if (path.isEmpty()) "" else " (through ${path.joinToString(" > ")})"
+                    offenders += "${id.displayName}$through"
+                }
+                queue.addLast(selected to path + id.displayName)
+            }
+        }
+        if (unresolved.isNotEmpty()) {
+            throw GradleException(
+                "Can't check the foss release runtime classpath; these dependencies don't resolve:\n" +
+                    unresolved.joinToString("\n") { "  $it" },
+            )
+        }
+        if (offenders.isNotEmpty()) {
+            throw GradleException(
+                "The foss release runtime classpath holds proprietary libraries:\n" +
+                    offenders.sorted().joinToString("\n") { "  $it" } +
+                    "\nA proprietary library goes in the play flavor only, through playImplementation " +
+                    "(AGENTS.md, \"Build flavors\").",
+            )
+        }
+        logger.lifecycle("No proprietary library on the foss release runtime classpath (${visited.size} components).")
     }
 
-fun isShallowClone(): Boolean =
-    runCatching {
-        providers
-            .exec {
-                commandLine("git", "rev-parse", "--is-shallow-repository")
-                isIgnoreExitValue = true
-            }.standardOutput.asText
-            .get()
-            .trim() == "true"
-    }.getOrDefault(false)
-
-fun commitCount(): Int? =
-    runCatching {
-        providers
-            .exec {
-                commandLine("git", "rev-list", "--count", "HEAD")
-                isIgnoreExitValue = true
-            }.standardOutput.asText
-            .get()
-            .trim()
-            .toInt()
-    }.getOrNull()
+    private fun isProprietary(
+        id: ModuleComponentIdentifier,
+        groups: List<String>,
+        modules: Set<String>,
+    ): Boolean = groups.any { id.group == it || id.group.startsWith("$it.") } || "${id.group}:${id.module}" in modules
+}

@@ -17,7 +17,6 @@ import org.evoionosp.abstrak.presentation.designsystem.component.list.ListGroup
 import org.evoionosp.abstrak.presentation.designsystem.component.list.NavigationListItem
 import org.evoionosp.abstrak.presentation.designsystem.component.sheet.AbstrakBottomSheet
 
-/** The sheet the Home and Library profile button opens. */
 @Composable
 fun ProfileSheetRoute(
     onDismiss: () -> Unit,
@@ -34,10 +33,6 @@ fun ProfileSheetRoute(
     )
 }
 
-/**
- * Two rows: the account (its username over its server's address), which opens the Profile page,
- * and Preferences.
- */
 @Composable
 fun ProfileSheet(
     state: ProfileUiState,

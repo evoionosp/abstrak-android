@@ -91,10 +91,7 @@ class NowPlayingViewModel
                 .stateIn(viewModelScope, SharingStarted.Eagerly, PlayerPreferences())
         private val bookmarkList = BookmarkListController(bookmarks, viewModelScope, undoScope = appScope)
 
-        /**
-         * What adding or deleting a bookmark says ("Bookmark added · Rename", "Bookmark deleted · Undo"),
-         * shown in the bookmarks sheet while it's open, since the app's snackbar sits behind it.
-         */
+        /** Bookmark messages, shown in the bookmarks sheet while open: the app's snackbar sits behind it. */
         val bookmarkMessages: Flow<SnackbarMessage> = bookmarkList.messages
         private val playingBookId: Flow<String?> =
             playbackConnection.playbackState
@@ -109,7 +106,6 @@ class NowPlayingViewModel
         private val chapters = MutableStateFlow<List<AudiobookChapter>>(emptyList())
         private val tracks = MutableStateFlow<List<AudiobookTrack>>(emptyList())
 
-        /** A chapter download to delete once confirmed, with the book it was asked for. */
         private data class PendingChapterDelete(
             val libraryId: String,
             val audiobookId: String,
@@ -186,12 +182,10 @@ class NowPlayingViewModel
             playbackConnection.seekTo(positionMs)
         }
 
-        /** Skips ahead by the listener's chosen skip forward length. */
         fun seekForward() {
             playbackConnection.seekForward(preferences.value.skipForwardSeconds * MILLIS_PER_SECOND)
         }
 
-        /** Skips back by the listener's chosen skip backward length. */
         fun seekBackward() {
             playbackConnection.seekBackward(preferences.value.skipBackwardSeconds * MILLIS_PER_SECOND)
         }
@@ -224,11 +218,6 @@ class NowPlayingViewModel
             playbackConnection.cancelSleepTimer()
         }
 
-        /**
-         * Bookmarks where playback is now, offering to rename it right away. While the book loads
-         * there's no place in it yet (the player still holds the last one), so it says so instead,
-         * as the notification's button does.
-         */
         fun addBookmark() {
             val playback = playbackState.value
             val audiobook = playback.audiobook ?: return
@@ -265,10 +254,7 @@ class NowPlayingViewModel
             }
         }
 
-        /**
-         * Goes to a bookmark of the playing book, asking first when that would leave the listener's
-         * place; play or pause stays as it was.
-         */
+        /** Asks first when that would leave the listener's place; play or pause stays as it was. */
         fun openBookmark(bookmark: Bookmark) {
             val playback = playbackState.value
             if (playback.audiobook?.id != bookmark.audiobookId) return
@@ -322,10 +308,7 @@ class NowPlayingViewModel
             playbackConnection.skipToPreviousChapter(chapters.value)
         }
 
-        /**
-         * Goes to the start of a chapter of [audiobookId] picked in the chapters sheet, asking first
-         * when that would leave the listener's place.
-         */
+        /** Goes to [chapter]'s start, asking first when that would leave the listener's place. */
         fun playChapter(
             audiobookId: String,
             chapter: AudiobookChapter,
@@ -340,8 +323,7 @@ class NowPlayingViewModel
         fun dismissPlayFrom() = playFrom.dismiss()
 
         private fun goTo(target: PlayFrom) {
-            // a different book may have loaded, or be loading, while the question was open: the
-            // player checks the book it holds, not just the one shown
+            // a different book may have loaded, or be loading, while the question was open
             if (playbackState.value.audiobook?.id != target.audiobookId) return
             playbackConnection.seekToBookSeconds(target.seconds, expectedAudiobookId = target.audiobookId)
         }

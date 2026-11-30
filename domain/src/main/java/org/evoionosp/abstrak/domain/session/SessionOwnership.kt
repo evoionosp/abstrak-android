@@ -1,10 +1,8 @@
 package org.evoionosp.abstrak.domain.session
 
 /**
- * Whether a request made with an access token still speaks for the signed-in account. Server data
- * a request brings back is written only while it does: once the user signs out or someone else
- * signs in, a slow response is dropped instead of filling the emptied database with the previous
- * account's data.
+ * Whether a request's access token still speaks for the signed-in account. Server data is written only
+ * while it does, so a slow response after a sign-out or another sign-in is dropped.
  */
 fun interface SessionOwnership {
     suspend fun isCurrent(accessToken: String): Boolean

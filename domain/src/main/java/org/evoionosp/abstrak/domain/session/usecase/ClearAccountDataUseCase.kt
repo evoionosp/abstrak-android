@@ -9,12 +9,8 @@ import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
 import org.evoionosp.abstrak.domain.session.LogoutStep
 
 /**
- * Removes everything on the device that belongs to an account: its downloads, cached covers, and
- * the catalog with the progress and bookmarks not yet sent. Run by a logout, and by a sign-in to
- * another account, whose library must not show the last one's books or send its changes. Every
- * step runs even when one fails; the failed ones come back. The catalog is cleared under
- * [AccountDataLock], so a progress save already writing finishes first and one that comes after
- * finds its session gone.
+ * Removes an account's data from the device; every step runs even when one fails, and the failed ones come back.
+ * The catalog is cleared under [AccountDataLock], so a progress save already writing finishes first.
  */
 class ClearAccountDataUseCase
     @Inject
@@ -36,7 +32,6 @@ class ClearAccountDataUseCase
         }
     }
 
-/** Runs [action], recording [step] as failed when it throws; cancellation still cancels. */
 internal suspend fun runStep(
     step: LogoutStep,
     failedSteps: MutableList<LogoutStep>,

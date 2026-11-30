@@ -65,8 +65,7 @@ object PlaybackModule {
         ExoPlayer
             .Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-            // Speech takes audio focus: another app's sound or a call pauses it rather than ducking
-            // it, and it resumes after a short interruption.
+            // Speech pauses rather than ducks for another app's sound or a call, and resumes after a short one.
             .setAudioAttributes(
                 AudioAttributes
                     .Builder()
@@ -77,7 +76,6 @@ object PlaybackModule {
             )
             // unplugging headphones or a Bluetooth headset pauses instead of playing out loud
             .setHandleAudioBecomingNoisy(true)
-            // keeps the CPU and Wi-Fi awake while streaming with the screen off
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 }

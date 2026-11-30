@@ -8,9 +8,8 @@ interface DownloadRepository {
     fun observeTrackDownloads(audiobookId: String): Flow<List<TrackDownload>>
 
     /**
-     * The book's tracks that play from the device: downloaded, still there and readable, and still
-     * the version the server has. Downloading the book or a chapter fetches the rest again. No
-     * default: a finished row alone doesn't say a track can play.
+     * The book's tracks that play from the device: downloaded, still there and readable, and the server's version.
+     * No default: a finished row alone doesn't say a track can play.
      */
     suspend fun usableTrackIndexes(audiobookId: String): Set<Int>
 

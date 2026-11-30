@@ -4,7 +4,6 @@ import org.evoionosp.abstrak.data.bookmark.local.BookmarkEntity
 import org.evoionosp.abstrak.data.bookmark.local.BookmarkSyncState
 import org.evoionosp.abstrak.data.bookmark.remote.dto.BookmarkDto
 
-/** A bookmark as the server lists it. */
 data class ServerBookmark(
     val audiobookId: String,
     val timeSeconds: Double,
@@ -24,11 +23,8 @@ data class BookmarkMergeResult(
 )
 
 /**
- * Lays the server's list over the device's. The server's copy replaces a synced bookmark, and a
- * synced one it no longer lists was deleted elsewhere. A change still waiting on the device wins
- * over the server's copy: a bookmark made here stays until the server takes it, a new title stays
- * until sent, and a deleted one never comes back. A rename or delete for a bookmark the server no
- * longer has is moot, so those go too.
+ * Lays the server's list over the device's. The server's copy replaces synced bookmarks; pending changes win,
+ * but only a pending create survives the server no longer listing its bookmark.
  */
 object BookmarkMerge {
     fun merge(

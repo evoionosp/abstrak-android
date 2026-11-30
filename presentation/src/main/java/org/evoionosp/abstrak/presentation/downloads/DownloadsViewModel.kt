@@ -110,7 +110,6 @@ class DownloadsViewModel
                     }
 
                     else -> {
-                        // each count with the plural of its own
                         snackbar.error(
                             UiText.Resource(
                                 R.string.downloads_delete_partly_failed,

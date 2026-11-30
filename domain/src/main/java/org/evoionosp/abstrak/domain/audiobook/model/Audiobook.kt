@@ -10,4 +10,8 @@ data class Audiobook(
     val durationInSeconds: Long?,
     val progressSeconds: Double? = null,
     val hasAudio: Boolean = true,
-)
+) {
+    companion object {
+        const val UNKNOWN_AUTHOR = "Unknown Author"
+    }
+}

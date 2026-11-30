@@ -1,6 +1,5 @@
 package org.evoionosp.abstrak.presentation.bookdetails.components
 
-import android.icu.text.ListFormatter
 import android.icu.text.MeasureFormat
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
@@ -46,10 +45,6 @@ import org.evoionosp.abstrak.presentation.designsystem.theme.extendedColors
 import org.evoionosp.abstrak.presentation.ui.book.BookCover
 import org.evoionosp.abstrak.presentation.ui.book.BookProgressBar
 
-/** Up to this many narrators are named; more are counted. */
-private const val NAMED_NARRATORS = 2
-
-/** The cover, lifted off the glow behind it. */
 @Composable
 internal fun BookHeroCover(
     audiobook: Audiobook,
@@ -68,7 +63,7 @@ internal fun BookHeroCover(
     )
 }
 
-/** Title, subtitle, author, and who reads it. */
+/** Title and subtitle. Who wrote the book and who reads it are in its credits, under the chips. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun BookHeadline(
@@ -100,54 +95,9 @@ internal fun BookHeadline(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = audiobook.author,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
-            textAlign = textAlign,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        narratorsLabel(info.narrators)?.let { narrators ->
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = stringResource(R.string.book_details_read_by, narrators),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = textAlign,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 
-@Composable
-private fun narratorsLabel(narrators: List<String>): String? =
-    when {
-        narrators.isEmpty() -> {
-            null
-        }
-
-        narrators.size <= NAMED_NARRATORS + 1 -> {
-            // "A, B, and C" as the language joins a list
-            ListFormatter.getInstance().format(narrators)
-        }
-
-        else -> {
-            stringResource(
-                R.string.book_details_more_narrators,
-                narrators.take(NAMED_NARRATORS).joinToString(", "),
-                narrators.size - NAMED_NARRATORS,
-            )
-        }
-    }
-
-/**
- * How far the listener is: the progress bar, the percent and chapter, and the time left. A book
- * never started shows nothing; a finished one says so.
- */
 @Composable
 internal fun BookProgressSummary(
     state: BookDetailsUiState,
@@ -247,10 +197,7 @@ internal fun shortDuration(seconds: Double): String? {
     }
 }
 
-/**
- * A book's length as TalkBack should say it, in the locale's own words: "9 hours, 12 minutes",
- * where the screen shows "9h 12m", which speech engines may read as letters or meters.
- */
+/** For TalkBack: "9 hours, 12 minutes", as speech engines may read "9h 12m" as letters or meters. */
 @Composable
 internal fun spokenDuration(seconds: Double): String? {
     val (hours, minutes) = bookLength(seconds.roundToInt().toLong()) ?: return null

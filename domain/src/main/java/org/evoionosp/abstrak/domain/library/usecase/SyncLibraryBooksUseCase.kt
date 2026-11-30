@@ -22,10 +22,7 @@ class SyncLibraryBooksUseCase
     ) {
         private val mutex = Mutex()
 
-        /**
-         * Refreshes [libraryId]'s books when a sync is due by [LibrarySyncPolicy], or always when
-         * [force]d. Returns null when it was not due.
-         */
+        /** Refreshes [libraryId]'s books when due by [LibrarySyncPolicy] or [force]d; null when not due. */
         suspend operator fun invoke(
             baseUrl: String,
             accessToken: String,

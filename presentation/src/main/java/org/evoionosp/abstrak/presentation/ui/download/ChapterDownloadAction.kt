@@ -1,6 +1,5 @@
 package org.evoionosp.abstrak.presentation.ui.download
 
-/** What a chapter's download button asks for, by the chapter's index in the book. */
 sealed interface ChapterDownloadAction {
     val index: Int
 

@@ -2,7 +2,6 @@ package org.evoionosp.abstrak.data.bookmark.remote.dto
 
 import com.google.gson.annotations.SerializedName
 
-/** The part of `GET /api/me` (the signed-in user) that carries their bookmarks, every book's. */
 data class MeBookmarksDto(
     @SerializedName("bookmarks")
     val bookmarks: List<BookmarkDto>? = null,

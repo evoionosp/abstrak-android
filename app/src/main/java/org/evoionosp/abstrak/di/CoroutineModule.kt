@@ -23,15 +23,11 @@ object CoroutineModule {
     @Named("default")
     fun provideDefaultDispatcher(): CoroutineDispatcher = Dispatchers.Default
 
-    /** The main thread, for work a screen's state hears back from (as `viewModelScope` runs). */
     @Provides
     @Named("main")
     fun provideMainDispatcher(): CoroutineDispatcher = Dispatchers.Main.immediate
 
-    /**
-     * Work that outlives the screen that asked for it (a change and its Undo, a delete). One that
-     * fails unexpectedly is logged rather than crashing the app, and the rest carry on.
-     */
+    /** Work that outlives the screen that asked for it; a failed job is logged and the rest carry on. */
     @Provides
     @Singleton
     @Named("application_scope")

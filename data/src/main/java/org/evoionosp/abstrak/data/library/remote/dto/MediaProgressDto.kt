@@ -25,18 +25,10 @@ data class UpdateProgressRequestDto(
     val progress: Double,
     @SerializedName("isFinished")
     val isFinished: Boolean,
-    /**
-     * When the position was recorded on this device, Unix epoch milliseconds. Audiobookshelf
-     * keeps it as the progress lastUpdate instead of the time the request arrives; null (Gson
-     * omits it) lets the server stamp its own time.
-     */
+    /** When the position was recorded (epoch millis); the server keeps it, and null lets it stamp its own time. */
     @SerializedName("lastUpdate")
     val lastUpdate: Long? = null,
-    /**
-     * When the book was finished, for a save that finishes it: Audiobookshelf keeps it as the
-     * progress finishedAt instead of the time the request arrives, so a book finished offline
-     * keeps when it was. Null (omitted) lets the server stamp its own time.
-     */
+    /** When a finishing save finished the book; the server keeps it, and null lets it stamp its own time. */
     @SerializedName("finishedAt")
     val finishedAt: Long? = null,
 )

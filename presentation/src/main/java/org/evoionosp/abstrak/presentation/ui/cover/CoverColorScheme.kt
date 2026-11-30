@@ -18,11 +18,6 @@ import org.evoionosp.abstrak.presentation.designsystem.theme.colorMode
 import org.evoionosp.abstrak.presentation.ui.image.CoverArt
 import org.evoionosp.abstrak.presentation.ui.image.rememberAuthorizedImageRequest
 
-/**
- * The colors for a cover (Now Playing, Book Details): a whole scheme MaterialKolor generates from the cover's seed in
- * the Vibrant style, or in Monochrome when the cover has no color to seed from, matching the app's
- * light or dark mode, contrast and AMOLED mode (Moonless Night).
- */
 internal fun coverColorScheme(
     art: ArtColors,
     isDark: Boolean,
@@ -38,9 +33,7 @@ internal fun coverColorScheme(
         specVersion = ColorSpec.SpecVersion.SPEC_2025,
     )
 
-/** A cover's color scheme as it is worked out. */
 internal sealed interface CoverScheme {
-    /** The cover's colors are still being pulled. */
     data object Pending : CoverScheme
 
     /** Worked out: [scheme] from the cover's colors, or null when the cover gives none. */
@@ -49,10 +42,6 @@ internal sealed interface CoverScheme {
     ) : CoverScheme
 }
 
-/**
- * A whole color scheme from [cover]'s colors, at the app's light or dark mode, contrast and
- * Moonless Night, worked out off the main thread: [CoverScheme.Pending] until then.
- */
 @Composable
 internal fun rememberCoverScheme(cover: CoverArt): CoverScheme {
     val colorMode = MaterialTheme.colorMode
@@ -82,10 +71,6 @@ internal fun rememberCoverScheme(cover: CoverArt): CoverScheme {
     return coverScheme
 }
 
-/**
- * [scheme] as the page's colors, falling back to the app's own while there is none, animating
- * whenever it changes after that (a new cover, light or dark, contrast).
- */
 @Composable
 internal fun animateCoverColorScheme(scheme: CoverScheme): ColorScheme =
     animateColorScheme(

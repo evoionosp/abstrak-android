@@ -8,7 +8,6 @@ import org.evoionosp.abstrak.domain.bookmark.repository.BookmarkRepository
 import org.evoionosp.abstrak.domain.bookmark.repository.BookmarkSyncResult
 import org.evoionosp.abstrak.domain.bookmark.sync.BookmarkSyncScheduler
 
-/** Bookmarks in memory: visible ones in [bookmarks], with a flag for changes not yet sent. */
 class FakeBookmarkRepository(
     initial: List<Bookmark> = emptyList(),
 ) : BookmarkRepository {

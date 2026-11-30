@@ -1,6 +1,5 @@
 package org.evoionosp.abstrak.domain.library.sync
 
-/** How fresh a library's books are, by the time since they last synced. */
 enum class SyncFreshness {
     /** Synced within the last [LibrarySyncPolicy.INTERVAL_MILLIS]. */
     RECENT,
@@ -12,20 +11,13 @@ enum class SyncFreshness {
     OUTDATED,
 }
 
-/**
- * When the library syncs on its own. A library's books (and the library list with them) sync at
- * most once per [INTERVAL_MILLIS] by themselves (app start, return to the app, network back, library
- * switch, search); a pull to refresh syncs them at any time.
- */
+/** Automatic syncs run at most once per [INTERVAL_MILLIS]; a pull to refresh syncs at any time. */
 object LibrarySyncPolicy {
     const val INTERVAL_MILLIS: Long = 24L * 60 * 60 * 1000
 
     const val OUTDATED_AFTER_MILLIS: Long = 2 * INTERVAL_MILLIS
 
-    /**
-     * Whether an automatic sync should run: the library never synced, last synced at least
-     * [INTERVAL_MILLIS] ago, or the clock has moved back before its last sync.
-     */
+    /** Due when never synced, synced [INTERVAL_MILLIS] ago or more, or the clock moved back before the last sync. */
     fun isDue(
         lastSyncedAtMillis: Long?,
         nowMillis: Long,

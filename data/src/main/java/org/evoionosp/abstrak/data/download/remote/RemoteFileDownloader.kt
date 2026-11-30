@@ -140,8 +140,7 @@ class RemoteFileDownloader
                         if (resuming && answered.rangeStart() != resumeFrom) {
                             return@coroutineScope null
                         }
-                        // A server that answers a resume for a file that has changed since (ignoring
-                        // If-Range) would splice two versions together: start over instead.
+                        // A server ignoring If-Range would splice two versions of a changed file: start over instead.
                         if (resuming && contradicts(resumeValidators, answered)) {
                             return@coroutineScope null
                         }

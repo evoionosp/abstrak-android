@@ -3,7 +3,6 @@ package org.evoionosp.abstrak.domain.bookmark.repository
 import kotlinx.coroutines.flow.Flow
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 
-/** How a run of sending (and reading) bookmarks went. */
 enum class BookmarkSyncResult {
     DONE,
 
@@ -14,10 +13,7 @@ enum class BookmarkSyncResult {
     SIGNED_OUT,
 }
 
-/**
- * The listener's bookmarks, kept on the device first: every change saves at once, offline too,
- * and waits to be sent to the server ([sync]).
- */
+/** Bookmarks kept on the device first: every change saves at once, offline too, and waits for [sync]. */
 interface BookmarkRepository {
     /** A book's bookmarks in order through the book, leaving out ones waiting to be deleted. */
     fun observeBookmarks(audiobookId: String): Flow<List<Bookmark>>
@@ -45,13 +41,9 @@ interface BookmarkRepository {
     /** Brings back a bookmark the listener just deleted (Undo). */
     suspend fun restoreBookmark(bookmark: Bookmark)
 
-    /** Whether any change made on the device is still waiting to reach the server. */
     suspend fun hasPendingChanges(): Boolean
 
-    /**
-     * Sends the changes made on the device to the server, oldest first, then, with [pull] and
-     * once all of them went through, reads every bookmark back from it.
-     */
+    /** Sends the device's changes, oldest first; with [pull], once all went through, reads every bookmark back. */
     suspend fun sync(
         baseUrl: String,
         accessToken: String,

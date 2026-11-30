@@ -162,7 +162,6 @@ class DownloadRepositoryImplTest {
     @Test
     fun `a download that can't play any more downloads again`() =
         runTest {
-            // finished, but its file is gone
             dao.upsert(testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.COMPLETED, localPath = "/gone/track_0.mp3"))
             repository.enqueueTracks("book-1", listOf(0), wifiOnly = false)
             assertEquals(listOf("QUEUED"), dao.getForBook("book-1").map { it.status })
@@ -827,7 +826,6 @@ class DownloadRepositoryImplTest {
                         localPath = playableFile(0),
                         trackIno = "111",
                     ),
-                    // its file is gone
                     testTrackDownloadEntity(trackIndex = 1, status = DownloadStatus.COMPLETED, localPath = "/gone/1.mp3"),
                     // the server has replaced the file it came from
                     testTrackDownloadEntity(

@@ -23,7 +23,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BookPlaceEditorTest {
-    /** Runs its coroutines through [delegate], and says whether one of them is running right now. */
     private class TrackingDispatcher(
         private val delegate: CoroutineDispatcher,
     ) : CoroutineDispatcher() {

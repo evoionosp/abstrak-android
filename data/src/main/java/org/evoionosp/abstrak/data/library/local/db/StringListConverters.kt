@@ -2,7 +2,6 @@ package org.evoionosp.abstrak.data.library.local.db
 
 import androidx.room.TypeConverter
 
-/** Short lists of names (narrators, genres) kept in one column, one per line. */
 class StringListConverters {
     @TypeConverter
     fun fromList(values: List<String>): String = values.joinToString(SEPARATOR)

@@ -20,11 +20,7 @@ sealed interface TokenRefreshResult {
 
     data object Retryable : TokenRefreshResult
 
-    /**
-     * The session the request belonged to was replaced by another sign-in (another account, or a
-     * logout and sign-in, even to the same one) while it was out: it must not be retried with the
-     * current session.
-     */
+    /** Another sign-in, even to the same account, replaced the request's session: never retry it with the new one. */
     data object Superseded : TokenRefreshResult
 }
 
@@ -47,8 +43,7 @@ class SessionRefreshCoordinator
                         ?: return@withLock TokenRefreshResult.LoggedOut
                 if (staleAccessToken != null && current.accessToken != staleAccessToken) {
                     // Another request already refreshed this sign-in's token: retry with the new one.
-                    // A token this sign-in never had belongs to a session since replaced, whose
-                    // request must not go out again for the one signed in now.
+                    // A token this sign-in never had is from a replaced session, whose request must not go out again.
                     return@withLock if (signInOf(staleAccessToken) == current.signInKey) {
                         TokenRefreshResult.Refreshed(current)
                     } else {

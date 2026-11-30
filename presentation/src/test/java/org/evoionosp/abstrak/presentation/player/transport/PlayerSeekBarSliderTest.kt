@@ -64,7 +64,7 @@ class PlayerSeekBarSliderTest {
         slider().performSemanticsAction(SemanticsActions.SetProgress) { it(0.5f) }
         composeRule.waitForIdle()
         slider().assert(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(0.5f, 0f..1f)))
-        // the position never moves (the seek was ignored): back to where playback is once the latch times out
+        // back to where playback is once the latch times out
         composeRule.mainClock.advanceTimeBy(SEEK_LATCH_TIMEOUT_MS + 500)
         composeRule.waitForIdle()
         slider().assert(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(0.1f, 0f..1f)))

@@ -1,20 +1,16 @@
 package org.evoionosp.abstrak.presentation.player
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -30,27 +26,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 
 /**
- * One line of text that never fades and never shows a sliced letter at rest. A line that fits stays
- * still. A longer one rests on its start, ellipsized, then scrolls its whole text through once, its
- * start coming back round a gap behind, and rests again; only while it moves does it clip at its
- * edges. With animations turned off on the device it stays ellipsized.
+ * One line that never fades or shows a sliced letter at rest: a long line rests ellipsized, then
+ * scrolls its text through once, clipping only while it moves. Lines sharing a [group] move together.
  */
 @Composable
 internal fun MarqueeText(
     text: String,
     style: TextStyle,
     modifier: Modifier = Modifier,
-    restMillis: Int = MarqueeTextDefaults.REST_MILLIS,
-    velocity: Dp = MarqueeTextDefaults.Velocity,
+    group: MarqueeGroup = rememberMarqueeGroup(),
     gap: Dp = MarqueeTextDefaults.Gap,
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
+    // this line's place in the group, for as long as it is composed
+    val key = remember { Any() }
+    DisposableEffect(group, key) { onDispose { group.remove(key) } }
     BoxWithConstraints(modifier = modifier) {
         val line =
             remember(text, style, density, layoutDirection) {
@@ -63,25 +57,14 @@ internal fun MarqueeText(
                     layoutDirection = layoutDirection,
                 )
             }
-        if (!constraints.hasBoundedWidth || line.size.width <= constraints.maxWidth) {
+        val fits = !constraints.hasBoundedWidth || line.size.width <= constraints.maxWidth
+        val distance = if (fits) null else line.size.width + with(density) { gap.toPx() }
+        SideEffect { group.update(key, text, distance) }
+        if (distance == null) {
             Text(text = text, style = style, maxLines = 1)
             return@BoxWithConstraints
         }
-        val distance = line.size.width + with(density) { gap.toPx() }
-        val offset = remember(text) { Animatable(0f) }
-        var isMoving by remember(text) { mutableStateOf(false) }
-        LaunchedEffect(text, distance) {
-            val animationsOff = coroutineContext[MotionDurationScale]?.scaleFactor == 0f
-            if (animationsOff) return@LaunchedEffect
-            val millisPerPx = 1_000f / with(density) { velocity.toPx() }
-            while (true) {
-                delay(restMillis.toLong())
-                isMoving = true
-                offset.animateTo(distance, tween((distance * millisPerPx).roundToInt(), easing = LinearEasing))
-                offset.snapTo(0f)
-                isMoving = false
-            }
-        }
+        val isMoving by remember(group, key, text, distance) { derivedStateOf { group.isMoving(key, text, distance) } }
         if (isMoving) {
             Spacer(
                 modifier =
@@ -93,7 +76,7 @@ internal fun MarqueeText(
                         .drawBehind {
                             val (first, second) =
                                 marqueeCopyStarts(
-                                    offset.value,
+                                    group.scrolled.coerceAtMost(distance),
                                     distance,
                                     line.size.width.toFloat(),
                                     size.width,
@@ -109,11 +92,7 @@ internal fun MarqueeText(
     }
 }
 
-/**
- * Where a scrolling line's two copies start, [offset] of the way through [distance] (the line's
- * width and the gap after it): the first moves off past its start edge, the second follows a gap
- * behind, and reaches the start just as the first is gone.
- */
+/** Where a scrolling line's two copies start, [offset] into [distance] (the line's width plus the gap). */
 internal fun marqueeCopyStarts(
     offset: Float,
     distance: Float,
@@ -129,12 +108,10 @@ internal fun marqueeCopyStarts(
     }
 
 internal object MarqueeTextDefaults {
-    /** How long a line that scrolls rests at its start, before each scroll. */
     const val REST_MILLIS = 3_000
 
-    /** How fast it scrolls, as the platform's marquee does. */
+    /** As fast as the platform's marquee scrolls. */
     val Velocity = 30.dp
 
-    /** The space between the end of the line and its start coming back round. */
     val Gap = 48.dp
 }

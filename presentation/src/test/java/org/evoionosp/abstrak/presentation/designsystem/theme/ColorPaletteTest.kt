@@ -267,11 +267,7 @@ class ColorPaletteTest {
     }
 
     private companion object {
-        /**
-         * How far apart two palettes' swatches must be, as the average color difference of their three
-         * colors. Seed #5B94E1 came out 6 from Hydrangea (4.8 in dark) and was left out; the closest
-         * pair kept, Hydrangea and Orchid, is 15.7 (13.6 in dark).
-         */
+        /** How far apart two palettes' swatches must be, as the average color difference of their three colors. */
         const val MIN_SWATCH_DISTANCE = 10.0
 
         /** The original green theme as Material Theme Builder exported it: role to (light, dark). */
