@@ -30,8 +30,7 @@ include(":data")
 include(":domain")
 include(":presentation")
 include(":playback")
-// Line coverage each module may not drop below: a few points under what it measured when set
-// (domain 98%, data 86%, playback 86%, presentation 83%, app 35%). Raise them as tests grow.
+// Never lower a floor to make CI pass; add tests instead.
 val coverageFloors =
     mapOf(
         ":domain" to 95,

@@ -30,19 +30,12 @@ internal const val MIN_SEED_CHROMA = 10.0
 
 private val artColorsCache = ConcurrentHashMap<Any, ArtColors>()
 
-/**
- * The colors MaterialKolor pulls from a cover.
- *
- * @property dominant The color covering most of the cover.
- * @property seed The color a theme for the cover is best built from, scored the way Android scores
- *   wallpapers, or null when the cover is all grays.
- */
+/** [seed] is scored the way Android scores wallpapers, or null when the cover is all grays. */
 internal data class ArtColors(
     val dominant: Color,
     val seed: Color?,
 )
 
-/** The colors of [request]'s image, pulled off the main thread once per image and remembered. */
 @Composable
 internal fun rememberArtColors(request: ImageRequest): ArtColors? = rememberArtColorsLoad(request).colors
 
@@ -52,7 +45,6 @@ internal data class ArtColorsLoad(
     val isDone: Boolean,
 )
 
-/** [rememberArtColors], telling apart colors still being pulled from an image that has none. */
 @Composable
 internal fun rememberArtColorsLoad(request: ImageRequest): ArtColorsLoad {
     val context = LocalContext.current
@@ -73,8 +65,7 @@ internal fun rememberArtColorsLoad(request: ImageRequest): ArtColorsLoad {
                                 .newBuilder()
                                 .allowHardware(false)
                                 .size(SAMPLE_DECODE_PX, SAMPLE_DECODE_PX)
-                                // a tiny decode, kept apart from the cover's own cache entry: the
-                                // colors are cached on their own, and it would replace the full cover
+                                // this tiny decode would replace the full cover in the memory cache
                                 .memoryCachePolicy(CachePolicy.DISABLED)
                                 .build(),
                         )
@@ -98,11 +89,7 @@ private fun artColorsOf(bitmap: Bitmap): ArtColors? {
     return artColorsOf(pixels)
 }
 
-/**
- * Pulls the colors from a cover's ARGB [pixels] with MaterialKolor, the way Android themes from a
- * wallpaper: [QuantizerCelebi] reduces the image to its main colors, and [Score] ranks them as
- * theme seeds. Pixels less than half opaque are left out; null when none is left.
- */
+/** Pulls the colors from a cover's ARGB [pixels] the way Android themes from a wallpaper. */
 internal fun artColorsOf(pixels: IntArray): ArtColors? {
     val opaque = pixels.filter { (it ushr ALPHA_SHIFT) >= MIN_OPAQUE_ALPHA }.toIntArray()
     val population = QuantizerCelebi.quantize(opaque, MAX_ART_COLORS)

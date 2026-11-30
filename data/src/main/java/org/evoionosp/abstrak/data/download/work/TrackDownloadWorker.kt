@@ -50,8 +50,7 @@ class TrackDownloadWorker(
                 applicationContext,
                 DownloadWorkerEntryPoint::class.java,
             )
-        // Offline mode holds downloads back, the tracks staying queued until it resumes them.
-        // Trying anyway would spend the retries every track gets on requests that cannot go out.
+        // Offline mode keeps the tracks queued until it resumes them; trying would spend their retries for nothing.
         if (entryPoint.offlineModeState().isEnabled.first()) return Result.success()
         val getValidSession = entryPoint.getValidSession()
         trySetForeground(foregroundInfo(audiobookId, doneCount = 0, totalCount = trackIndexes.size))
@@ -139,11 +138,7 @@ class TrackDownloadWorker(
         }
     }
 
-    /**
-     * Opens the app at the activity behind its launcher entry. The entry itself, which
-     * getLaunchIntentForPackage names, changes with the app icon, and a notification pointing
-     * at one that has since been switched off would open nothing.
-     */
+    /** Targets the activity, not its launcher entry: entries change with the app icon and may be switched off. */
     private fun appLaunchIntent(context: Context): Intent? {
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
         val activity =

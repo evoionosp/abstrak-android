@@ -378,7 +378,6 @@ private class ServerCheckFakeServerRepository(
         return pingResult
     }
 
-    // a server that answers its ping also says what it is
     override suspend fun getStatus(baseUrl: String): ServerCheckResult<ServerStatus> =
         if (pingResult ==
             ServerCheckResult.Success(true)

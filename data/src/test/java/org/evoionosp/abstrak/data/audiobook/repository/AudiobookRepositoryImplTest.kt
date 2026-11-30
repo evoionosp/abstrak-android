@@ -250,7 +250,6 @@ class AudiobookRepositoryImplTest {
                     ioDispatcher = testDispatcher,
                     sessionOwnership = SessionOwnership { false },
                 )
-            // neither the syncing row nor a failure's lands in the next account's data
             serverRule.enqueueJson(500, "{}")
             signedOut.refreshAudiobooks(serverRule.baseUrl(), "token", "lib1")
             connectivity.setConnected(false)

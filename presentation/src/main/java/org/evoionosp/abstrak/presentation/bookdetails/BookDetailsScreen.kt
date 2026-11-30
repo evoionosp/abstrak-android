@@ -49,7 +49,6 @@ import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadAction
 import org.evoionosp.abstrak.presentation.ui.image.CoverArt
 
 sealed interface BookDetailsAction {
-    /** Loads the book again after it failed. */
     data object Retry : BookDetailsAction
 
     data object Play : BookDetailsAction
@@ -64,7 +63,6 @@ sealed interface BookDetailsAction {
 
     data object DeleteBookDownload : BookDetailsAction
 
-    /** A chapter's download button in the chapters sheet. */
     data class ChapterDownload(
         val action: ChapterDownloadAction,
     ) : BookDetailsAction
@@ -93,12 +91,7 @@ sealed interface BookDetailsAction {
     ) : BookDetailsAction
 }
 
-/**
- * A book's page, in colors taken from its cover when [themeFromCover] (the Book cover theme
- * setting), else in the app's. Until the page can show as it will look (the book, its cover's
- * colors when it uses them, and its cover and backdrop images loaded), the back button and a big
- * loading indicator in the app's colors; then the page fades in, complete.
- */
+/** Shows the back button and a loading indicator until the book, its colors and its images are ready. */
 @Composable
 internal fun BookDetailsScreen(
     state: BookDetailsUiState,
@@ -173,7 +166,6 @@ internal fun BookDetailsScreen(
     }
 }
 
-/** The book isn't on the device and the server couldn't send it: what happened, and Retry. */
 @Composable
 private fun BookDetailsLoadFailed(
     onRetry: () -> Unit,
@@ -260,7 +252,6 @@ private fun BookDetailsThemedPage(
     }
 }
 
-/** The pull to refresh indicator's Expressive loading shape, in its colors, at four times its size. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun BookDetailsLoadingIndicator(modifier: Modifier = Modifier) {
@@ -273,20 +264,14 @@ private fun BookDetailsLoadingIndicator(modifier: Modifier = Modifier) {
 }
 
 internal object BookDetailsDefaults {
-    /** Four times the pull to refresh indicator, 192dp, for a whole page that is loading. */
     val LoadingIndicatorSize = LoadingIndicatorDefaults.ContainerWidth * 4
-
-    /** How long the ready page takes to fade in over the loading indicator. */
     const val REVEAL_MILLIS = 300
 
     private const val COVER_WIDTH_FRACTION = 0.68f
     private const val COVER_HEIGHT_FRACTION = 0.42f
     private val CoverMaxSize = 320.dp
 
-    /**
-     * The header's cover: most of a phone's width, held down by the window's height in landscape
-     * and capped on big screens.
-     */
+    /** Most of a phone's width, held down by the window's height in landscape and capped on big screens. */
     fun coverSize(
         windowWidth: Dp,
         windowHeight: Dp,

@@ -266,7 +266,6 @@ class LibraryRemoteMappersTest {
             .toDetailEntity(baseUrl = "https://host", fallbackLibraryId = "lib1", refreshedAtMillis = 1L)!!
             .description
         assertEquals("Just text.", description(html = null, plain = " Just text. "))
-        // an editor's empty paragraphs say nothing
         assertEquals("Just text.", description(html = "<p></p><div><br></div><p>&nbsp;</p>", plain = "Just text."))
         assertNull(description(html = "<p> </p>", plain = null))
         assertNull(description(html = null, plain = "  "))

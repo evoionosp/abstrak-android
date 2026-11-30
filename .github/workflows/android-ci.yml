@@ -28,7 +28,6 @@ jobs:
       - name: Android Lint
         if: ${{ !cancelled() }}
         run: ./gradlew $GRADLE_ARGS :app:lintPlayDebug :app:lintFossDebug
-      # foss is the F-Droid build: no proprietary library may reach its release runtime classpath
       - name: Foss dependencies
         if: ${{ !cancelled() }}
         run: ./gradlew $GRADLE_ARGS :app:verifyFossDependencies
@@ -53,8 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-build
-      # Robolectric's Android framework jar comes from Maven Central, which rate-limits CI runners
-      # (HTTP 429). Fetch it once through Gradle, retrying with a growing wait, before tests need it.
+      # Maven Central rate-limits CI runners (HTTP 429), so fetch Robolectric's jar once, with retries.
       - name: Fetch Robolectric's Android jar
         run: |
           for attempt in 1 2 3 4 5; do

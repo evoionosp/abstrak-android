@@ -18,9 +18,7 @@ val keystoreProperties =
     }
 val hasReleaseSigning = keystorePropertiesFile.exists()
 
-// The version is X.Y.Z (versionName) with versionCode = X * 10000 + Y * 100 + Z, Y and Z from 0 to 99:
-// 1.0.15 is 10015, 1.1.15 is 10115. Both are literals in gradle/libs.versions.toml, where F-Droid's
-// update check reads them, and the build fails when they disagree.
+// Both are literals in gradle/libs.versions.toml because F-Droid's update check reads them there.
 val appVersionName = libs.versions.versionName.get()
 val appVersionCode =
     libs.versions.versionCode
@@ -47,7 +45,6 @@ android {
                 .get()
                 .toInt()
         versionCode = appVersionCode
-        // the flavor and the build type each add theirs: 1.0.15-play-release, 1.0.15-foss-debug
         versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -159,9 +156,7 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 
-// foss is the F-Droid build and stays free software. verifyFossDependencies, which CI runs, fails
-// when its release runtime classpath holds a library from one of these groups (or a group below
-// one) or one of these modules: well-known proprietary SDKs, most of them on F-Droid's non-free list.
+// Well-known proprietary SDKs, most of them on F-Droid's non-free list.
 val verifyFossDependencies =
     tasks.register<VerifyFossDependenciesTask>("verifyFossDependencies") {
         group = "verification"
@@ -205,7 +200,6 @@ androidComponents {
     }
 }
 
-/** The versionCode for an X.Y.Z [versionName]: X * 10000 + Y * 100 + Z, with Y and Z from 0 to 99. */
 fun versionCodeFor(versionName: String): Int {
     val parts = Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(versionName)?.destructured
     checkNotNull(parts) { "versionName $versionName isn't X.Y.Z" }
@@ -214,12 +208,6 @@ fun versionCodeFor(versionName: String): Int {
     return major * 10000 + minor * 100 + patch
 }
 
-/**
- * Fails when a proprietary library is on the foss release runtime classpath: one whose group is in
- * [proprietaryGroups] or below one of them, or whose `group:name` is in [proprietaryModules]. The
- * failure names each one and the dependencies that bring it in. A dependency that doesn't resolve
- * fails it too, since it can't be checked.
- */
 abstract class VerifyFossDependenciesTask : DefaultTask() {
     @get:Input
     abstract val rootComponent: Property<ResolvedComponentResult>

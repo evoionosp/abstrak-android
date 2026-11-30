@@ -41,11 +41,8 @@ import kotlin.math.floor
 import kotlin.math.min
 
 /**
- * A Material 3 Expressive connected button group for picking one of a few options: joined buttons
- * with rounded outer ends. The selected one morphs into a primary pill with a check, the others
- * take the primary container, a lighter or darker tone of the same hue that stands out from a card
- * in light and dark themes alike. The selected button widens to make room for its check, and every label takes one
- * shared size that fits the row, so none breaks over two lines or differs from the others.
+ * Unselected buttons take the primary container, which stands out from a card in light and dark themes.
+ * Every label takes one shared size that fits the row, so none wraps or differs from the others.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -114,10 +111,7 @@ internal fun <T> ConnectedChoiceButtons(
     }
 }
 
-/**
- * The largest label size, up to [style]'s, at which the widest label fits both an unselected
- * button and the wider selected one beside its check, for a row [rowWidth] wide.
- */
+/** The largest size, up to [style]'s, at which the widest label fits a button, selected (beside its check) or not. */
 @Composable
 private fun rememberSharedLabelSize(
     labels: List<String>,

@@ -77,7 +77,6 @@ class MiniPlayerTest {
         )
     }
 
-    /** Two lines of different lengths used to drift apart, each on its own loop; they now move as one. */
     @Test
     fun `the chapter title and the book line start scrolling together, and the one through first waits for the other`() {
         show(chapterTitle = LONG_CHAPTER)
@@ -91,7 +90,6 @@ class MiniPlayerTest {
         val chapterStarts = starts(moving.map { it[0] })
         val bookStarts = starts(moving.map { it[1] })
         assertEquals("the lines start scrolling in the same frames", chapterStarts.take(2), bookStarts.take(2))
-        // the first scroll: each line moves once, the shorter one stopping first and resting until both start again
         val (first, second) = chapterStarts.take(2)
         val scroll = moving.subList(first, second)
         val runs = lines.indices.map { line -> runs(scroll.map { it[line] }) }
@@ -188,7 +186,7 @@ class MiniPlayerTest {
     }
 
     private companion object {
-        /** A sliver at each end of the line; a fade over its first and last 8% left this under half strength. */
+        /** A sliver at each end of the line; a fade over its first and last 8% would leave this under half strength. */
         const val EDGE = 0.04f
 
         /** A chapter title too long for the mini player, and not as long as the book line under it. */

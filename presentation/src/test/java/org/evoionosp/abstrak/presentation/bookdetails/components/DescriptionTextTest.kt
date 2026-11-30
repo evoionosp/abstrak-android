@@ -69,11 +69,9 @@ class DescriptionTextTest {
 
     @Test
     fun `plain text stays as written, its paragraphs and line breaks kept`() {
-        // a description cached before descriptions were kept as HTML, or a server's plain version
         val plain = "Dating back to the 6th century BC.\n\nThis is volume 7 of 12.\n(Summary by Chip)"
         assertEquals(plain, text(plain).text)
         assertEquals("a < b and c > d", text("a < b and c > d").text)
-        // entities in it are decoded, its line breaks still kept
         assertEquals("Tom & Jerry\nSecond line", text("Tom &amp; Jerry\nSecond line").text)
     }
 
@@ -103,7 +101,6 @@ class DescriptionTextTest {
             listOf("https://librivox.org/aesop" to "https://librivox.org/aesop"),
             text("Read more at https://librivox.org/aesop. Thanks!").links(),
         )
-        // an address that is a link's own text is that one link
         assertEquals(
             listOf("https://example.com" to "https://example.com"),
             text("<a href=\"https://example.com\">https://example.com</a>").links(),
@@ -132,7 +129,6 @@ class DescriptionTextTest {
         assertEquals(listOf("https://example.com/a"), urls("\u201Chttps://example.com/a\u201D\u2026"))
         assertEquals(listOf("HTTP://EXAMPLE.COM/A"), urls("HTTP://EXAMPLE.COM/A!"))
         assertEquals(listOf("https://a.com", "http://b.org/x"), urls("a https://a.com b http://b.org/x c"))
-        // where each one is
         val text = "see https://example.com."
         assertEquals(4..22, findWebLinks(text).single().range)
     }

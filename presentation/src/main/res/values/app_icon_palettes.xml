@@ -1,20 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    App icon palettes (Settings > Appearance > App icon). Every icon is the same Folded A,
-    src/main/app-icon/foreground_template.xml, in its own colors. A palette is the colors named
-    app_icon_<icon>_<facet>, plus app_icon_<icon>_background behind the A.
-
-    At build time, GenerateAppIconsTask (build.gradle.kts) turns each palette into
-    @drawable/app_icon_<icon>_foreground and the adaptive icon @mipmap/app_icon_<icon>. A new
-    icon also needs its launcher alias in AndroidManifest.xml and an AppIcon entry.
-
-    Light icons sit on white, dark icons on the dark theme's background (backgroundDark).
-
+    Each palette is app_icon_<icon>_<facet> plus app_icon_<icon>_background; GenerateAppIconsTask makes
+    the icons from them. A new icon also needs a launcher alias in AndroidManifest.xml and an AppIcon entry.
     Lint doesn't scan generated resources, so it reports these colors as unused; the generated
     icons use every one of them.
 -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="UnusedResources">
-    <!-- Island Light: the default icon. -->
     <color name="app_icon_island_light_background">#FFFFFF</color>
     <color name="app_icon_island_light_seam_underlay">#55808A</color>
     <color name="app_icon_island_light_left_stem">#3E764D</color>
@@ -26,7 +17,6 @@
     <color name="app_icon_island_light_right_foot">#B9E6F1</color>
     <color name="app_icon_island_light_diagonal_cross_fold">#55808A</color>
 
-    <!-- Island Dark -->
     <color name="app_icon_island_dark_background">#101510</color>
     <color name="app_icon_island_dark_seam_underlay">#8EBBC4</color>
     <color name="app_icon_island_dark_left_stem">#76B083</color>
@@ -38,7 +28,6 @@
     <color name="app_icon_island_dark_right_foot">#BBE8F3</color>
     <color name="app_icon_island_dark_diagonal_cross_fold">#8EBBC4</color>
 
-    <!-- Forest Light -->
     <color name="app_icon_forest_light_background">#FFFFFF</color>
     <color name="app_icon_forest_light_seam_underlay">#4D855A</color>
     <color name="app_icon_forest_light_left_stem">#3E764D</color>
@@ -50,7 +39,6 @@
     <color name="app_icon_forest_light_right_foot">#B0EDB9</color>
     <color name="app_icon_forest_light_diagonal_cross_fold">#4D855A</color>
 
-    <!-- Forest Dark -->
     <color name="app_icon_forest_dark_background">#101510</color>
     <color name="app_icon_forest_dark_seam_underlay">#86C091</color>
     <color name="app_icon_forest_dark_left_stem">#76B083</color>

@@ -127,7 +127,6 @@ fun LibraryScreen(
             },
         ) {
             LazyVerticalGrid(
-                // as many tiles a row as the width holds: three on a phone, more on wider screens
                 columns = LibraryGridCells,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding =

@@ -116,7 +116,6 @@ class BookmarkRepositoryImplTest {
                         val title = request.json().getString("title")
                         titles += title
                         if (titles.size == 1) {
-                            // renamed on the device while the create is on its way
                             kotlinx.coroutines.runBlocking {
                                 val sent = database.bookmarkDao().get("book", 252.0)!!
                                 database.bookmarkDao().upsert(
@@ -132,7 +131,6 @@ class BookmarkRepositoryImplTest {
                     }
                 }
             assertEquals(BookmarkSyncResult.DONE, sync())
-            // the first answer was for the old title, so the row wasn't settled by it: the next pass sent the rename
             assertEquals(listOf("Chapter 1 · 4:12", "Renamed mid-flight"), titles)
             assertEquals(BookmarkSyncState.SYNCED, row()?.syncState)
             assertEquals("Renamed mid-flight", row()?.title)

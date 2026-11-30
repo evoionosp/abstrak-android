@@ -62,7 +62,6 @@ import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 import org.evoionosp.abstrak.presentation.ui.message.UiText
 import org.evoionosp.abstrak.presentation.ui.model.creditedAuthorNames
 
-/** What the server says about a book beyond its title and author. */
 data class BookInfo(
     val description: String? = null,
     val subtitle: String? = null,
@@ -87,7 +86,6 @@ data class BookDetailsUiState(
     val finishedAtMillis: Long? = null,
     /** Whether this book is the one loaded in the player. */
     val isPlayingBook: Boolean = false,
-    /** Whether this book is playing now. */
     val isPlaying: Boolean = false,
     val currentChapterIndex: Int = -1,
     val totalSeconds: Double = 0.0,
@@ -96,7 +94,6 @@ data class BookDetailsUiState(
     val pendingDelete: DeleteDownloadTarget? = null,
     /** A chapter or bookmark to play from once the listener confirms leaving their place. */
     val pendingPlayFrom: PlayFrom? = null,
-    /** The bookmark whose rename dialog is open. */
     val bookmarkToRename: Bookmark? = null,
     /** Nothing to show: the book isn't on the device yet, and the server couldn't send it. */
     val loadFailed: Boolean = false,
@@ -108,8 +105,6 @@ data class BookDetailsUiState(
             else -> 0f
         }
     val hasProgress: Boolean = progressSeconds > 0 && !isFinished
-
-    /** Who wrote the book, one name each, for its credits; none when the server names no author. */
     val authors: List<String> = audiobook?.author?.creditedAuthorNames().orEmpty()
     val secondsLeft: Double? =
         totalSeconds
@@ -163,11 +158,7 @@ class BookDetailsViewModel
         /** Counts the page's own changes to where the book is, so a fetch sent before one can't undo it. */
         private var localEdits = 0
 
-        /**
-         * The page's change to where the book is that stands now, dated when it was made: a fetch made
-         * after it replaces it only with something newer, so a server record from before the change,
-         * read while the change's save still waited to be queued, can't undo it here.
-         */
+        /** The page's current change, dated, so a later fetch can't replace it with an older server record. */
         private var localEdit: PlaybackProgress? = null
         private val playFrom = PlayFromConfirmation()
         private val info = MutableStateFlow(BookInfo())
@@ -294,7 +285,6 @@ class BookDetailsViewModel
             ) {
                 playbackConnection.play()
             } else if (uiState.value.isFinished) {
-                // Listen again
                 playbackConnection.playAudiobook(book, startPositionSeconds = 0.0)
             } else {
                 val progress = uiState.value.progressSeconds.takeIf { it > 0 }
@@ -303,10 +293,7 @@ class BookDetailsViewModel
             _events.tryEmit(BookDetailsUiEvent.OpenPlayer)
         }
 
-        /**
-         * Plays from a chapter, asking first when that would leave the listener's place; their own
-         * chapter just continues.
-         */
+        /** Asks first when that would leave the listener's place; their own chapter just continues. */
         fun playChapter(chapter: AudiobookChapter) {
             val state = uiState.value
             if (chapter == state.chapters.getOrNull(state.currentChapterIndex)) {
@@ -350,10 +337,7 @@ class BookDetailsViewModel
             )
         }
 
-        /**
-         * Puts the book back at its start, not finished: Reset progress, or Mark not finished for a
-         * finished book. Undo is on the snackbar; the player stops first if it has the book.
-         */
+        /** Reset progress, or Mark not finished for a finished book. */
         fun resetProgress() {
             val book = book.value ?: return
             val message =
@@ -365,12 +349,7 @@ class BookDetailsViewModel
             change(book.id, BookPlace(0.0, isFinished = false), totalSeconds.value.takeIf { it > 0 }, message)
         }
 
-        /**
-         * Shows [place] at once and saves it through [placeEditor], in the app's scope: leaving the
-         * page neither cancels the save nor the Undo, which also runs there and puts the book back
-         * where it was, for the same sign-in only. A change, or an Undo, that couldn't be kept goes back,
-         * and says so.
-         */
+        /** [placeEditor] saves in the app's scope, so leaving the page cancels neither the save nor its Undo. */
         private fun change(
             audiobookId: String,
             place: BookPlace,
@@ -521,7 +500,6 @@ class BookDetailsViewModel
             pendingDelete.value = null
         }
 
-        /** Tries loading the book again, after it failed. */
         fun retry() = loadBook()
 
         private fun loadBook() {
@@ -579,7 +557,6 @@ class BookDetailsViewModel
                             libraryId = libraryId,
                             audiobookId = audiobookId,
                         )
-                    // with nothing cached, a failed refresh leaves nothing to show: say so, with Retry
                     if (refreshed is DomainResult.Failure && !cached) {
                         loadFailed.value = true
                         return@launch
@@ -593,8 +570,7 @@ class BookDetailsViewModel
                         )
                     // the book was marked finished or reset while the fetch was out: it's older
                     if (localEdits != editsBeforeFetch) return@launch
-                    // ...or before it went out, with the change's save not yet queued for it to find:
-                    // the server's record from before the change is older than the change
+                    // ...or before it went out, its save not yet queued: the server's record predates the change
                     val edit = localEdit
                     if (edit != null && progress != null && ProgressMerge.isDeviceNewer(edit, progress)) return@launch
                     val resume = progress?.resumeSeconds

@@ -37,11 +37,6 @@ import org.evoionosp.abstrak.presentation.ui.book.BookCoverBackdrop
 
 private val PaneHorizontalPadding = 24.dp
 
-/**
- * Two panes: the header on its glow at the start, scrolling on its own if it must, and the
- * book's chips (the chapters and bookmarks ones open their sheets), credits and description
- * beside it.
- */
 @Composable
 internal fun BookDetailsLandscape(
     audiobook: Audiobook,

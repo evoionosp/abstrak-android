@@ -96,13 +96,7 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 
-/**
- * Generates the launcher icons from a single vector. Every icon is the same Folded A in its own
- * colors: for each palette in res/values/app_icon_palettes.xml (the colors app_icon_<icon>_*),
- * it writes @drawable/app_icon_<icon>_foreground from src/main/app-icon/foreground_template.xml,
- * and the adaptive icon @mipmap/app_icon_<icon>: that foreground on the palette's background,
- * with the shared monochrome layer for themed icons.
- */
+/** Writes each palette's foreground and adaptive icon (app_icon_<icon>) from the one vector template. */
 @CacheableTask
 abstract class GenerateAppIconsTask : DefaultTask() {
     @get:InputFile

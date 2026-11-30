@@ -16,10 +16,6 @@ import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.button.TonalCircleIconButton
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakSpacing
 
-/**
- * A root tab's header: [title] between an optional profile button at the start and an optional
- * settings button at the end.
- */
 @Composable
 fun RootHeader(
     modifier: Modifier = Modifier,

@@ -6,7 +6,6 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.fromHtml
 
-/** A web address in a text: where it is, and the address it opens. */
 internal data class WebLink(
     val range: IntRange,
     val url: String,
@@ -25,23 +24,11 @@ private val LIST_END = Regex("""(?i)</(ul|ol)\s*>""")
 private val SPACES_AROUND_LINE_BREAK = Regex("""[ \t\u00A0]*\n[ \t\u00A0]*""")
 private val BLANK_LINES = Regex("""\n{3,}""")
 
-// http:// or https://, in any case, starting a word, up to the next space, quote or angle bracket
 private val WEB_ADDRESS = Regex("""\bhttps?://[^\s<>"]+""", RegexOption.IGNORE_CASE)
-
-// what a sentence puts after an address rather than in it
 private const val TRAILING_PUNCTUATION = ".,;:!?'*\u2026\u00BB\u201D\u2019"
 private val OPENING_BRACKET = mapOf(')' to '(', ']' to '[', '}' to '{')
 
-/**
- * A book's description as Book Details draws it. HTML, as the server keeps it, keeps its bold and
- * italics, paragraphs, line breaks and lists (each item a line after a bullet), its entities
- * decoded once; plain text (a book cached before descriptions were kept as HTML, or a server's
- * plain version) stays as written, line breaks and all. Either way runs of blank lines close up
- * to one, and only http and https addresses are links: an `<a href>` to one, and one written out
- * in the text. An `<a>` to anything else (`javascript:`, `intent:`, `file:`, `content:`,
- * `mailto:`) is plain text. Every link is drawn in [styles] and hands its address to [open] when
- * tapped.
- */
+/** Only http and https addresses become links, from an `<a href>` or written out; other schemes stay text. */
 internal fun descriptionText(
     description: String,
     styles: TextLinkStyles,
@@ -74,12 +61,7 @@ internal fun descriptionText(
     }
 }
 
-/**
- * The http and https addresses written out in [text]. Each leaves out the punctuation a sentence
- * puts after it ("see https://example.com." links "https://example.com") and a closing bracket it
- * doesn't open ("(https://example.com/a_(b))" links "https://example.com/a_(b)"). Nothing else is
- * a link: no other scheme, and no address without a host.
- */
+/** Written-out http(s) addresses, without trailing sentence punctuation or a closing bracket they don't open. */
 internal fun findWebLinks(text: String): List<WebLink> =
     WEB_ADDRESS
         .findAll(text)
@@ -113,7 +95,6 @@ private fun endsWithSentencePunctuation(
     return address.count { it == opening } < address.count { it == last }
 }
 
-/** The HTML with its lists as blocks of lines, each item after a bullet. */
 private fun String.withListsAsLines(): String =
     replace(LIST_START, "<div>")
         .replace(LIST_END, "</div>")

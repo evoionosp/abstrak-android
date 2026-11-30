@@ -7,27 +7,20 @@ data class LoginSession(
     val username: String,
     val baseUrl: String,
     val accessTokenExpiresAtEpochSeconds: Long? = null,
-    /**
-     * Which sign-in this is: a new id every time someone signs in, kept through token refreshes
-     * (a refresh copies the session). Empty for a session saved before sign-ins had one.
-     */
+    /** A new id for every sign-in, kept through token refreshes; empty for an older session. */
     val signInId: String = "",
 ) {
     fun isValid(): Boolean = accessToken.isNotBlank() && username.isNotBlank() && baseUrl.isNotBlank()
 
-    /**
-     * Which account this is, apart from its tokens: the server and the user. It stays the same
-     * across token refreshes and changes with a sign-in to another account or server.
-     */
+    /** The account, apart from its tokens: the server and the user. */
     val accountKey: String
         get() = "${baseUrl.trim().trimEnd(
             '/',
         ).lowercase()}|${userId?.trim()?.takeIf { it.isNotEmpty() } ?: username.trim().lowercase()}"
 
     /**
-     * This sign-in, apart from its tokens: what a request, a worker or a delayed action is checked
-     * against before it acts, so work begun before a logout or another sign-in, even to the same
-     * account, doesn't act for the one after it. A session without a [signInId] counts as its account.
+     * This sign-in, apart from its tokens: work checks it before it acts, so it never acts for a later sign-in.
+     * A session without a [signInId] counts as its account.
      */
     val signInKey: String
         get() = signInId.ifEmpty { accountKey }

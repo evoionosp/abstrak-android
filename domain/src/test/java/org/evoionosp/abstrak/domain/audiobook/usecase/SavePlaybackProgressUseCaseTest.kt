@@ -69,7 +69,6 @@ class SavePlaybackProgressUseCaseTest {
             saves(BASE_URL, TOKEN, "lib-1", "book-1", 0.0, 300.0, 2_000L, readOrder = 2)
             val late = saves(BASE_URL, TOKEN, "lib-1", "book-1", 120.0, 300.0, 1_000L, readOrder = 1)
             assertEquals(listOf(0.0), repository.savedProgress.map { it.currentTimeSeconds })
-            // nothing of it was kept, and it says so: a change can't report saved
             assertEquals(ProgressSaveResult.NOT_SAVED, late)
         }
 
@@ -78,7 +77,6 @@ class SavePlaybackProgressUseCaseTest {
         runTest {
             val saves = useCase()
             saves(BASE_URL, TOKEN, "lib-1", "book-1", 120.0, 300.0, updatedAtMillis = 600_000L, readOrder = 1)
-            // the clock ran ten minutes fast and was corrected: the Reset made now is dated earlier
             val reset = saves(BASE_URL, TOKEN, "lib-1", "book-1", 0.0, 300.0, updatedAtMillis = 1_000L, readOrder = 2)
             assertEquals(ProgressSaveResult.SAVED, reset)
             assertEquals(listOf(120.0, 0.0), repository.savedProgress.map { it.currentTimeSeconds })
@@ -89,7 +87,6 @@ class SavePlaybackProgressUseCaseTest {
     @Test
     fun `after the clock is set back, a save replaces the book's queued progress and goes out`() =
         runTest {
-            // listened to offline while the clock ran ten minutes fast
             store.put("lib-1", "book-1", at(120.0, lastUpdateMillis = 600_000L))
             val reset = useCase()(BASE_URL, TOKEN, "lib-1", "book-1", 0.0, TOTAL, updatedAtMillis = 1_000L, readOrder = 1)
             assertEquals(ProgressSaveResult.SAVED, reset)
@@ -274,8 +271,7 @@ class SavePlaybackProgressUseCaseTest {
                                 answer.await()
                             }
 
-                            // a second send of it while the first is still out (the sync's) is slow,
-                            // landing after the newer save
+                            // a second send of it while the first is still out (the sync's) lands after the newer save
                             !answer.isCompleted -> {
                                 newerSent.await()
                             }
@@ -388,7 +384,6 @@ class SavePlaybackProgressUseCaseTest {
             assertEquals(1, scheduler.scheduleCount)
         }
 
-    /** Reads made so far, each save one after the last. */
     private var reads = 0L
 
     private suspend fun save(

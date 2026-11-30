@@ -100,11 +100,7 @@ class PlaybackPositionCalculator
             return fromChapter until chapterIndexAt(toSeconds, chapters)
         }
 
-        /**
-         * The chapters listened to the end of the book, which [endSeconds] is: from the one
-         * [fromSeconds] is in through the last, the last having no next chapter to start. None when
-         * the end was jumped to.
-         */
+        /** The chapters played through to the book's end at [endSeconds]; none when the end was jumped to. */
         fun chaptersPlayedToEnd(
             fromSeconds: Double,
             endSeconds: Double,

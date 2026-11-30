@@ -15,11 +15,7 @@ import org.evoionosp.abstrak.presentation.ui.message.LocalSnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 import org.evoionosp.abstrak.presentation.ui.message.showMessage
 
-/**
- * Shows a screen's bookmark messages ([BookmarkListController.messages]): in its bookmarks
- * sheet's own snackbar host while [sheetOpen], since a modal sheet covers the app's, else in the
- * app's.
- */
+/** In the sheet's own snackbar host while [sheetOpen], since a modal sheet covers the app's; else in the app's. */
 @Composable
 fun ShowBookmarkMessages(
     messages: Flow<SnackbarMessage>,

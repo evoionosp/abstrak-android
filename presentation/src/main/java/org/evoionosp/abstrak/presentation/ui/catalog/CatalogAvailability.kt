@@ -4,12 +4,8 @@ import androidx.compose.runtime.compositionLocalOf
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 
 /**
- * Which catalog books can be opened right now. Offline (no network, or offline mode on) only books
- * with at least one downloaded track can play, so the others show grayed out like ebooks.
- *
- * @property isOnline Whether the app has a network to use: connected, and offline mode off.
- * @property isOfflineMode Whether the user turned offline mode on, rather than the network being gone.
- * @property downloadedBookIds The books with at least one track downloaded.
+ * [isOnline] means connected with offline mode off; [isOfflineMode] tells the user's choice from a lost
+ * network. [downloadedBookIds] holds books with at least one track downloaded.
  */
 @Immutable
 data class CatalogAvailability(
@@ -17,7 +13,6 @@ data class CatalogAvailability(
     val isOfflineMode: Boolean = false,
     val downloadedBookIds: Set<String> = emptySet(),
 ) {
-    /** Whether [book] can be opened: an audiobook that streams while online, or is at least partly downloaded. */
     fun isPlayable(book: AudiobookUiModel): Boolean = book.hasAudio && (isOnline || book.id in downloadedBookIds)
 }
 

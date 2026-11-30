@@ -5,10 +5,8 @@ import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.domain.session.SessionOwnership
 
 /**
- * Runs [block] in a transaction if a request made with [accessToken] still speaks for the
- * signed-in account; otherwise writes nothing and returns null. It checks inside the
- * transaction: signing out clears the session before it empties the database, so a write that
- * starts after the wipe finds the session gone, and the wipe waits for one already writing.
+ * Runs [block] in a transaction if a request made with [accessToken] still speaks for the signed-in account;
+ * otherwise returns null. It checks inside the transaction, so no write lands after a sign-out's wipe.
  */
 internal suspend fun <R> AbstrakDatabase.withTransactionIfOwned(
     ownership: SessionOwnership,

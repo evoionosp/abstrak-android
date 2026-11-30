@@ -229,7 +229,6 @@ class NowPlayingViewModelTest {
         runTest {
             val book = testAudiobook(id = "book-1").copy(title = "Dune")
             val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
-            // the start it was asked to play from shows, but the player still holds the last book
             every { connection.playbackState } returns
                 MutableStateFlow(PlaybackState(audiobook = book, isPreparing = true, currentBookPositionSeconds = 30.0))
             val observe = mockk<ObserveAudiobookDetailUseCase>()
@@ -632,7 +631,6 @@ class NowPlayingViewModelTest {
                 awaitSatisfying { it.chapterDownloads.size == 2 }
                 viewModel.onChapterDownload("book-1", ChapterDownloadAction.Delete(1))
                 awaitSatisfying { it.pendingChapterDelete != null }
-                // the next book is already showing when the delete is confirmed
                 (connection.playbackState as MutableStateFlow<PlaybackState>).value =
                     PlaybackState(audiobook = testAudiobook(id = "book-2"), isPreparing = true)
                 viewModel.confirmChapterDelete()
@@ -695,7 +693,6 @@ class NowPlayingViewModelTest {
                 viewModel.uiState.value.pendingPlayFrom
                     ?.audiobookId,
             )
-            // the listener starts another book while the question is open
             (connection.playbackState as MutableStateFlow<PlaybackState>).value =
                 PlaybackState(audiobook = testAudiobook(id = "book-2"), isPreparing = true)
             advanceUntilIdle()

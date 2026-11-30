@@ -34,10 +34,6 @@ import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsUiState
 import org.evoionosp.abstrak.presentation.ui.format.formatStorageSize
 
-/**
- * Facts about the book as a row of chips: length, chapters and bookmarks (which open their sheets),
- * size, year, series, genres and language. Only the chapters and bookmarks chips do anything.
- */
 @Composable
 internal fun BookInfoChips(
     state: BookDetailsUiState,
@@ -57,7 +53,7 @@ internal fun BookInfoChips(
                 .horizontalScroll(rememberScrollState())
                 .padding(contentPadding),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        // the chapters and bookmarks chips keep a 48dp touch target around their 32dp chip; the others line up with their middle
+        // the sheet chips keep a 48dp touch target around their 32dp chip; the others line up with their middle
         verticalAlignment = Alignment.CenterVertically,
     ) {
         length?.let { InfoChip(icon = Icons.Rounded.Schedule, label = it, labelDescription = spokenLength) }
@@ -101,7 +97,6 @@ internal fun BookInfoChips(
     }
 }
 
-/** A chip that opens a sheet: an assist chip, with a chevron that sets it apart from the facts. */
 @Composable
 private fun SheetChip(
     icon: ImageVector,

@@ -10,11 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 
-/**
- * A modal sheet on the screen's own surface color, opened all the way: Now Playing's sheets and
- * a book's chapters and bookmarks, so a sheet looks the same wherever it opens, in the cover's
- * colors where the screen uses them.
- */
+/** A modal sheet on the screen's own surface color, opened all the way, so it looks the same wherever it opens. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SurfaceBottomSheet(

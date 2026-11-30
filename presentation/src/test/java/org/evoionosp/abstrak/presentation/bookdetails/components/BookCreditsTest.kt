@@ -146,15 +146,12 @@ class BookCreditsTest {
         assertEquals(1, listOf("Terry Pratchett", "Neil Gaiman").map { textAt(it).top }.distinct().size)
         assertEquals(1, narrators.map { textAt(it).top }.distinct().size)
         assertTrue(textAt("Kim Braun").top >= textAt("Terry Pratchett").bottom)
-        // the icons at the page's margin, the names after them
         assertEquals(20f, iconAt(authoredBy).left.value, 0.5f)
         assertEquals(20f, iconAt(narratedBy).left.value, 0.5f)
         assertTrue(textAt("Terry Pratchett").left > iconAt(authoredBy).right)
         assertEquals(textAt("Terry Pratchett").left.value, textAt("Kim Braun").left.value, 0.5f)
-        // an icon sits on its names' row
         assertEquals(center(iconAt(authoredBy)), center(textAt("Terry Pratchett")), 1f)
         assertEquals(center(iconAt(narratedBy)), center(textAt("Kim Braun")), 1f)
-        // ten narrators run on past the screen's edge instead of wrapping
         assertTrue(textAt("Melanie").left > screenRight)
     }
 
@@ -277,7 +274,6 @@ class BookCreditsTest {
         assertEquals(emptyList<HapticFeedbackType>(), haptics)
     }
 
-    /** Once the row has taken the drag, the press is a scroll, however long it lasts. */
     @Test
     fun `holding still once a swipe has started to scroll copies nothing`() {
         show(authors = listOf("Aesop"), narrators = narrators)
@@ -317,7 +313,6 @@ class BookCreditsTest {
         assertTrue(actions[1].action())
         composeRule.waitForIdle()
         assertEquals("Neil Gaiman", copied())
-        // still one node, the names its text, and the node TalkBack scrolls
         assertEquals(listOf("Terry Pratchett", "Neil Gaiman"), merged(authoredBy, SemanticsProperties.Text)?.map { it.text })
         composeRule.onAllNodes(hasText("Neil Gaiman")).assertCountEquals(1)
         line.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))

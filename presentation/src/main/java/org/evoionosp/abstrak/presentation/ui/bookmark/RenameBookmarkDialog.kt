@@ -25,7 +25,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.presentation.R
 
-/** Asks for a bookmark's new title, starting from the current one, selected so typing replaces it. */
 @Composable
 fun RenameBookmarkDialog(
     bookmark: Bookmark,

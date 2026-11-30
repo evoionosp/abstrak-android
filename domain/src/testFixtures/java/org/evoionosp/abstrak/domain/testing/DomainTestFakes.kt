@@ -90,7 +90,7 @@ class FakeAudiobookRepository(
     val fetchedProgressBooks = mutableListOf<String>()
     val recordedProgress = mutableListOf<RecordedListeningProgress>()
 
-    /** The local Continue Listening shelf as the saves left it: each book's position, finished or reset books off it. */
+    /** The local Continue Listening shelf: each book's position; finished or reset books leave it. */
     val shelf = LinkedHashMap<String, Double>()
     val droppedFromShelf = mutableListOf<String>()
 
@@ -204,10 +204,7 @@ class FakeAudiobookRepository(
     }
 }
 
-/**
- * Keeps the time each progress carries, as the real store does. Progress with no time gets the
- * next tick of a counter starting at 1, standing in for the real store's current-time fallback.
- */
+/** Keeps each progress's time, as the real store does; one without a time gets the next tick of a counter. */
 class FakePendingProgressStore : PendingProgressStore {
     private val rows = LinkedHashMap<String, PendingProgress>()
     private var lastTick = 0L

@@ -41,12 +41,6 @@ import org.evoionosp.abstrak.presentation.ui.book.BookCoverBackdrop
 private val ListHorizontalPadding = 20.dp
 private val HeadlineTopSpacing = 24.dp
 
-/**
- * One scrolling page: the header (cover on its blurred glow, title, progress and actions), then
- * the book's chips (the chapters and bookmarks ones open their sheets), its credits (who wrote it,
- * who reads it) and description. The top bar takes the title once the header's title scrolls
- * under it.
- */
 @Composable
 internal fun BookDetailsPortrait(
     audiobook: Audiobook,

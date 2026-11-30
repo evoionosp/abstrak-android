@@ -1,7 +1,5 @@
 name: Release APK
-# A release is a version: it publishes when master carries a versionName that has no release yet.
-# Bump the version on dev and merge dev into master to release; a merge without a bump publishes
-# nothing. It can also be started by hand, with the same check.
+# Publishes when master carries a versionName that has no release yet; a merge without a bump publishes nothing.
 on:
   push:
     branches: [master]
@@ -16,8 +14,7 @@ env:
 jobs:
   check-release:
     name: Check for a new version
-    # Releases come from master, whichever branch a run starts on: a run started by hand starts on
-    # the default branch, so both jobs check out master themselves.
+    # Both jobs check out master: a run started by hand may start on another branch.
     runs-on: ubuntu-latest
     outputs:
       publish: ${{ steps.check.outputs.publish }}
@@ -92,7 +89,6 @@ jobs:
         run: |
           SHORT_SHA=$(git rev-parse --short HEAD)
           TAG="${{ needs.check-release.outputs.tag }}"
-          # one APK per flavor: play for Google Play, foss for F-Droid and sideloading
           PLAY_APK="abstrak-${TAG}-${SHORT_SHA}-play.apk"
           FOSS_APK="abstrak-${TAG}-${SHORT_SHA}-foss.apk"
           cp app/build/outputs/apk/play/release/app-play-release.apk "$PLAY_APK"
@@ -116,8 +112,6 @@ jobs:
               "${{ steps.meta.outputs.play_apk }}#Abstrak release APK (play)" \
               "${{ steps.meta.outputs.foss_apk }}#Abstrak release APK (foss)"
           else
-            # Signed with this runner's throwaway debug key: it installs fresh but can't update an
-            # earlier install, so it isn't published as a normal release.
             gh release create "${{ steps.meta.outputs.tag }}" \
               --target "${{ steps.meta.outputs.commit }}" \
               --title "Abstrak ${{ steps.meta.outputs.tag }} (debug-signed)" \

@@ -31,15 +31,7 @@ import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
 
 private val SheetHorizontalPadding = 24.dp
 
-/**
- * The book's chapters, the same sheet in Now Playing and on Book Details: each chapter with its
- * download button, and the listener's own marked by the playing icon (moving while the book
- * plays) with how far into it they are. It opens scrolled to their chapter.
- *
- * @param currentChapterIndex the listener's chapter, or -1 for a book not started.
- * @param chapterDownloads each chapter's download state by index; a missing one offers a download.
- * @param onChapterClick what picking a chapter does: Now Playing goes there, Book Details plays from it.
- */
+/** [currentChapterIndex] is -1 for a book not started. */
 @Composable
 fun ChaptersSheet(
     chapters: List<AudiobookChapter>,
@@ -137,10 +129,6 @@ private fun ChaptersList(
     }
 }
 
-/**
- * Where the chapter list scrolls to as it opens: the chapter before the listener's own on top,
- * unless theirs is already fully in view.
- */
 internal fun chapterListScrollTarget(
     currentIndex: Int,
     chapterCount: Int,

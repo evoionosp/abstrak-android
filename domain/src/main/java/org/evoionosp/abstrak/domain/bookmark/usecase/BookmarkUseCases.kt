@@ -31,7 +31,6 @@ sealed interface AddBookmarkResult {
         override val bookmark: Bookmark,
     ) : AddBookmarkResult
 
-    /** That second already has a bookmark; nothing was added. */
     data class AlreadyBookmarked(
         override val bookmark: Bookmark,
     ) : AddBookmarkResult
@@ -42,10 +41,7 @@ sealed interface AddBookmarkResult {
     ) : AddBookmarkResult
 }
 
-/**
- * Bookmarks the whole second a position falls in (Audiobookshelf knows a bookmark by its second),
- * titled after the chapter and how far into it, and queues it for the server.
- */
+/** Bookmarks the whole second a position falls in: Audiobookshelf knows a bookmark by its second. */
 class AddBookmarkUseCase
     @Inject
     constructor(
@@ -84,7 +80,6 @@ class AddBookmarkUseCase
         }
     }
 
-/** Renames a bookmark; a blank or unchanged title changes nothing. */
 class RenameBookmarkUseCase
     @Inject
     constructor(
@@ -127,10 +122,6 @@ class RestoreBookmarkUseCase
         }
     }
 
-/**
- * Brings the device's bookmarks in line with the server: sends what changed here, then reads
- * everything back. When the server can't be reached, the changes wait for the background sync.
- */
 @Singleton
 class RefreshBookmarksUseCase
     @Inject
@@ -140,18 +131,11 @@ class RefreshBookmarksUseCase
         private val getCurrentSession: GetCurrentSessionUseCase,
         private val clock: WallClock = WallClock(System::currentTimeMillis),
     ) {
-        /**
-         * The last pull that went through, and the sign-in it was for: the whole user comes down with
-         * it, so not on every screen. A new sign-in (another account's, whose table was just emptied,
-         * or the same one's again) reads its bookmarks at once.
-         */
+        /** The last pull that went through (sign-in, time); a pull fetches the whole user, so not on every screen. */
         @Volatile
         private var lastPull: Pair<String?, Long>? = null
 
-        /**
-         * Sends queued changes, and reads changes made elsewhere unless this sign-in did that in the
-         * last [PULL_INTERVAL_MILLIS].
-         */
+        /** Sends queued changes, and pulls unless this sign-in pulled in the last [PULL_INTERVAL_MILLIS]. */
         suspend operator fun invoke(): BookmarkSyncResult {
             val now = clock.nowMillis()
             val signIn = getCurrentSession()?.signInKey

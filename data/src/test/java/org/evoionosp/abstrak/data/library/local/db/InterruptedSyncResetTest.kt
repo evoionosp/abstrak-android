@@ -28,9 +28,7 @@ class InterruptedSyncResetTest {
             syncStateDao.upsert(state("with-books", status = "SYNCING", lastSyncedAtMillis = 5L))
             syncStateDao.upsert(state("empty", status = "SYNCING", lastSyncedAtMillis = null))
             syncStateDao.upsert(state("done", status = "SUCCESS", lastSyncedAtMillis = 9L))
-
             InterruptedSyncReset.onOpen(database.openHelper.writableDatabase)
-
             assertEquals(state("with-books", "STALE", 5L, error = "UNKNOWN"), syncStateDao.getSyncState("with-books"))
             assertEquals(state("empty", "FAILED", null, error = "UNKNOWN"), syncStateDao.getSyncState("empty"))
             assertEquals(state("done", "SUCCESS", 9L), syncStateDao.getSyncState("done"))

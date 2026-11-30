@@ -16,11 +16,6 @@ import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.ui.message.LocalSnackbarController
 
-/**
- * What a long press that copies does: puts a text on the clipboard, with haptic feedback, and with
- * [confirmsCopy] says so in a "Copied" snackbar. That is below Android 13 only: from 13 on the
- * system confirms a copy itself, and the app's would repeat it.
- */
 @Composable
 internal fun rememberCopyToClipboard(confirmsCopy: Boolean = appConfirmsCopy(Build.VERSION.SDK_INT)): (String) -> Unit {
     val clipboard = LocalClipboard.current
@@ -38,11 +33,7 @@ internal fun rememberCopyToClipboard(confirmsCopy: Boolean = appConfirmsCopy(Bui
     }
 }
 
-/**
- * A long press hands [text] to [copy] ([rememberCopyToClipboard]). Nothing else does anything: a tap
- * shows no ripple and TalkBack finds no click, and a drag still reaches a scrolling parent, which
- * takes it before the press is long. What TalkBack offers for copying is the caller's to add.
- */
+/** TalkBack finds no click here: what it offers for copying is the caller's to add. */
 internal fun Modifier.copyOnLongPress(
     text: String,
     copy: (String) -> Unit,

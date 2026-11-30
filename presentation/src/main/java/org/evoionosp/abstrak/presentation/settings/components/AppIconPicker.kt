@@ -45,11 +45,6 @@ import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.button.SegmentedChoiceRow
 import org.evoionosp.abstrak.presentation.designsystem.component.list.AbstrakListItemDefaults
 
-/**
- * Picks the launcher icon: Light or Dark in the pill, a palette from the previews below it.
- * Switching between Light and Dark keeps the palette and animates every preview at once, its
- * background and the A's facets moving from one variant's colors to the other's.
- */
 @Composable
 internal fun AppIconPicker(
     selected: AppIcon,
@@ -99,7 +94,6 @@ internal fun AppIconPicker(
     }
 }
 
-/** One palette's preview with its name; the selected one is ringed, with a gap, like a focus ring. */
 @Composable
 private fun AppIconOption(
     palette: AppIconPalette,
@@ -140,11 +134,7 @@ private fun AppIconOption(
     }
 }
 
-/**
- * [palette]'s icon as a circular launcher draws it. The light and dark foregrounds share every
- * shape, so drawing the dark one over the light one at [darkness] blends each facet's color, while
- * the background blends the same way: one smooth change instead of a swap.
- */
+/** Both foregrounds share every shape, so the dark one drawn over the light one at [darkness] blends each facet. */
 @Composable
 private fun AppIconPreview(
     palette: AppIconPalette,

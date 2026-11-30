@@ -40,7 +40,7 @@ class PreferencesScreenTest {
         assertEquals(rows.sorted(), rows)
         assertEquals("Playback", string(R.string.preferences_playback))
         composeRule.onNodeWithText(string(R.string.preferences_now_playing_summary)).assertExists()
-        // the row no longer reads Now Playing: that's Appearance's group for how Now Playing looks
+        // Now Playing is Appearance's group, for how Now Playing looks
         composeRule.onNodeWithText(string(R.string.preferences_now_playing)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.preferences_now_playing_book_progress)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.preferences_now_playing_skip_backward)).assertDoesNotExist()

@@ -54,10 +54,7 @@ import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 
 interface MediaControllerConnector {
-    /**
-     * Connects to the playback service. Throws when it can't; [onDisconnected] runs if the
-     * connection is lost later (the service stopped or crashed), after which a new one is needed.
-     */
+    /** Throws when it can't connect; after [onDisconnected] runs, a new connection is needed. */
     suspend fun connect(onDisconnected: () -> Unit = {}): Player?
 }
 
@@ -128,47 +125,28 @@ class PlaybackConnection
         private var lastTickBookSeconds: Double = 0.0
         private var lastTickAtMs: Long = 0L
 
-        /**
-         * Whether the last sample was reached by listening, not by a seek: playing off the end of
-         * the book finishes its last chapter only then.
-         */
+        /** Whether the last sample came from listening: only then does playing off the end finish the last chapter. */
         private var sampledWhileListening = false
 
         /**
-         * When this device last set the loaded book's position: loading, listening, seeking or
-         * saving it. It is on the clock that stamps each save's lastUpdate, so pulled progress is
-         * compared with it the way ProgressMerge compares records.
+         * When this device last set the loaded book's position, on the clock that stamps each save's lastUpdate,
+         * so pulled progress is compared with it the way ProgressMerge compares records.
          */
         private var positionUpdatedAtMs: Long = 0L
 
         /** True while this class pauses the player itself and saves for that pause on its own. */
         private var pausingHere = false
 
-        /**
-         * True while this class seeks the player itself: it saves for that seek on its own, once, or
-         * not at all for a move to pulled progress, so the player's own seek event mustn't save it.
-         */
+        /** True while this class seeks the player itself and saves for that seek on its own (or not at all). */
         private var seekingHere = false
 
-        /**
-         * Where this class's own seeks landed (track and position), until the session confirms them.
-         * A MediaController reports a seek it makes twice: at once, while seeking ([seekingHere]),
-         * and again when the session's update for it arrives, and that second report is the same
-         * seek, not one from outside the app.
-         */
+        /** Own seeks (track, position) until the session reports them again; a controller reports each seek twice. */
         private val ownSeekLandings = ArrayDeque<Pair<Int, Long>>()
 
-        /**
-         * The loaded book sits where pulled progress put it, and nothing here has moved it since: the
-         * server already has that place, dated when it was listened to, so saving it again (a pause,
-         * a stop, switching books) would only echo it stamped now.
-         */
+        /** The book is where pulled progress put it, unmoved since: saving would only echo it, stamped now. */
         private var atPulledPlace = false
 
-        /**
-         * A place picked in the book still preparing (a chapter or bookmark of the book shown), and
-         * that book: where it starts once loaded, instead of where it was left.
-         */
+        /** A place (book, seconds) picked while that book prepares: where it starts instead of where it was left. */
         private var pickedStart: Pair<String, Double>? = null
         private val finishedChapters = mutableSetOf<Int>()
         private var autoDeleteFinishedDownloads: Boolean = false
@@ -204,7 +182,6 @@ class PlaybackConnection
                     if (pulled.progress.lastUpdateMillis <= positionUpdatedAtMs) return@collect
                     val target = pulled.progress.resumeSeconds ?: return@collect
                     positionUpdatedAtMs = pulled.progress.lastUpdateMillis
-                    // Already there, as with an echo of a save made here: nothing to move or say.
                     if (abs(target - currentAbsoluteSeconds(controller)) < SAME_POSITION_SECONDS) return@collect
                     val position = calculator.resolveSeekPosition(target, currentTracks)
                     // the server has this place already, dated when it was listened to: no save
@@ -227,10 +204,7 @@ class PlaybackConnection
             }
         }
 
-        /**
-         * The connected controller, connecting first when there's none: at start, after a failed
-         * attempt, or after the service went away. Null when it can't connect now.
-         */
+        /** The connected controller, connecting first when there's none; null when it can't connect now. */
         private suspend fun controller(): Player? {
             mediaController?.let { return it }
             return connectMutex.withLock {
@@ -252,11 +226,7 @@ class PlaybackConnection
             }
         }
 
-        /**
-         * The service stopped or crashed, and the book with it: nothing is loaded until a book is
-         * started again. Media3 has already released the lost controller (its onDisconnected says
-         * no release() is needed after it).
-         */
+        /** Media3 has already released the lost controller: no release() is needed after onDisconnected. */
         private fun onControllerLost() {
             mediaController = null
             stopNow()
@@ -319,8 +289,7 @@ class PlaybackConnection
             val resumeSeconds =
                 startPositionSeconds
                     ?: resolveResumePosition(session.baseUrl, session.accessToken, audiobook)
-            // a chapter or bookmark picked while it prepared is where the listener asked to go; read
-            // after the last wait, so a pick made during any of it counts
+            // read after the last wait, so a chapter or bookmark picked while the book prepared counts
             val startSeconds = pickedStart?.takeIf { it.first == audiobook.id }?.second ?: resumeSeconds
             pickedStart = null
             val start = calculator.resolveSeekPosition(startSeconds, detail.tracks)
@@ -401,9 +370,8 @@ class PlaybackConnection
         }
 
         /**
-         * Follows the loaded book's downloads: a track deleted while loaded streams instead, and one
-         * that finishes downloading plays from the device, except the track playing now, which keeps
-         * streaming so playback doesn't skip.
+         * Deleted tracks stream instead, and downloaded ones play from the device, except the one playing now,
+         * which keeps streaming so playback doesn't skip.
          */
         private fun followLoadedDownloads(audiobookId: String) {
             localTracksJob?.cancel()
@@ -545,11 +513,7 @@ class PlaybackConnection
             positionUpdatedAtMs = maxOf(positionUpdatedAtMs, atMs)
         }
 
-        /**
-         * Plays the loaded book. Like [pause], it doesn't connect to the playback service: after the
-         * service went away nothing is loaded ([onControllerLost]), and only starting a book
-         * ([playAudiobook]) connects again.
-         */
+        /** Doesn't connect to the playback service: only [playAudiobook] does. */
         fun play() {
             if (_playbackState.value.isPreparing) return
             val controller = mediaController ?: return
@@ -557,8 +521,7 @@ class PlaybackConnection
                 controller.play()
                 return
             }
-            // After an error the player is idle: try again, from the device if the track it was on
-            // has finished downloading since (a track playing keeps streaming while its download ends).
+            // After an error the player is idle: try again, from the device if its track has downloaded since.
             retryJob?.cancel()
             retryJob =
                 connectionScope.launch {
@@ -568,7 +531,6 @@ class PlaybackConnection
                 }
         }
 
-        /** Puts the downloaded file in place of the stream the player was on, when there is one now. */
         private suspend fun playCurrentTrackFromDevice(controller: Player) {
             val audiobookId = currentAudiobookId ?: return
             val audiobook = loadedAudiobook ?: return
@@ -601,10 +563,7 @@ class PlaybackConnection
             stopNow()
         }
 
-        /**
-         * Stops without saving where playback was, for a book whose progress is about to be set
-         * another way (marked finished, reset), which that save would otherwise follow.
-         */
+        /** For a book whose progress is about to be set another way (marked finished, reset). */
         fun stopWithoutSaving() {
             stopNow()
         }
@@ -645,11 +604,7 @@ class PlaybackConnection
             _playbackState.value = PlaybackState()
         }
 
-        /**
-         * The player while it holds the book shown, else null: while the next book prepares, the
-         * player still has the last one loaded, and a seek meant for the one shown would move (and
-         * save) that one instead.
-         */
+        /** Null while a book prepares: the player still holds the last one, which a seek would move instead. */
         private fun controllerForSeek(): Player? = mediaController?.takeUnless { _playbackState.value.isPreparing }
 
         fun seekTo(positionMs: Long) {
@@ -657,11 +612,7 @@ class PlaybackConnection
             seekAndSave(controller, controller.currentMediaItemIndex to positionMs) { controller.seekTo(positionMs) }
         }
 
-        /**
-         * Runs [seek], a seek this class makes on the player to [landsAt] (track and position), so
-         * neither of the player's reports of it (one now, one when the session confirms it) saves it
-         * again.
-         */
+        /** Runs [seek] to [landsAt] (track, position) so neither of the player's two reports of it saves it again. */
         private inline fun seekHere(
             landsAt: Pair<Int, Long>,
             seek: () -> Unit,
@@ -686,11 +637,7 @@ class PlaybackConnection
             return true
         }
 
-        /**
-         * A seek the listener asked for, to [landsAt] (track and position): a new place, at
-         * [landsAtSeconds] in the book (read from the player when not given), that isn't listening,
-         * and is saved once.
-         */
+        /** A seek the listener asked for: a new place that isn't listening, saved once. */
         private inline fun seekAndSave(
             controller: Player,
             landsAt: Pair<Int, Long>,
@@ -712,10 +659,8 @@ class PlaybackConnection
         }
 
         /**
-         * Goes to [absoluteSeconds] in the loaded book; with [expectedAudiobookId], only while that's
-         * the book loaded (a chapter or bookmark picked for it). While a book prepares the player still
-         * holds the last one, so nothing seeks: a place picked in the preparing book itself is where
-         * it starts once loaded, and anything else is ignored.
+         * Seeks only while [expectedAudiobookId], when given, is the loaded book. While a book prepares nothing
+         * seeks: a place picked in the preparing book itself is where it starts, and anything else is ignored.
          */
         fun seekToBookSeconds(
             absoluteSeconds: Double,
@@ -759,7 +704,6 @@ class PlaybackConnection
         fun currentBookPositionSeconds(): Double? {
             val controller = mediaController ?: return null
             val state = _playbackState.value
-            // while a book loads, the player still holds the last one
             if (state.audiobook == null || state.isPreparing) return null
             return currentAbsoluteSeconds(controller)
         }
@@ -926,8 +870,7 @@ class PlaybackConnection
                 _playbackState.update { it.copy(isPlaying = isPlaying) }
             }
 
-            // A pause from anywhere saves the place: the app, the notification or lock screen, a
-            // headset button, a call taking audio focus, or the headphones coming out.
+            // A pause from anywhere saves the place, including a headset button, a call or headphones coming out.
             override fun onPlayWhenReadyChanged(
                 playWhenReady: Boolean,
                 reason: Int,
@@ -942,7 +885,6 @@ class PlaybackConnection
                 reason: Int,
             ) {
                 if (reason != Player.DISCONTINUITY_REASON_SEEK || seekingHere) return
-                // the session confirming a seek made here, which saved (or not) for itself
                 if (confirmsOwnSeek(newPosition)) return
                 atPulledPlace = false
                 mediaController?.let { restartListeningSample(currentAbsoluteSeconds(it)) }
@@ -981,7 +923,6 @@ class PlaybackConnection
             /** How close the session's report of a seek is to where it landed here, for the same seek. */
             private const val SAME_LANDING_MS = 1_000L
 
-            /** Own seeks awaiting the session's confirmation, the oldest dropped past this. */
             private const val MAX_OWN_SEEKS_AWAITED = 4
             private val IO_ERROR_CODES = PlaybackException.ERROR_CODE_IO_UNSPECIFIED until 3000
         }

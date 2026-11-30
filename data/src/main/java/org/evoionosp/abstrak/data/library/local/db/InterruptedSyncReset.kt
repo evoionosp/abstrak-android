@@ -2,13 +2,7 @@ package org.evoionosp.abstrak.data.library.local.db
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-/**
- * Settles library syncs that the previous process left running. A sync cannot outlive the
- * process that ran it, so one still marked as syncing when the database opens was cut short. It
- * becomes a failed sync (stale while the library has cached books, failed when it has none) and
- * keeps its last sync time. Left alone, the library would show as syncing until its next sync,
- * which can be a day away.
- */
+/** Settles syncs still marked as syncing when the database opens: the previous process cut them short. */
 internal object InterruptedSyncReset : RoomDatabase.Callback() {
     internal const val SQL =
         "UPDATE library_sync_state SET error = 'UNKNOWN', status = CASE " +

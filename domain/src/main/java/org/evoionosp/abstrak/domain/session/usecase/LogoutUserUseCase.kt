@@ -21,9 +21,7 @@ class LogoutUserUseCase
             runStep(LogoutStep.CLEAR_SESSION, failedSteps) { sessionStore.clearSession() }
             val notCleared = clearAccountData()
             failedSteps += notCleared
-            // Only once the account's data is gone does the next sign-in start clean, whoever it is.
-            // Until then it stays the account's: another account's sign-in removes it first, or
-            // doesn't sign in.
+            // The owner stays until its data is gone, so another account's sign-in removes that data first.
             if (notCleared.isEmpty()) {
                 runStep(LogoutStep.FORGET_DATA_OWNER, failedSteps) { sessionStore.clearDataOwner() }
             }

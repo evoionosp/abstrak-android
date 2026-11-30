@@ -119,7 +119,6 @@ class GetValidSessionUseCaseTest {
         runTest {
             val store = FakeSessionStore(session(expiresInSeconds = -3600))
             val someoneElse = session(expiresInSeconds = 3600).copy(accessToken = "theirs", userId = "user-9", signInId = "b")
-            // the refresh is answered after the user signed out and someone else signed in
             val lateAnswer =
                 object : AuthRepository by FakeAuthRepository(LoginResult.Failure(AuthError.NETWORK)) {
                     override suspend fun refreshSession(
@@ -135,7 +134,6 @@ class GetValidSessionUseCaseTest {
             // whatever the caller began for the last sign-in (a save, queued progress it read) stops
             assertNull(result)
             assertEquals(someoneElse, store.session.first())
-            // asking again starts with the one signed in now
             assertEquals(someoneElse, GetValidSessionUseCase(store, SessionRefreshCoordinator(store, lateAnswer))())
         }
 

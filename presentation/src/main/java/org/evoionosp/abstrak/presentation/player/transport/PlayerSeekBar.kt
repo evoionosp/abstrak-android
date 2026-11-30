@@ -51,11 +51,7 @@ internal fun shouldClearSeekTarget(
     diffFraction: Float,
 ): Boolean = elapsedMs > SEEK_LATCH_TIMEOUT_MS || diffFraction < SEEK_LATCH_TOLERANCE_FRACTION
 
-/**
- * The player's seek bar, with the position and duration under it: the wavy slider that waves while
- * a book plays, or, when [wavy] is off, Material 3 Expressive's standard slider. Both seek once a
- * drag ends and hold the dragged-to position until playback catches up.
- */
+/** Seeks once a drag ends, and holds the dragged-to position until playback catches up. */
 @Composable
 internal fun PlayerSeekBar(
     positionMs: Long,
@@ -89,8 +85,7 @@ internal fun PlayerSeekBar(
             seekTarget = -1f
         }
     }
-    // a seek the player ignored (paused at the end, say) never moves the position: let go of its
-    // target after the timeout anyway, without waiting for a tick
+    // a seek the player ignored (paused at the end, say) never arrives: let go of its target after the timeout
     LaunchedEffect(seekFinishedAt) {
         if (seekTarget < 0f) return@LaunchedEffect
         delay(SEEK_LATCH_TIMEOUT_MS + 1)

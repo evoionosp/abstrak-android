@@ -6,25 +6,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 internal object LibraryGridDefaults {
-    /** A phone in portrait shows this many tiles a row, as it always has. */
     const val PHONE_COLUMNS = 3
 
     /** The narrowest a tile gets so that a narrow phone still shows [PHONE_COLUMNS]; a narrower window shows fewer. */
     val PhoneMinTileWidth = 80.dp
 
-    /**
-     * A wider window (landscape, a tablet, an unfolded phone) shows as many tiles a row as fit at
-     * least this wide, so a book keeps about the size it has on a phone instead of growing with the
-     * window.
-     */
+    /** Wider windows fit as many tiles this wide as they can, so books keep about their phone size. */
     val MinTileWidth = 112.dp
 }
 
-/**
- * How many tiles a row [availableWidth] wide holds, [spacing] apart: [LibraryGridDefaults.PHONE_COLUMNS]
- * on a phone, more as the width allows tiles of [LibraryGridDefaults.MinTileWidth], and fewer only in
- * a window too narrow for three readable tiles.
- */
 internal fun libraryTileColumns(
     availableWidth: Dp,
     spacing: Dp,
@@ -34,10 +24,7 @@ internal fun libraryTileColumns(
     return maxOf(phone, fitting(LibraryGridDefaults.MinTileWidth), 1)
 }
 
-/**
- * The Library's columns, [libraryTileColumns] of them for the width the grid has (not the
- * window's), sharing it equally; the first get the odd pixels. Headers and list rows span them all.
- */
+/** Columns for the width the grid has, not the window's; headers and list rows span them all. */
 internal object LibraryGridCells : GridCells {
     override fun Density.calculateCrossAxisCellSizes(
         availableSize: Int,

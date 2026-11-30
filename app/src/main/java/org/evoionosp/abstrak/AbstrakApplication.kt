@@ -86,13 +86,7 @@ class AbstrakApplication :
         const val TAG = "AbstrakApplication"
     }
 
-    /**
-     * Keeps the system's per-app night mode in step with the theme preference, so the splash
-     * screen, drawn before any app code runs, matches the theme the app then shows. The system
-     * persists that mode, so startup never waits on it: the first value only catches up a
-     * preference stored before this existed (a no-op when they already match), and later values
-     * follow changes made in Settings.
-     */
+    /** Keeps the system's per-app night mode in step with the theme, so the splash screen matches it. */
     private fun followThemePreferenceWithNightMode() {
         appSettingsStore.settings
             .map { ThemePreference.fromName(it.themePreference) }
@@ -102,10 +96,7 @@ class AbstrakApplication :
             .launchIn(applicationScope)
     }
 
-    /**
-     * Generates the stored palette's light and dark color schemes in the background, so the first
-     * frame finds them ready instead of generating one on the main thread.
-     */
+    /** Generates the stored palette's schemes off the main thread, so the first frame finds them ready. */
     private suspend fun prepareColorSchemes() {
         try {
             val settings = appSettingsStore.settings.first()

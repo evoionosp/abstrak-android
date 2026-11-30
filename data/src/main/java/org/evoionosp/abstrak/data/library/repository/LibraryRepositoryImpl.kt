@@ -99,7 +99,6 @@ class LibraryRepositoryImpl
                             libraries.mapNotNull { dto ->
                                 dto.toEntity(isSelected = dto.id == selectedLibraryId)
                             }
-                        // an answer for a session that has since ended has nothing left to update
                         database.withTransactionIfOwned(sessionOwnership, accessToken) {
                             libraryDao.upsertLibraries(entities)
                             libraryDao.deleteLibrariesNotIn(entities.map { it.id })

@@ -74,8 +74,7 @@ class ManagedOkHttpClientsTest {
         val before = holder.apiClient
         emit(storeCurrent().copy(bypassSsl = true))
         assertNotSame(before, holder.apiClient)
-        // a call made after the rebuild is the new client's: offline mode, which every client checks
-        // first, fails it without a request
+        // offline mode, which every client checks first, fails the call without a request
         isOffline = true
         assertThrows(OfflineModeException::class.java) { holder.apiCallFactory.newCall(request).execute() }
         assertThrows(OfflineModeException::class.java) { holder.authCallFactory.newCall(request).execute() }

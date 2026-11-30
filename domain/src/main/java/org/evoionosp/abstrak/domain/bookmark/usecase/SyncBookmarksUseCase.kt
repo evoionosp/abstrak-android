@@ -8,11 +8,7 @@ import org.evoionosp.abstrak.domain.bookmark.repository.BookmarkRepository
 import org.evoionosp.abstrak.domain.bookmark.repository.BookmarkSyncResult
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 
-/**
- * Sends bookmark changes to the server and, with `pull`, reads every bookmark back; one run at a
- * time. A run that ends signed out while a session is still there (a 401 the authenticator couldn't
- * fix for now, or another sign-in meanwhile) is one to try again.
- */
+/** One run at a time. A run that ends signed out while a session is still there is one to try again. */
 @Singleton
 class SyncBookmarksUseCase
     @Inject

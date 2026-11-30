@@ -12,10 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 
-/**
- * A pill of mutually exclusive options. [icon], when given, leads each option's label in every
- * state; the label already names the option, so the icon has no content description.
- */
+/** [icon], when given, leads each label in every state, without a content description: the label names the option. */
 @Composable
 fun <T> SegmentedChoiceRow(
     options: List<T>,

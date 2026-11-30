@@ -28,7 +28,6 @@ fun ShowSnackbarMessages(
     }
 }
 
-/** Shows [message] in this host until it times out or is dismissed, running its action if it is tapped. */
 suspend fun SnackbarHostState.showMessage(
     message: SnackbarMessage,
     resources: Resources,

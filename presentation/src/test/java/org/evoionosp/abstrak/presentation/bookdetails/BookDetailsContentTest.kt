@@ -124,10 +124,7 @@ class BookDetailsContentTest {
         Coil.reset()
     }
 
-    /**
-     * Shows [state], the first time setting up the screen and after that changing what it shows,
-     * and waits for the page to be ready (its loading indicator gone).
-     */
+    /** Shows [state], setting up the screen only the first time, and waits for its loading indicator to go. */
     private fun show(
         state: BookDetailsUiState,
         themeFromCover: Boolean = true,
@@ -293,7 +290,6 @@ class BookDetailsContentTest {
         )
         composeRule.onNode(hasText("1912") and hasClickAction()).assertDoesNotExist()
         composeRule.onNode(hasText("Aesop's Fables #7")).assertExists()
-        // its unit picked for its size: about 15.4 megabytes
         composeRule.onNode(hasText(formatStorageSize(16_186_868L)) and hasClickAction()).assertDoesNotExist()
         composeRule.onNode(hasText("15.4 MB")).assertExists()
         composeRule.onNode(hasText("3 chapters") and hasClickAction()).assertExists()
@@ -316,11 +312,9 @@ class BookDetailsContentTest {
         assertEquals(listOf("Aesop", "Thomas James"), namesIn(R.string.book_details_authored_by))
         assertEquals(listOf("Kim Braun", "Marian Brown"), namesIn(R.string.book_details_narrated_by))
         credits(R.string.book_details_narrated_by).assert(hasScrollAction())
-        // a line is one row
         assertEquals(nameAt("Aesop").top, nameAt("Thomas James").top)
         assertEquals(nameAt("Kim Braun").top, nameAt("Marian Brown").top)
         listOf("Aesop", "Thomas James", "Kim Braun", "Marian Brown").forEach { name ->
-            // once, in its pill, which does nothing: the title no longer names anyone under it
             composeRule.onAllNodesWithText(name, useUnmergedTree = true).assertCountEquals(1)
             composeRule.onNodeWithText(name, useUnmergedTree = true).assertIsDisplayed()
             composeRule.onNode(hasText(name) and hasClickAction()).assertDoesNotExist()

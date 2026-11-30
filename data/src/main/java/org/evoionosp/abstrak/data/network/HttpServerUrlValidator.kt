@@ -4,12 +4,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.evoionosp.abstrak.domain.server.ServerUrlValidator
 
 /**
- * Validates an address the way the HTTP clients will read it: [UrlUtils.normalizeBaseUrl], then
- * OkHttp's HttpUrl, the parse Retrofit's baseUrl makes. On top of that it refuses:
- * - user info: OkHttp never sends it as credentials, while the base URL is stored and logged;
- * - a query or fragment: Retrofit resolves every request against the base path, dropping them;
- * - a path starting with "//": what a mistyped scheme (ftp://host, http//host) becomes once
- *   https:// is put in front, leaving the scheme as the host.
+ * Parses as the HTTP clients will, and refuses user info (never sent, but stored and logged), a query or
+ * fragment (Retrofit drops them) and a "//" path (a mistyped scheme once https:// is put in front).
  */
 class HttpServerUrlValidator
     @Inject

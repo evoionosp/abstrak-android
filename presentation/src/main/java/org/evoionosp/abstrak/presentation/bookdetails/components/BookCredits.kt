@@ -47,17 +47,7 @@ import org.evoionosp.abstrak.presentation.ui.clipboard.appConfirmsCopy
 import org.evoionosp.abstrak.presentation.ui.clipboard.copyOnLongPress
 import org.evoionosp.abstrak.presentation.ui.clipboard.rememberCopyToClipboard
 
-/**
- * Who wrote the book and who reads it: a line of the authors after a quill, then a line of the
- * narrators after a speaking head, each name a pill like the info chips, which a tap does nothing
- * to and a long press copies ([rememberCopyToClipboard], with [confirmsCopy] as it has it). A line
- * shows only when it has names. Each line is one row: its icon stays put, [contentPadding]'s start
- * in from the edge, and its names scroll sideways, back to the icon and out to the screen's other
- * edge, the last stopping [contentPadding]'s end short of it, as the chips do. TalkBack reads each
- * line as one, the icon's description first ("Authored by, Terry Pratchett, Neil Gaiman"), can
- * scroll it, and offers copying each of its names as an action of the line ("Copy Neil Gaiman").
- * A long press on an icon shows its description in a tooltip.
- */
+/** Authors and narrators, a line each; TalkBack reads each line as one, can scroll it and copy each name. */
 @Composable
 internal fun BookCredits(
     authors: List<String>,
@@ -93,7 +83,6 @@ internal fun BookCredits(
     }
 }
 
-/** One line of credits: [icon], described as [description], then [names] scrolling sideways, each one [copy] takes. */
 @Composable
 private fun CreditLine(
     icon: ImageVector,
@@ -147,11 +136,7 @@ private fun CreditLine(
     }
 }
 
-/**
- * A line's icon: TalkBack reads [description] with the line's names, and a long press shows it in
- * a tooltip. The long press is the icon's own, not Material's, which would make the icon a stop of
- * its own for TalkBack and split the line; TalkBack has the description already.
- */
+/** Its own long press shows the tooltip: Material's would make the icon a TalkBack stop and split the line. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreditIcon(
@@ -187,9 +172,6 @@ internal object BookCreditsDefaults {
     /** Between a line's icon and its first name; names scrolled back slide under it to the icon. */
     val IconSpacing = 12.dp
 
-    /** Between pills: the info chips' spacing. */
     val PillSpacing = 8.dp
-
-    /** Between the authors' line and the narrators'. */
     val LineSpacing = 8.dp
 }

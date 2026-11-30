@@ -19,11 +19,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-/**
- * A chip that only tells: an assist chip's look without its button, for the book's facts and the
- * names in its credits. [icon], when there is one, leads the label; [labelDescription] is what
- * TalkBack says for [label].
- */
+/** An assist chip's look without its button; [labelDescription] is what TalkBack says for [label]. */
 @Composable
 internal fun InfoChip(
     label: String,

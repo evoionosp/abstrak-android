@@ -51,7 +51,6 @@ fun PreferencesRoute(
     )
 }
 
-/** The pages under Preferences, then, once [state] has loaded, the Search setting and the app's version. */
 @Composable
 fun PreferencesScreen(
     state: PreferencesUiState?,

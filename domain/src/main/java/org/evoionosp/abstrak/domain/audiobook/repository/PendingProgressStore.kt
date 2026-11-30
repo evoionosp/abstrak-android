@@ -3,10 +3,7 @@ import org.evoionosp.abstrak.domain.audiobook.model.PendingProgress
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 
 interface PendingProgressStore {
-    /**
-     * Queues [progress] in place of whatever is queued for the book: the caller has already decided
-     * it's the newer save ([org.evoionosp.abstrak.domain.audiobook.usecase.SavePlaybackProgressUseCase]).
-     */
+    /** Replaces whatever is queued for the book: the caller has already decided [progress] is the newer save. */
     suspend fun put(
         libraryId: String,
         audiobookId: String,

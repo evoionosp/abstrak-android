@@ -7,11 +7,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
 
-/**
- * The app's view of connectivity: the device's network, reported as gone while offline mode is
- * on. Everything that already copes with having no network (catalog and progress sync, streaming,
- * error messages) treats offline mode the same way.
- */
+/** The device's network, reported as gone while offline mode is on. */
 @Singleton
 class OfflineAwareConnectivityObserver
     @Inject

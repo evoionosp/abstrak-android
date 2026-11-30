@@ -22,7 +22,6 @@ import org.evoionosp.abstrak.presentation.designsystem.component.list.ListGroup
 import org.evoionosp.abstrak.presentation.designsystem.component.list.NavigationListItem
 import org.evoionosp.abstrak.presentation.ui.event.ObserveAsEvents
 
-/** The Profile page, opened from the profile sheet's account row: who is signed in, where, and logging out. */
 @Composable
 fun ProfileRoute(
     onBackClick: () -> Unit,
@@ -58,7 +57,6 @@ fun ProfileRoute(
     }
 }
 
-/** The account and its server as read-only text, account first, then the Log out row. */
 @Composable
 fun ProfileScreen(
     state: ProfileUiState,

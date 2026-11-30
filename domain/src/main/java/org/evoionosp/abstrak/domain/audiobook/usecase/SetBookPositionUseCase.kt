@@ -6,11 +6,8 @@ import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.time.WallClock
 
 /**
- * Puts a book at a place as if it was listened to just now: Mark finished (at its end), Reset
- * progress and Mark not finished (at its start), and their Undo. It saves like any progress save,
- * on the device first and queued for the server when it can't be reached, and, being the newest,
- * wins over older progress on either side. The player should stop the book first, or its own saves
- * follow.
+ * Puts a book at a place as if it was listened to just now: Mark finished, Reset progress and their Undo.
+ * The player should stop the book first, or its own saves follow.
  */
 class SetBookPositionUseCase
     @Inject
@@ -21,11 +18,8 @@ class SetBookPositionUseCase
         private val clock: WallClock,
     ) {
         /**
-         * [finishedAtMillis] keeps an earlier finish time when finishing it again (Undo); by default
-         * it finished now. [unfinishFirst]: the book is finished and this puts it back at a place in
-         * it (Undo of Mark finished), which Audiobookshelf takes only in two steps.
-         * [expectedSignInKey] ties the change to the sign-in it was made for (an Undo of a change made
-         * earlier): signed in since as anyone else, even the same account again, nothing is saved.
+         * [finishedAtMillis] keeps an earlier finish time (Undo), and [unfinishFirst] takes back a finished book.
+         * [expectedSignInKey] is the sign-in the change was made for: after any other sign-in, nothing is saved.
          */
         suspend operator fun invoke(
             libraryId: String,

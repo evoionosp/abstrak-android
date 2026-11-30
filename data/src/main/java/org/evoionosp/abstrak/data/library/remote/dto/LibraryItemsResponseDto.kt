@@ -55,10 +55,7 @@ data class LibraryItemMetadataDto(
     /** The authors as the book credits them, joined: "Terry Pratchett, Neil Gaiman". */
     @SerializedName(value = "authorName", alternate = ["author"])
     val authorName: String? = null,
-    /**
-     * The same names last name first, "Pratchett, Terry, Gaiman, Neil". Its own field: as an
-     * alternate name of [authorName], which it follows in the server's JSON, it would replace it.
-     */
+    /** Last name first; not an alternate of [authorName], which it follows in the JSON and would replace. */
     @SerializedName("authorNameLF")
     val authorNameLF: String? = null,
     @SerializedName("description")

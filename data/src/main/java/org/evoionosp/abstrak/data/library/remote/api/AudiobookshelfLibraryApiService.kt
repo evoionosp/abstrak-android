@@ -51,7 +51,6 @@ interface AudiobookshelfLibraryApiService {
         @Path("itemId") itemId: String,
     ): MediaProgressDto
 
-    /** The signed-in user; only their bookmarks, every book's, are read from it. */
     @GET("api/me")
     suspend fun meBookmarks(
         @Header("Authorization") authorization: String,

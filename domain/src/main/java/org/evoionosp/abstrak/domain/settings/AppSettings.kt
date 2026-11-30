@@ -2,7 +2,7 @@ package org.evoionosp.abstrak.domain.settings
 
 data class AppSettings(
     val themePreference: String = DEFAULT_THEME_PREFERENCE,
-    /** Take the colors from the wallpaper (Android 12+) in place of [colorPalette]. Off by default. */
+    /** Take the colors from the wallpaper (Android 12+) in place of [colorPalette]. */
     val useDynamicColor: Boolean = false,
     val useCoverTheme: Boolean = true,
     val useMoonlessNight: Boolean = false,
@@ -18,9 +18,8 @@ data class AppSettings(
     val colorPalette: String = DEFAULT_COLOR_PALETTE,
     /** How strongly the generated colors contrast, by name: STANDARD, MEDIUM or HIGH. */
     val contrastLevel: String = DEFAULT_CONTRAST_LEVEL,
-    /** Whether Now Playing shows how far through the whole book the listener is, under the cover. Off by default. */
+    /** Whether Now Playing shows how far through the whole book the listener is, under the cover. */
     val showNowPlayingBookProgress: Boolean = false,
-    /** Whether Now Playing's seek bar is the wavy one; when off it is a standard slider. */
     val useWavySeekBar: Boolean = true,
     /** How far the skip back button jumps, one of [SKIP_SECONDS_OPTIONS]. */
     val skipBackwardSeconds: Int = DEFAULT_SKIP_BACKWARD_SECONDS,
@@ -33,11 +32,8 @@ data class AppSettings(
         const val DEFAULT_CONTRAST_LEVEL = "STANDARD"
         const val DEFAULT_SKIP_BACKWARD_SECONDS = 15
         const val DEFAULT_SKIP_FORWARD_SECONDS = 30
-
-        /** The skip lengths the user can pick from, in seconds. */
         val SKIP_SECONDS_OPTIONS = listOf(5, 10, 15, 30, 45)
 
-        /** A stored skip length, or [default] when it is none of [SKIP_SECONDS_OPTIONS]. */
         fun skipSecondsOrDefault(
             stored: Int?,
             default: Int,

@@ -73,10 +73,7 @@ class AuthViewModel
             changeUrl { it.copy(protocol = newProtocol, baseUrl = newBaseUrl) }
         }
 
-        /**
-         * Applies [change] to the server URL. A check made for another URL doesn't vouch for this one:
-         * a different URL stops a check still running and hides the sign-in fields until it's checked.
-         */
+        /** A different URL stops a running check and hides the sign-in fields until that URL is checked. */
         private fun changeUrl(change: (AuthUiState) -> AuthUiState) {
             var urlChanged = false
             _uiState.update { before ->

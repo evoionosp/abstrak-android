@@ -23,24 +23,16 @@ data class NowPlayingUiState(
     val preferences: PlayerPreferences = PlayerPreferences(),
     /** The playing book's bookmarks, in order through the book. */
     val bookmarks: List<Bookmark> = emptyList(),
-    /** The bookmark whose rename dialog is open. */
     val bookmarkToRename: Bookmark? = null,
     /** Each chapter's download button, by index. */
     val chapterDownloads: List<DownloadUiState> = emptyList(),
-    /** A chapter download the listener is asked to confirm deleting. */
     val pendingChapterDelete: DeleteDownloadTarget.Chapter? = null,
     /** A chapter or bookmark to go to once the listener confirms leaving their place. */
     val pendingPlayFrom: PlayFrom? = null,
 )
 
-/**
- * The listener's Now Playing preferences: how it looks (Preferences > Appearance > Now Playing) and
- * how far its skip buttons jump (Preferences > Now Playing).
- */
 data class PlayerPreferences(
-    /** Whether the whole-book progress bar shows under the cover. */
     val showBookProgress: Boolean = false,
-    /** Whether the seek bar is the wavy one; otherwise a standard slider. */
     val wavySeekBar: Boolean = true,
     val skipBackwardSeconds: Int = AppSettings.DEFAULT_SKIP_BACKWARD_SECONDS,
     val skipForwardSeconds: Int = AppSettings.DEFAULT_SKIP_FORWARD_SECONDS,

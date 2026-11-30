@@ -34,10 +34,7 @@ import org.evoionosp.abstrak.presentation.R
 /** The top bar's height under the status bar. */
 internal val BookDetailsTopBarHeight = 64.dp
 
-/**
- * The back button floating over the book's header, on a tinted chip so it shows on any cover;
- * once the header's title scrolls under it ([collapsed]), the bar fills in and takes the title.
- */
+/** The back button on a tinted chip, to show on any cover; when [collapsed], the bar fills in with the title. */
 @Composable
 internal fun BookDetailsTopBar(
     title: String,

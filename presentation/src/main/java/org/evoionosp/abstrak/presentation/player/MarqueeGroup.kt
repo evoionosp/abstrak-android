@@ -23,11 +23,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
 /**
- * Lines of [MarqueeText] that scroll as one. They rest together on their starts; then every line
- * too long for its space starts scrolling at the same moment and the same speed. A line through
- * first rests on its start again until the longest is through too, and then they all rest together
- * before the next scroll. A change to any line's text, or to whether it fits, and a line leaving,
- * take every line back to its start and the rest. A line that fits never moves.
+ * Lines of [MarqueeText] that rest together and start scrolling together; a line through first waits
+ * on its start for the others. Any change to a line takes them all back to the rest.
  */
 @Stable
 internal class MarqueeGroup(
@@ -47,18 +44,13 @@ internal class MarqueeGroup(
     var scrolled by mutableFloatStateOf(0f)
         private set
 
-    /** Whether [line], showing [text] and scrolling [distance] pixels, is moving now. */
     fun isMoving(
         line: Any,
         text: String,
         distance: Float,
     ): Boolean = isScrolling && scrolled < distance && lines[line] == Line(text, distance)
 
-    /**
-     * Tells the group what [line] shows: its [text], and how far it scrolls, [distance] pixels, or
-     * null when it fits. A change takes every line back to its start and the rest; telling it the
-     * same again, as each recomposition does, changes nothing.
-     */
+    /** [distance] is in pixels, null when the line fits; only a change sends every line back to its start. */
     fun update(
         line: Any,
         text: String,
@@ -109,10 +101,6 @@ internal class MarqueeGroup(
     }
 }
 
-/**
- * A [MarqueeGroup] for lines that should scroll together, resting [restMillis] before each scroll
- * and scrolling at [velocity]. Its scrolls run while it stays in the composition.
- */
 @Composable
 internal fun rememberMarqueeGroup(
     restMillis: Int = MarqueeTextDefaults.REST_MILLIS,

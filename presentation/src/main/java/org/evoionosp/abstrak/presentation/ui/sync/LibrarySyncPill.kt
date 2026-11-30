@@ -18,10 +18,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.R
 
-/**
- * The library's sync status as a small pill: its icon and words on its tone's container color.
- * Tapping it opens the sync sheet.
- */
 @Composable
 fun LibrarySyncPill(
     model: LibrarySyncStatusModel,
@@ -59,7 +55,6 @@ fun LibrarySyncPill(
     }
 }
 
-/** The library's sync status as just its icon, in its tone's color, with nothing behind it. */
 @Composable
 fun LibrarySyncIconButton(
     model: LibrarySyncStatusModel,

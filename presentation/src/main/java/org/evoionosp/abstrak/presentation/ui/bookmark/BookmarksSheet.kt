@@ -38,14 +38,7 @@ import org.evoionosp.abstrak.presentation.ui.format.toDurationLabel
 
 private val SheetHorizontalPadding = 24.dp
 
-/**
- * The book's bookmarks, the same sheet in Now Playing and on Book Details, in order through the
- * book; tapping one opens it, and its menu renames or deletes it. [addButton] goes on top where
- * bookmarks can be added (Now Playing's [AddBookmarkButton]). The sheet shows its own snackbars
- * ("Bookmark deleted · Undo"), since the app's sit behind it.
- *
- * @param onOpen what tapping a bookmark does: Now Playing goes there, Book Details plays from it.
- */
+/** The sheet shows its own snackbars, since the app's sit behind it. */
 @Composable
 fun BookmarksSheet(
     bookmarks: List<Bookmark>,
@@ -80,7 +73,6 @@ fun BookmarksSheet(
     }
 }
 
-/** "Add bookmark · 12:34": bookmarks the second playback is at. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AddBookmarkButton(
@@ -139,7 +131,6 @@ private fun BookmarksList(
     }
 }
 
-/** No bookmarks: how they're made, from here or, where they can't be, from Now Playing. */
 @Composable
 private fun BookmarksEmptyState(canAddHere: Boolean) {
     Column(

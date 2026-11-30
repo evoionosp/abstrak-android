@@ -14,11 +14,8 @@ import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 
 /**
- * Carries out what offline mode means beyond requests failing, for as long as it is collected.
- * Turning it on pauses downloads, which would otherwise spend their retries on requests that
- * cannot go out; turning it off resumes them and delivers queued progress straight away (the
- * daily library sync follows from connectivity coming back) and queued bookmark changes with it. Signing out turns offline mode off,
- * since signing back in needs the server.
+ * While collected, offline mode pauses downloads; turning it off resumes them and sends queued changes at once.
+ * Signing out turns offline mode off, since signing back in needs the server.
  */
 class FollowOfflineModeUseCase
     @Inject

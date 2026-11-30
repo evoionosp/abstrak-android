@@ -68,11 +68,6 @@ import org.evoionosp.abstrak.presentation.ui.format.toDurationLabel
 private val PrimaryActionHeight = ButtonDefaults.MediumContainerHeight
 private val SecondaryActionHeight = 48.dp
 
-/**
- * The book's actions on one card: play (continue, play, or listen again) split with downloading
- * the whole book, and under it marking it finished and resetting its progress (or, once finished,
- * marking it not finished).
- */
 @Composable
 internal fun BookPrimaryActions(
     state: BookDetailsUiState,
@@ -145,7 +140,6 @@ private fun PlayAndDownload(
     )
 }
 
-/** The split button's trailing half: download the book, cancel its download, or delete it. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun BookDownloadButton(
@@ -215,14 +209,7 @@ private fun BookDownloadButton(
     }
 }
 
-/**
- * Mark finished and Reset progress, or Mark not finished for a finished book, side by side as a
- * connected pair. When both labels fit whole on one line at the reader's text size the buttons
- * show them; otherwise (a narrow phone, a large font, landscape's header pane, split screen) they
- * show their icons alone, each named for TalkBack and showing its label in a tooltip on a long
- * press, rather than cut a label short. Which it is gets measured as the row is laid out, so
- * nothing changes a frame later.
- */
+/** Shows labels only when both fit whole on one line; else icons alone with tooltips, never a cut label. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ProgressActions(
@@ -284,7 +271,6 @@ private fun ProgressActions(
     }
 }
 
-/** One of the card's progress buttons: what it shows and the action it sends. */
 private data class ProgressAction(
     val icon: ImageVector,
     val label: String,
@@ -292,10 +278,7 @@ private data class ProgressAction(
     val enabled: Boolean = true,
 )
 
-/**
- * Whether every one of [labels] fits whole on one line in one of two equal buttons side by side,
- * [rowWidthPx] wide together, beside its icon, at the reader's text size.
- */
+/** Whether each of [labels], beside its icon, fits on one line in half of [rowWidthPx]. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun rememberLabelsFitSideBySide(
@@ -323,11 +306,6 @@ private fun rememberLabelsFitSideBySide(
     }
 }
 
-/**
- * A progress button in the card's tonal color, growing with a large font: [action]'s icon and,
- * with [showLabel], its label in up to [maxLines] lines. Without it, the icon alone, named for
- * TalkBack, and the label in a tooltip on a long press, as Material has icon buttons do.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProgressActionButton(
@@ -397,7 +375,6 @@ private fun TonalProgressButton(
     )
 }
 
-/** The progress buttons' metrics: Material's for a button [SecondaryActionHeight] tall, as the split button above takes its own. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private object ProgressActionDefaults {
     val ContentPadding = ButtonDefaults.contentPaddingFor(SecondaryActionHeight)

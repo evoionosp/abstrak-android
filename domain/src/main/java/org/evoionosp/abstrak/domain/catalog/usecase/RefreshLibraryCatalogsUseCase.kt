@@ -25,10 +25,7 @@ class RefreshLibraryCatalogsUseCase
         private val libraryRepository: LibraryRepository,
         private val syncLibraryBooksUseCase: SyncLibraryBooksUseCase,
     ) {
-        /**
-         * Once online, syncs every library whose daily sync is due, the selected one first,
-         * reporting each stage that has a library to sync. Logging out stops the pass.
-         */
+        /** Once online, syncs each due library, the selected one first, reporting each stage; logging out stops it. */
         operator fun invoke(): Flow<CatalogRefreshStage> =
             channelFlow {
                 connectivityObserver.observe().first { it }

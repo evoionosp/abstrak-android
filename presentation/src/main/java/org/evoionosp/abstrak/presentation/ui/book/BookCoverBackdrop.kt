@@ -22,10 +22,6 @@ import org.evoionosp.abstrak.presentation.ui.image.authorizedImageRequest
 /** The cover's pixels decoded this small and stretched out read as a soft blur, on any Android version. */
 private const val BACKDROP_PX = 12
 
-/**
- * The cover blown up and blurred into a glow behind a page's header, fading into [fadeTo]
- * (the page's surface) at the bottom.
- */
 @Composable
 fun BookCoverBackdrop(
     coverUrl: String,
@@ -61,7 +57,6 @@ fun BookCoverBackdrop(
     }
 }
 
-/** The image [BookCoverBackdrop] draws: the cover decoded tiny, cached apart from the cover itself. */
 internal fun bookCoverBackdropRequest(
     context: Context,
     accessToken: String,

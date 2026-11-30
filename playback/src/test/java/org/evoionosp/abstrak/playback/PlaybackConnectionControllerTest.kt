@@ -59,13 +59,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/**
- * PlaybackConnection over a real MediaController, connected to a real MediaSession: the order and
- * timing of the player events it sees are the controller's own, not ones a test makes up. That's
- * what its own pauses and seeks depend on to save once (the controller tells its listeners about
- * them while making them), and what a pause or seek from outside the app (the session's player)
- * looks like when it arrives.
- */
+/** PlaybackConnection over a real MediaController and MediaSession, so the player events it sees come in Media3's order and timing. */
 @OptIn(UnstableApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -153,11 +147,7 @@ class PlaybackConnectionControllerTest {
         coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 
-    /**
-     * Runs what the main thread has to do now, letting a few milliseconds pass as they do between
-     * one call and the next on a device: the controller trusts the session's position only when
-     * it's newer than its own last play or pause.
-     */
+    /** Lets a few ms pass: the controller trusts the session's position only when it's newer than its own last play or pause. */
     private fun idle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
 
     /** Lets [time] pass on the main thread's clock (and the connection's), running what falls due. */
@@ -235,11 +225,7 @@ class PlaybackConnectionControllerTest {
             refreshedAtMillis = 0L,
         )
 
-    /**
-     * The service's player, with what this test needs of one: a playlist of 100 s tracks it plays,
-     * pauses and seeks in. Media3's SimpleBasePlayer reports its changes to the session as any
-     * player does.
-     */
+    /** The service's player: 100 s tracks it plays, pauses and seeks in, reporting to the session as any player does. */
     private class BookPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
         private var state =
             State

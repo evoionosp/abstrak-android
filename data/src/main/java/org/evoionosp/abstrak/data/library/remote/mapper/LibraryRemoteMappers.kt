@@ -107,12 +107,10 @@ internal fun LibraryItemDto.toDetailEntity(
                 ?.language
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() },
-        // the audio files' size; the whole item's (cover, ebook files) only when the server leaves it out
         sizeBytes = (media?.size ?: size)?.takeIf { it > 0L },
     )
 }
 
-/** The narrators as a list, from the expanded list or else the joined name. */
 private fun LibraryItemMetadataDto.narratorList(): List<String> =
     (narrators ?: narratorName?.split(",").orEmpty())
         .map { it.trim() }
@@ -131,10 +129,7 @@ private fun LibraryItemMetadataDto.seriesParts(): Pair<String, String?>? {
     return match.groupValues[1] to match.groupValues[2]
 }
 
-/**
- * The description as the server keeps it, HTML for most books (Book Details draws its paragraphs,
- * lists, bold and links), else the server's plain version; none when neither has text to show.
- */
+/** HTML when it has text to show (Book Details renders it), else the server's plain version. */
 private fun LibraryItemMetadataDto.storedDescription(): String? =
     description?.trim()?.takeIf { it.hasVisibleText() } ?: descriptionPlain?.trim()?.takeIf { it.isNotEmpty() }
 
@@ -142,7 +137,6 @@ private fun LibraryItemMetadataDto.storedDescription(): String? =
 private val ANY_TAG = Regex("""</?[a-zA-Z][^>]*>|<!--.*?-->""", RegexOption.DOT_MATCHES_ALL)
 private val NO_BREAK_SPACE = Regex("""&nbsp;|&#160;|&#xA0;""", RegexOption.IGNORE_CASE)
 
-/** Whether the HTML has something to read once its tags are gone, more than empty paragraphs and spaces. */
 private fun String.hasVisibleText(): Boolean = replace(ANY_TAG, "").replace(NO_BREAK_SPACE, " ").isNotBlank()
 
 internal fun LibraryItemDto.toChapterEntities(audiobookId: String): List<AudiobookChapterEntity> =
@@ -196,10 +190,7 @@ internal fun LibraryItemDto.toContinueListeningEntity(fallbackLibraryId: String)
     )
 }
 
-/**
- * The authors as the server joins them, "Terry Pratchett, Neil Gaiman". Only from a server that
- * sends just the last-name-first form is that turned round, which reads right for one author.
- */
+/** Falls back to turning the last-name-first form round, which reads right only for a single author. */
 private fun LibraryItemMetadataDto.displayAuthorName(): String =
     authorName?.trim()?.takeIf { it.isNotEmpty() }
         ?: authorNameLF.orEmpty().toDisplayAuthorName()

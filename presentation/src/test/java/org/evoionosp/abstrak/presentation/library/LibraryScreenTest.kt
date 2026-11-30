@@ -273,7 +273,6 @@ class LibraryScreenTest {
 
     private fun twelveBooks() = (1..12).map { book("b$it", "Book $it", "Author $it") }
 
-    /** The bounds of the tiles in the grid's first row, start to end. */
     private fun firstRowOfTiles(): List<DpRect> {
         val tiles = composeRule.onAllNodes(hasText("Book ", substring = true))
         val bounds = List(tiles.fetchSemanticsNodes().size) { tiles[it].getUnclippedBoundsInRoot() }

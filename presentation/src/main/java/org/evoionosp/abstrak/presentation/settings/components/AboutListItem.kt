@@ -16,12 +16,6 @@ import org.evoionosp.abstrak.presentation.ui.clipboard.appConfirmsCopy
 import org.evoionosp.abstrak.presentation.ui.clipboard.copyOnLongPress
 import org.evoionosp.abstrak.presentation.ui.clipboard.rememberCopyToClipboard
 
-/**
- * The app's name and its build's full version ("Abstrak 1.0.0-play-release") over its copyright. A
- * tap does nothing. A long press copies the first line, with haptic feedback, and with [confirmsCopy]
- * a snackbar says it was copied: below Android 13, as from 13 on the system confirms a copy itself.
- * TalkBack reads the row as one item, with copying as its long-press action.
- */
 @Composable
 internal fun AboutListItem(
     modifier: Modifier = Modifier,
@@ -46,7 +40,6 @@ internal fun AboutListItem(
     )
 }
 
-/** This build's full version name as the system has it ("1.0.0-play-release"), or null if it has none. */
 @Composable
 private fun rememberAppVersionName(): String? {
     val context = LocalContext.current

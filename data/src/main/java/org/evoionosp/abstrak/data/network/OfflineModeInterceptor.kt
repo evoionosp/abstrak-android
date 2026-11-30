@@ -6,11 +6,7 @@ import okhttp3.Response
 /** What every request fails with while offline mode is on: an [IOException], so it is handled as no network. */
 class OfflineModeException : IOException("Offline mode is on")
 
-/**
- * Fails every request while offline mode is on, before it reaches the network, so nothing is sent
- * to the server, even by callers that do not check connectivity first (cover art, streaming,
- * downloads, token refresh).
- */
+/** Fails every request while offline mode is on, even from callers that do not check connectivity first. */
 class OfflineModeInterceptor(
     private val isOfflineMode: () -> Boolean,
 ) : Interceptor {

@@ -50,7 +50,6 @@ val AbstrakTypography =
         labelLarge = baseline.labelLarge.copy(fontFamily = bodyFontFamily),
         labelMedium = baseline.labelMedium.copy(fontFamily = bodyFontFamily),
         labelSmall = baseline.labelSmall.copy(fontFamily = bodyFontFamily),
-        // the Expressive emphasized styles, in the same fonts
         displayLargeEmphasized = baseline.displayLargeEmphasized.copy(fontFamily = displayFontFamily),
         displayMediumEmphasized = baseline.displayMediumEmphasized.copy(fontFamily = displayFontFamily),
         displaySmallEmphasized = baseline.displaySmallEmphasized.copy(fontFamily = displayFontFamily),

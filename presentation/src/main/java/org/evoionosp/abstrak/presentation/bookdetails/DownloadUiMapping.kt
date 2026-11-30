@@ -9,11 +9,7 @@ import org.evoionosp.abstrak.presentation.ui.download.DownloadButtonStatus
 import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
 import org.evoionosp.abstrak.presentation.ui.download.combinedDownloadProgress
 
-/**
- * The whole book's download button: downloaded once every track from the listener's chapter on is,
- * and downloading only while a download of all of them runs. Downloading single chapters shows on
- * their rows, never here.
- */
+/** Downloaded once every track from the listener's chapter on is; chapter downloads show on their rows only. */
 internal fun bookDownloadUiState(
     chapters: List<AudiobookChapter>,
     tracks: List<AudiobookTrack>,
@@ -32,8 +28,7 @@ internal fun bookDownloadUiState(
     if (scope.isEmpty()) return DownloadUiState()
     val rows = downloads.filter { it.trackIndex in scope }
     val completed = rows.filter { it.status == DownloadStatus.COMPLETED }.map { it.trackIndex }.toSet()
-    // A book download asks for every track in its scope at once; a chapter download asks for only some,
-    // and must not make the whole book look like it's downloading.
+    // A book download asks for every track in its scope at once; a chapter download asks for only some.
     val requested = rows.filter { it.status != DownloadStatus.REMOVING }.map { it.trackIndex }.toSet()
     return when {
         completed.containsAll(scope) -> {

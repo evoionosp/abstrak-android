@@ -10,7 +10,6 @@ import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.dialog.ConfirmDialog
 
-/** A place in the book picked from its chapters or bookmarks, which would replace the listener's own. */
 sealed interface PlayFrom {
     /** The book the place is in: a different book loaded meanwhile turns the place down. */
     val audiobookId: String
@@ -34,17 +33,10 @@ sealed interface PlayFrom {
     }
 }
 
-/**
- * Asking before playback goes to a picked chapter or bookmark, the same in Now Playing and on Book
- * Details: it replaces the listener's place, so a book past its very start asks first.
- */
 class PlayFromConfirmation {
     private val pending = MutableStateFlow<PlayFrom?>(null)
-
-    /** The place waiting for the listener's answer, for [PlayFromDialog]. */
     val target: StateFlow<PlayFrom?> = pending.asStateFlow()
 
-    /** Goes to [target] through [go], asking first when [placeSeconds], the listener's place, is past the start. */
     fun request(
         target: PlayFrom,
         placeSeconds: Double,
@@ -53,7 +45,6 @@ class PlayFromConfirmation {
         if (placeSeconds > 0) pending.value = target else go(target)
     }
 
-    /** The listener said yes: goes to the place through [go]. */
     fun confirm(go: (PlayFrom) -> Unit) {
         val target = pending.value ?: return
         pending.value = null
@@ -65,7 +56,6 @@ class PlayFromConfirmation {
     }
 }
 
-/** "Play from “The Two Frogs”? Your current progress will be replaced, …" */
 @Composable
 fun PlayFromDialog(
     target: PlayFrom,

@@ -6,11 +6,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
 
-/**
- * Background catalog sync for as long as it is collected: each time the device comes online, app
- * start included, the daily library sync runs if it is due and Continue Listening refreshes. A
- * library switch syncs from where it is made, and a pull to refresh forces a sync.
- */
+/** While collected, refreshes the home catalog each time the device comes online, app start included. */
 class ObserveAndSyncCatalogUseCase
     @Inject
     constructor(

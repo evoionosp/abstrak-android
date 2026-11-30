@@ -17,7 +17,6 @@ import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 
-/** The signed-in account for the profile sheet and the Profile page, and logging out of it. */
 @HiltViewModel
 class ProfileViewModel
     @Inject
@@ -40,10 +39,7 @@ class ProfileViewModel
         val isLoggingOut: StateFlow<Boolean> = _isLoggingOut.asStateFlow()
         private val _loggedOut = Channel<Unit>(Channel.BUFFERED)
 
-        /**
-         * Once the logout finished, for whichever screen shows it then: one rotated during the logout
-         * still hears it, where a callback would have run the old screen's.
-         */
+        /** A screen rotated during the logout still hears this, where a callback would run the old screen's. */
         val loggedOut: Flow<Unit> = _loggedOut.receiveAsFlow()
 
         fun logout() {
@@ -55,7 +51,6 @@ class ProfileViewModel
                 } finally {
                     _isLoggingOut.value = false
                 }
-                // nothing shown for the account that left stays on screen, its Undo least of all
                 snackbar.clear()
                 _loggedOut.send(Unit)
             }

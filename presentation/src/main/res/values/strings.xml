@@ -53,7 +53,6 @@
     <string name="preferences_search_all_libraries">Search across all libraries</string>
     <string name="preferences_search_all_libraries_desc">Find books in every library on your server. When off, search covers only the selected library.</string>
     <string name="preferences_about">About</string>
-    <!-- The product's name and its build's full version, as the about row shows and copies it: "Abstrak 1.0.0-play-release" -->
     <string name="preferences_about_version" translatable="false">Abstrak %1$s</string>
     <string name="preferences_about_copyright" translatable="false">© 2026 Shubh Patel. MIT License</string>
     <string name="preferences_about_copy_version">Copy version</string>

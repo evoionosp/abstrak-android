@@ -1,15 +1,4 @@
-<!--
-    The Folded A that every launcher icon is drawn from: one path per facet, then the low-opacity
-    surface tones, which every palette shares. Each facet takes its color from the palette:
-    @color/app_icon_{icon}_<facet> in res/values/app_icon_palettes.xml.
-
-    This file is not a resource. At build time, GenerateAppIconsTask (build.gradle.kts) writes one
-    copy per palette, with {icon} replaced by the palette's name: @drawable/app_icon_<icon>_foreground,
-    used by the adaptive icon @mipmap/app_icon_<icon>.
-
-    Traced from the approved Folded A artwork (viewBox 64 64 352 352, moved to the origin) and
-    scaled into the adaptive icon safe zone by the group transform.
--->
+<!-- Not a resource: GenerateAppIconsTask writes a copy per palette, with {icon} replaced by its name. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"

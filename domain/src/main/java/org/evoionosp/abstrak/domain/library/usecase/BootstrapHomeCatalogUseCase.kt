@@ -15,10 +15,8 @@ class BootstrapHomeCatalogUseCase
         private val audiobookRepository: AudiobookRepository,
     ) {
         /**
-         * Gets the home catalog ready for startup. A library that has synced before opens as it is,
-         * without waiting on the server: the daily library sync and the Continue Listening refresh
-         * run in the background. Only a first start (or one after a failed first sync) loads from
-         * the server here.
+         * A library that has synced before opens as it is, while the daily sync runs in the background.
+         * Only a first start, or one after a failed first sync, loads from the server here.
          */
         suspend operator fun invoke(
             baseUrl: String,

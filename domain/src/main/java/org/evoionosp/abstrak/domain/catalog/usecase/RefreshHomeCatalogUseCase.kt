@@ -32,9 +32,8 @@ class RefreshHomeCatalogUseCase
         private val refreshContinueListeningUseCase: RefreshContinueListeningUseCase,
     ) {
         /**
-         * Syncs the library list and the selected library's books when the daily library sync is
-         * due, or every time when [force]d (pull to refresh). Continue Listening refreshes either
-         * way: it follows listening on other devices, so it does not wait for the daily sync.
+         * Syncs the library list and books when the daily sync is due or [force]d (pull to refresh).
+         * Continue Listening refreshes every time: it follows listening on other devices.
          */
         suspend operator fun invoke(force: Boolean): RefreshHomeCatalogResult {
             val session = getValidSessionUseCase() ?: return RefreshHomeCatalogResult.SessionExpired
@@ -72,18 +71,13 @@ class RefreshHomeCatalogUseCase
             }
         }
 
-        /**
-         * Whether the server ended the session: refreshing its token was turned down, which signs it
-         * out. A 401 or 403 with the session still here is a request this account may not make, or
-         * a refresh that couldn't reach the server, and neither is a reason to sign out.
-         */
+        /** A 401 or 403 with the session still here isn't a reason to sign out: only a refused refresh ends it. */
         private suspend fun sessionEnded(): Boolean = getValidSessionUseCase() == null
 
         private suspend fun selectedLibraryId(): String? =
             observeSelectedLibraryUseCase().first()?.id
                 ?: observeLibrariesUseCase().first().firstOrNull()?.id
 
-        /** Due when the library to sync is: with no library on the device yet, always. */
         private suspend fun isLibrarySyncDue(): Boolean {
             val libraryId = selectedLibraryId() ?: return true
             return syncLibraryBooksUseCase.isDue(libraryId)

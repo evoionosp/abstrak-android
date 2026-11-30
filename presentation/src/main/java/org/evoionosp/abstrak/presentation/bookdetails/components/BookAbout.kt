@@ -39,13 +39,7 @@ import org.evoionosp.abstrak.presentation.R
 
 private const val COLLAPSED_LINES = 4
 
-/**
- * The book's description ([descriptionText]: its HTML's bold, paragraphs and lists, or plain text
- * as written): a few lines, and the rest behind Show more. Whether it needs Show more is measured
- * as it's laid out, on the text as it's drawn, so the button is there from its first frame and
- * nothing under it shifts a frame later (as it would while the page scrolls past). A long press
- * selects the description to copy it; its http and https links open in the browser on a tap.
- */
+/** Whether Show more is needed is measured as it's laid out, so nothing under it shifts a frame later. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun BookAbout(
@@ -132,6 +126,5 @@ internal object BookAboutDefaults {
         }
     }
 
-    /** Behind a link that is pressed, focused or under the pointer. */
     private const val ACTIVE_LINK_BACKGROUND_ALPHA = 0.12f
 }

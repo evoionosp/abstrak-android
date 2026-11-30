@@ -105,7 +105,6 @@ fun AbstrakSnackbar(
     }
 }
 
-/** The action stands out in the primary color on the dark info snackbar, and in the content color on the colored ones. */
 @Composable
 private fun snackbarActionColor(
     type: SnackbarType,

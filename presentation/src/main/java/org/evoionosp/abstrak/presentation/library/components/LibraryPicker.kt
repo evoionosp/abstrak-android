@@ -33,7 +33,6 @@ import org.evoionosp.abstrak.presentation.designsystem.component.header.HeaderPi
 import org.evoionosp.abstrak.presentation.designsystem.component.sheet.AbstrakBottomSheet
 import org.evoionosp.abstrak.presentation.ui.model.LibraryUiModel
 
-/** The selected library's name as a pill; tapping it opens a sheet of every library to switch to. */
 @Composable
 internal fun LibraryPicker(
     libraries: List<LibraryUiModel>,
@@ -74,7 +73,6 @@ internal fun LibraryPicker(
     }
 }
 
-/** Every library as a Material 3 Expressive segmented list, the selected one highlighted and checked. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun LibraryPickerSheet(

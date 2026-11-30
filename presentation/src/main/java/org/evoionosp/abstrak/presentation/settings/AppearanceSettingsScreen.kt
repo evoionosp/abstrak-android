@@ -100,7 +100,6 @@ fun AppearanceSettingsScreen(
     }
 }
 
-/** How Now Playing looks: tinted by the cover, its whole-book progress bar, and whether its seek bar waves. */
 @Composable
 private fun NowPlayingAppearance(
     settingsState: SettingsUiState,

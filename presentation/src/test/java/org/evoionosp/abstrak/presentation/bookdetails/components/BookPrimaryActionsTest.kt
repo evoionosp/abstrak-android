@@ -45,11 +45,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * The action card at the widths Book Details gives it: the page less 16dp a side in portrait,
- * landscape's header pane less 24dp a side. Real text measuring, which decides whether its
- * progress buttons show their labels.
- */
+/** The action card at Book Details' widths. Real text measuring, which decides whether its progress buttons show their labels. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w1000dp-h1200dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -149,7 +145,6 @@ class BookPrimaryActionsTest {
     @Test
     fun `where both labels can't fit whole, the buttons show their icons alone, side by side, named for TalkBack`() {
         show()
-        // a 360dp phone, a 411dp phone at 1.3 and 2 times the font, landscape's header pane
         listOf(PHONE_360 to 1f, PHONE_411 to 1.3f, PHONE_411 to 2f, LANDSCAPE_PANE to 1f).forEach { (width, scale) ->
             at(width, scale)
             assertIconsAlone("at ${width.value}dp and ${scale}x")
@@ -164,7 +159,6 @@ class BookPrimaryActionsTest {
             listOf(1f, 1.15f, 1.3f, 1.5f, 1.8f, 2f).forEach { scale ->
                 at(width, scale)
                 val where = "at ${width.value}dp and ${scale}x"
-                // both labelled, or both by their icons alone
                 assertEquals(where, labelled(markFinished), labelled(resetProgress))
                 if (labelled(resetProgress)) assertLabelled(where) else assertIconsAlone(where)
             }
@@ -179,7 +173,6 @@ class BookPrimaryActionsTest {
         composeRule.onNodeWithText(resetProgress).assertIsDisplayed()
         composeRule.mainClock.advanceTimeBy(2_000)
         composeRule.onNodeWithText(resetProgress).assertDoesNotExist()
-        // a long press doesn't act; a tap does
         assertEquals(emptyList<BookDetailsAction>(), actions)
         buttonNode(markFinished).performTouchInput { longClick() }
         composeRule.onNodeWithText(markFinished).assertIsDisplayed()

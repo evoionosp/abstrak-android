@@ -8,12 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-/**
- * How far through the whole book the listener is, as Material 3 Expressive's thin linear progress
- * indicator: 4dp tall with round ends, the listened part in the primary color, a gap, the rest of
- * the track, and a stop dot at its end. [stopIndicatorColor] lets a caller fade the dot out with
- * the track.
- */
+/** [stopIndicatorColor] lets a caller fade the stop dot out with the track. */
 @Composable
 fun BookProgressBar(
     progress: Float,
@@ -40,6 +35,5 @@ fun BookProgressBar(
 }
 
 object BookProgressBarDefaults {
-    /** Material's standard, thin, linear progress indicator. */
     val Height = 4.dp
 }

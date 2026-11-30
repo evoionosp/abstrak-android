@@ -48,11 +48,6 @@ class DownloadRepositoryImpl
     ) : DownloadRepository {
         private val filesDeleted = MutableStateFlow(0)
 
-        /**
-         * The book's tracks' downloads, a finished one that can't play any more (its file gone,
-         * empty or unreadable, or the server's version changed) reported as failed: the screens,
-         * a new download and playback all go by the same rule, [isUsable].
-         */
         override fun observeTrackDownloads(audiobookId: String): Flow<List<TrackDownload>> =
             combine(
                 trackDownloadDao.observeForBook(audiobookId),

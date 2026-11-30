@@ -29,11 +29,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * Two lines in one group, frame by frame. At this density a pixel is a dp, and the group scrolls
- * fast and rests briefly so a test runs a few cycles in little time. Real text measuring, for which
- * lines fit.
- */
+/** At this density a pixel is a dp. Real text measuring, for which lines fit. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -76,11 +72,7 @@ class MarqueeGroupTest {
         }
     }
 
-    /**
-     * Frame by frame for [frames] frames: whether each of [texts] is moving, drawn by hand rather than
-     * as text. After a change, the first frame is the one that composes it: a line not composed again
-     * in it is still the moving node there, though drawn at its start, so [afterChange] leaves it out.
-     */
+    /** As [record], leaving out the frame that composes a change, where a line not composed again still reads as moving. */
     private fun afterChange(
         frames: Int,
         vararg texts: String,
@@ -132,7 +124,6 @@ class MarqueeGroupTest {
         val (long, short) = listOf(frames.line(0).runs().first(), frames.line(1).runs().first())
         assertEquals(scrollFrames(LONG), long.length.toDouble(), 2.0)
         assertEquals(scrollFrames(SHORT), short.length.toDouble(), 2.0)
-        // through, the shorter line rests, ellipsized, until the longer is through too
         val waiting = (short.end until long.end).toList()
         assertTrue(waiting.size > 10)
         assertTrue(waiting.none { frames[it][1] })
@@ -149,7 +140,6 @@ class MarqueeGroupTest {
         frames.line(0).runs().take(2).zip(longStarts.drop(1)).forEach { (scroll, nextStart) ->
             assertEquals(REST_FRAMES, (nextStart - scroll.end).toDouble(), 2.0)
         }
-        // each line scrolls once a cycle
         assertEquals(frames.line(0).runs().size, frames.line(1).runs().size)
     }
 
@@ -160,7 +150,6 @@ class MarqueeGroupTest {
         assertTrue(before.last().all { it })
         second = LONGER
         val after = afterChange(260, LONG, LONGER)
-        // both rest, for the whole rest, then start together
         val longStarts = after.line(0).starts()
         assertEquals(longStarts.first(), after.line(1).starts().first())
         assertTrue(after.subList(0, longStarts.first()).none { frame -> frame.any { it } })
@@ -195,7 +184,6 @@ class MarqueeGroupTest {
     fun `a line that comes to fit mid-scroll stops, and one that stops fitting joins the next scroll`() {
         show()
         record(REST_FRAMES.toInt() + 20, LONG, SHORT)
-        // wide enough for the short line, not the long one
         width = (widths.getValue(SHORT) + 20).dp
         val widened = afterChange(200, LONG, SHORT)
         assertTrue(widened.none { it[1] })
@@ -334,5 +322,4 @@ private data class Run(
 /** The frames at which a line goes from resting to moving. */
 private fun List<Boolean>.starts(): List<Int> = indices.filter { this[it] && (it == 0 || !this[it - 1]) }
 
-/** Each stretch of frames a line moves in. */
 private fun List<Boolean>.runs(): List<Run> = starts().map { start -> Run(start, (start until size).firstOrNull { !this[it] } ?: size) }

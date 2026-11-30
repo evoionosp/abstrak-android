@@ -28,11 +28,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /**
- * One line of text that never fades and never shows a sliced letter at rest. A line that fits stays
- * still. A longer one rests on its start, ellipsized, then scrolls its whole text through once, its
- * start coming back round a gap behind, and rests again; only while it moves does it clip at its
- * edges. Lines sharing a [group] rest and scroll together (see [MarqueeGroup]); a line given none
- * scrolls on its own. With animations turned off on the device it stays ellipsized.
+ * One line that never fades or shows a sliced letter at rest: a long line rests ellipsized, then
+ * scrolls its text through once, clipping only while it moves. Lines sharing a [group] move together.
  */
 @Composable
 internal fun MarqueeText(
@@ -95,11 +92,7 @@ internal fun MarqueeText(
     }
 }
 
-/**
- * Where a scrolling line's two copies start, [offset] of the way through [distance] (the line's
- * width and the gap after it): the first moves off past its start edge, the second follows a gap
- * behind, and reaches the start just as the first is gone.
- */
+/** Where a scrolling line's two copies start, [offset] into [distance] (the line's width plus the gap). */
 internal fun marqueeCopyStarts(
     offset: Float,
     distance: Float,
@@ -115,12 +108,10 @@ internal fun marqueeCopyStarts(
     }
 
 internal object MarqueeTextDefaults {
-    /** How long lines that scroll rest at their starts, before each scroll. */
     const val REST_MILLIS = 3_000
 
-    /** How fast they scroll, as the platform's marquee does. */
+    /** As fast as the platform's marquee scrolls. */
     val Velocity = 30.dp
 
-    /** The space between the end of the line and its start coming back round. */
     val Gap = 48.dp
 }

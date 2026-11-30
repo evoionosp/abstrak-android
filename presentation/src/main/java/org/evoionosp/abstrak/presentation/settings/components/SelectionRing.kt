@@ -4,11 +4,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 
-/**
- * The ring the Appearance pickers draw around their selected option, a gap out from it like a
- * focus ring. It grows out from the option's edge as it fades in, and shrinks back as it fades out.
- * Draw it in a box [SelectionRingDefaults.Inset] larger than the option on every side.
- */
+/** Draw it in a box [SelectionRingDefaults.Inset] larger than the selected option on every side. */
 internal fun DrawScope.drawSelectionRing(
     progress: Float,
     color: Color,

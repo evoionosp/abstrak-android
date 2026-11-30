@@ -10,51 +10,27 @@ import com.materialkolor.material3.toColorScheme
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * A color palette for the app, Settings > Appearance > Color: a seed color and the MaterialKolor
- * style that turns it into a whole Material color scheme, light or dark, at any [ContrastLevel].
- * A new palette needs only an entry here and its name in the settings picker. The picker lists
- * them in this order, the default first and the rest round the color wheel. A test fails on two
- * palettes whose colors come out too close to tell apart.
+ * A new palette needs an entry here and its name in the settings picker, which lists the palettes in this
+ * order: the default first and the rest round the color wheel.
  */
 enum class ColorPalette(
     internal val seed: Color,
     internal val style: PaletteStyle,
     internal val specVersion: ColorSpec.SpecVersion,
 ) {
-    /**
-     * The default: the theme exported from MaterialKolor Builder 2.0.0, seed #749FFF in the
-     * Expressive style on the 2025 spec, as its `DynamicMaterialExpressiveTheme` generates it.
-     */
+    /** The default: the theme exported from MaterialKolor Builder 2.0.0. */
     HYDRANGEA(Color(0xFF749FFF), PaletteStyle.Expressive, ColorSpec.SpecVersion.SPEC_2025),
-
-    /** Seed #DA89F2: an orchid purple, over green containers. */
     ORCHID(Color(0xFFDA89F2), PaletteStyle.Expressive, ColorSpec.SpecVersion.SPEC_2025),
-
-    /** Seed #BE3971: a raspberry pink, over aqua containers. */
     RASPBERRY(Color(0xFFBE3971), PaletteStyle.Expressive, ColorSpec.SpecVersion.SPEC_2025),
-
-    /** Seed #DC6B4F: a coral red, over sky blue containers. */
     POPPY(Color(0xFFDC6B4F), PaletteStyle.Expressive, ColorSpec.SpecVersion.SPEC_2025),
 
-    /**
-     * The app's original green theme, which Material Theme Builder exported as fixed colors: seed
-     * #388648 in the Tonal Spot style on the 2021 spec generates them again, within 1/255.
-     */
+    /** The app's original green theme: Tonal Spot on the 2021 spec regenerates its colors within 1/255. */
     FERN(Color(0xFF388648), PaletteStyle.TonalSpot, ColorSpec.SpecVersion.SPEC_2021),
-
-    /** Seed #008975: a jade green, over amber containers. */
     JADE(Color(0xFF008975), PaletteStyle.Expressive, ColorSpec.SpecVersion.SPEC_2025),
-
-    /** Seed #007887: a spruce blue-green, over lavender containers. */
     SPRUCE(Color(0xFF007887), PaletteStyle.Expressive, ColorSpec.SpecVersion.SPEC_2025),
     ;
 
-    /**
-     * This palette's color scheme. [isAmoled] is MaterialKolor's AMOLED mode, which the app calls
-     * Moonless Night: in a dark scheme the background and surface are pure black and the text and
-     * icons on them pure white. A light scheme ignores it. Generating a scheme takes a few
-     * milliseconds, so each combination is generated once and kept for the life of the process.
-     */
+    /** [isAmoled] is Moonless Night. Schemes take milliseconds to generate, so each is cached for the process. */
     fun colorScheme(
         isDark: Boolean,
         contrastLevel: ContrastLevel,
@@ -102,12 +78,10 @@ enum class ColorPalette(
     companion object {
         val DEFAULT = HYDRANGEA
 
-        /** Parses a stored palette name, falling back to [DEFAULT] for none this version knows. */
         fun fromName(name: String): ColorPalette = entries.firstOrNull { it.name == name } ?: DEFAULT
     }
 }
 
-/** A palette at a glance: its primary color over its secondary and tertiary containers. */
 @Immutable
 data class PaletteSwatch(
     val primary: Color,

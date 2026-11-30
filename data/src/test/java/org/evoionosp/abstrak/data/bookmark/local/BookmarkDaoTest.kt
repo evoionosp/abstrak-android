@@ -15,10 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * BookmarkDao's queries name sync states as text, the way Room stores the enum; these run them
- * against a real database, so a renamed state or a mistyped query fails here.
- */
+/** BookmarkDao's queries name sync states as text, as Room stores the enum: a renamed state or mistyped query fails here. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class BookmarkDaoTest {
@@ -71,13 +68,11 @@ class BookmarkDaoTest {
     fun `a sent change settles only while the bookmark is as it was sent`() =
         runTest {
             dao.upsert(row(time = 1.0, state = BookmarkSyncState.PENDING_CREATE, changedAt = 5L))
-            // changed again since it was sent: stays pending
             assertEquals(0, dao.markSyncedIfUnchanged("book", 1.0, BookmarkSyncState.PENDING_CREATE.name, 4L))
             assertEquals(BookmarkSyncState.PENDING_CREATE, dao.get("book", 1.0)?.syncState)
             assertEquals(1, dao.markSyncedIfUnchanged("book", 1.0, BookmarkSyncState.PENDING_CREATE.name, 5L))
             assertEquals(BookmarkSyncState.SYNCED, dao.get("book", 1.0)?.syncState)
             assertFalse(dao.hasPending())
-
             dao.upsert(row(time = 2.0, state = BookmarkSyncState.PENDING_DELETE, changedAt = 7L))
             assertEquals(0, dao.deleteIfUnchanged("book", 2.0, BookmarkSyncState.PENDING_RENAME.name, 7L))
             assertEquals(1, dao.deleteIfUnchanged("book", 2.0, BookmarkSyncState.PENDING_DELETE.name, 7L))

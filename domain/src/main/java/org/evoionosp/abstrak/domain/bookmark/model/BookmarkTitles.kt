@@ -3,15 +3,10 @@ package org.evoionosp.abstrak.domain.bookmark.model
 import java.util.Locale
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 
-/** The title a new bookmark gets until the listener renames it. */
 object BookmarkTitles {
     private const val SEPARATOR = " · "
 
-    /**
-     * The chapter [timeSeconds] falls in and how far into it ("Chapter 3 · 4:12"); before the
-     * first chapter, without chapters or for an untitled chapter, the book's title and the time
-     * into the book ("Dune · 1:02:03").
-     */
+    /** Chapter title and time into it, or book title and time into the book outside a titled chapter. */
     fun default(
         timeSeconds: Double,
         chapters: List<AudiobookChapter>,

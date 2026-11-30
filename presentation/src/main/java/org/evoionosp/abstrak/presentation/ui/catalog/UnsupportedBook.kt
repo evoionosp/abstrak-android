@@ -15,10 +15,6 @@ internal object UnsupportedBookDefaults {
     val CoverFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
 }
 
-/**
- * Wraps a catalog book's click: an ebook, or a book with nothing downloaded while the app is
- * offline, explains itself in a snackbar instead of opening.
- */
 @Composable
 internal fun rememberCatalogBookClick(onOpenAudiobook: (AudiobookUiModel) -> Unit): (AudiobookUiModel) -> Unit {
     val snackbar = LocalSnackbarController.current

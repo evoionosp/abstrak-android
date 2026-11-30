@@ -45,7 +45,6 @@ import org.evoionosp.abstrak.presentation.designsystem.theme.extendedColors
 import org.evoionosp.abstrak.presentation.ui.book.BookCover
 import org.evoionosp.abstrak.presentation.ui.book.BookProgressBar
 
-/** The cover, lifted off the glow behind it. */
 @Composable
 internal fun BookHeroCover(
     audiobook: Audiobook,
@@ -99,10 +98,6 @@ internal fun BookHeadline(
     }
 }
 
-/**
- * How far the listener is: the progress bar, the percent and chapter, and the time left. A book
- * never started shows nothing; a finished one says so.
- */
 @Composable
 internal fun BookProgressSummary(
     state: BookDetailsUiState,
@@ -202,10 +197,7 @@ internal fun shortDuration(seconds: Double): String? {
     }
 }
 
-/**
- * A book's length as TalkBack should say it, in the locale's own words: "9 hours, 12 minutes",
- * where the screen shows "9h 12m", which speech engines may read as letters or meters.
- */
+/** For TalkBack: "9 hours, 12 minutes", as speech engines may read "9h 12m" as letters or meters. */
 @Composable
 internal fun spokenDuration(seconds: Double): String? {
     val (hours, minutes) = bookLength(seconds.roundToInt().toLong()) ?: return null

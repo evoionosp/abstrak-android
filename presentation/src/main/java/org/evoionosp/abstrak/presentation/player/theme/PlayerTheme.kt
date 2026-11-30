@@ -19,11 +19,6 @@ import org.evoionosp.abstrak.presentation.ui.image.rememberAuthorizedImageReques
 
 private const val PLAYER_TINT_BLEND = 0.38f
 
-/**
- * The player's color scheme. With [themeFromCover] on it comes from the cover: MaterialKolor pulls
- * the cover's colors and generates a scheme from them at the app's contrast, on a card tinted
- * toward the cover. Otherwise it is the app's own scheme. Changes animate as the app's colors do.
- */
 @Composable
 internal fun rememberPlayerColorScheme(
     audiobook: Audiobook,

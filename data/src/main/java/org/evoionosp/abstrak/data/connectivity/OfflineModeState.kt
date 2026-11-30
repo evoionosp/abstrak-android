@@ -15,10 +15,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.runBlocking
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 
-/**
- * The offline mode setting, kept in memory for code that cannot wait on the settings store: the
- * connectivity check and every HTTP request. It starts loading as soon as anything depends on it.
- */
+/** The offline mode setting, kept in memory for code that cannot wait on the settings store. */
 @Singleton
 class OfflineModeState
     @Inject
@@ -31,7 +28,6 @@ class OfflineModeState
                 .map { it.useOfflineMode }
                 .stateIn(CoroutineScope(SupervisorJob() + ioDispatcher), SharingStarted.Eagerly, initialValue = null)
 
-        /** Offline mode as stored, from the moment it has loaded. */
         val isEnabled: Flow<Boolean> = stored.filterNotNull()
 
         /** Offline mode now, without waiting: off until the stored setting has loaded, moments after start. */

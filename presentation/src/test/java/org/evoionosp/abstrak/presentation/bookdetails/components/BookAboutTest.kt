@@ -79,7 +79,6 @@ class BookAboutTest {
 
     private fun string(id: Int) = composeRule.activity.getString(id)
 
-    /** The description's text, which holds its links. */
     private fun description(): SemanticsNodeInteraction =
         composeRule.onNode(hasText("Read the fables", substring = true), useUnmergedTree = true)
 
@@ -213,7 +212,6 @@ class BookAboutTest {
         composeRule.onNodeWithText(string(R.string.book_details_show_less)).performTouchInput { click() }
         composeRule.waitForIdle()
         assertTrue(!expanded)
-        // with part of the description selected, a tap on Show more still expands it
         tapOn("Another", long = true)
         composeRule.onNodeWithText(showMore).performTouchInput { click() }
         composeRule.waitForIdle()
@@ -241,10 +239,7 @@ class BookAboutTest {
     }
 
     private companion object {
-        /**
-         * A line each, the links lines apart: Compose gives every link at least a 48dp touch target,
-         * so a tap on the line next to one may open it.
-         */
+        /** A line each, links lines apart: Compose gives each link at least a 48dp touch target, so a tap on the next line may open it. */
         const val LINKED =
             "<p>Read <a href=\"https://example.com/fables\">the fables</a> online.</p>" +
                 "<p>A line with no links at all.</p><p>Another plain line here.</p>" +

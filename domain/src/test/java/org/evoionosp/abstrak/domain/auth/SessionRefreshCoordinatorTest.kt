@@ -19,7 +19,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SessionRefreshCoordinatorTest {
-    /** Answers a refresh only once [answer] completes, so a test can sign out or in meanwhile. */
     private class GatedAuthRepository : AuthRepository {
         val answer = CompletableDeferred<LoginResult>()
         var refreshCallCount = 0

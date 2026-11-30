@@ -24,11 +24,8 @@ allprojects {
     }
 }
 
-// Robolectric runs the tests on an Android framework jar (150 MB). Left to itself, each test JVM
-// downloads it from Maven Central the first time a test needs it, outside Gradle's cache and
-// without retries, and Maven Central rate-limits CI runners (HTTP 429), failing whole test
-// classes. Gradle resolves it instead, cached and retried like any dependency, and the tests run
-// Robolectric offline against that copy.
+// Robolectric's Android jar comes through Gradle, cached and retried, and the tests run offline against it:
+// left to itself, each test JVM downloads it uncached, and Maven Central rate-limits CI runners (HTTP 429).
 val robolectricAndroidAll: Configuration by configurations.creating {
     isCanBeConsumed = false
     isTransitive = false
