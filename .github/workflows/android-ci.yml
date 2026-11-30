@@ -28,6 +28,10 @@ jobs:
       - name: Android Lint
         if: ${{ !cancelled() }}
         run: ./gradlew $GRADLE_ARGS :app:lintPlayDebug :app:lintFossDebug
+      # foss is the F-Droid build: no proprietary library may reach its release runtime classpath
+      - name: Foss dependencies
+        if: ${{ !cancelled() }}
+        run: ./gradlew $GRADLE_ARGS :app:verifyFossDependencies
       - name: Upload lint reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7

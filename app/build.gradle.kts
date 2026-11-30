@@ -159,6 +159,52 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 
+// foss is the F-Droid build and stays free software. verifyFossDependencies, which CI runs, fails
+// when its release runtime classpath holds a library from one of these groups (or a group below
+// one) or one of these modules: well-known proprietary SDKs, most of them on F-Droid's non-free list.
+val verifyFossDependencies =
+    tasks.register<VerifyFossDependenciesTask>("verifyFossDependencies") {
+        group = "verification"
+        description = "Fails when a proprietary library is on the foss release runtime classpath."
+        proprietaryGroups.set(
+            listOf(
+                "com.google.android.gms", // Google Play services
+                "com.google.firebase", // Firebase, Crashlytics included
+                "com.google.android.play", // Play Core, In-App Review and Updates, Integrity, Play delivery
+                "com.android.billingclient", // Play Billing
+                "com.android.installreferrer", // Play Install Referrer
+                "com.google.android.ump", // Google's User Messaging Platform
+                "com.google.android.libraries", // Places, Maps and Google's other Android SDKs
+                "com.google.android.wearable", // Wear OS's platform library
+                "com.google.mlkit", // ML Kit
+                "com.google.ads", // Google's ads SDKs, IMA included
+                "com.crashlytics.sdk.android", // Crashlytics before Firebase
+                "io.fabric.sdk.android", // Fabric
+                "com.huawei.hms", // Huawei Mobile Services
+                "com.huawei.agconnect", // Huawei AppGallery Connect
+                "com.amazon.device", // Amazon's device SDKs
+            ),
+        )
+        proprietaryModules.set(
+            listOf(
+                "androidx.media3:media3-cast", // Cast, through Play services
+                "androidx.media3:media3-datasource-cronet", // Cronet, through Play services
+                "androidx.media3:media3-exoplayer-ima", // Google's IMA ads SDK
+                "androidx.core:core-google-shortcuts", // Google shortcuts, through Play services
+                "androidx.credentials:credentials-play-services-auth", // sign-in through Play services
+                "androidx.navigation:navigation-dynamic-features", // Play Feature Delivery
+                "androidx.work:work-gcm", // Google Cloud Messaging
+            ),
+        )
+    }
+androidComponents {
+    onVariants(selector().withName("fossRelease")) { variant ->
+        verifyFossDependencies.configure {
+            rootComponent.set(variant.runtimeConfiguration.incoming.resolutionResult.rootComponent)
+        }
+    }
+}
+
 /** The versionCode for an X.Y.Z [versionName]: X * 10000 + Y * 100 + Z, with Y and Z from 0 to 99. */
 fun versionCodeFor(versionName: String): Int {
     val parts = Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(versionName)?.destructured
@@ -166,4 +212,70 @@ fun versionCodeFor(versionName: String): Int {
     val (major, minor, patch) = parts.toList().map(String::toInt)
     check(minor in 0..99 && patch in 0..99) { "versionName $versionName: minor and patch go from 0 to 99" }
     return major * 10000 + minor * 100 + patch
+}
+
+/**
+ * Fails when a proprietary library is on the foss release runtime classpath: one whose group is in
+ * [proprietaryGroups] or below one of them, or whose `group:name` is in [proprietaryModules]. The
+ * failure names each one and the dependencies that bring it in. A dependency that doesn't resolve
+ * fails it too, since it can't be checked.
+ */
+abstract class VerifyFossDependenciesTask : DefaultTask() {
+    @get:Input
+    abstract val rootComponent: Property<ResolvedComponentResult>
+
+    @get:Input
+    abstract val proprietaryGroups: ListProperty<String>
+
+    @get:Input
+    abstract val proprietaryModules: ListProperty<String>
+
+    @TaskAction
+    fun verify() {
+        val groups = proprietaryGroups.get()
+        val modules = proprietaryModules.get().toSet()
+        val offenders = mutableListOf<String>()
+        val unresolved = mutableListOf<String>()
+        // breadth first, so each library is reported with the shortest path that brings it in
+        val visited = mutableSetOf<ComponentIdentifier>()
+        val queue = ArrayDeque(listOf(rootComponent.get() to emptyList<String>()))
+        while (queue.isNotEmpty()) {
+            val (component, path) = queue.removeFirst()
+            for (dependency in component.dependencies) {
+                if (dependency is UnresolvedDependencyResult) {
+                    unresolved += "${dependency.requested.displayName}: ${dependency.failure.message}"
+                    continue
+                }
+                val selected = (dependency as ResolvedDependencyResult).selected
+                if (!visited.add(selected.id)) continue
+                val id = selected.id
+                if (id is ModuleComponentIdentifier && isProprietary(id, groups, modules)) {
+                    val through = if (path.isEmpty()) "" else " (through ${path.joinToString(" > ")})"
+                    offenders += "${id.displayName}$through"
+                }
+                queue.addLast(selected to path + id.displayName)
+            }
+        }
+        if (unresolved.isNotEmpty()) {
+            throw GradleException(
+                "Can't check the foss release runtime classpath; these dependencies don't resolve:\n" +
+                    unresolved.joinToString("\n") { "  $it" },
+            )
+        }
+        if (offenders.isNotEmpty()) {
+            throw GradleException(
+                "The foss release runtime classpath holds proprietary libraries:\n" +
+                    offenders.sorted().joinToString("\n") { "  $it" } +
+                    "\nA proprietary library goes in the play flavor only, through playImplementation " +
+                    "(AGENTS.md, \"Build flavors\").",
+            )
+        }
+        logger.lifecycle("No proprietary library on the foss release runtime classpath (${visited.size} components).")
+    }
+
+    private fun isProprietary(
+        id: ModuleComponentIdentifier,
+        groups: List<String>,
+        modules: Set<String>,
+    ): Boolean = groups.any { id.group == it || id.group.startsWith("$it.") } || "${id.group}:${id.module}" in modules
 }

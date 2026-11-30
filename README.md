@@ -113,7 +113,7 @@ Versions follow `X.Y.Z`, and a build's version name adds its flavor and build ty
 Checks and tests, as CI runs them:
 
 ```bash
-./gradlew ktlintCheck :app:lintPlayDebug :app:lintFossDebug
+./gradlew ktlintCheck :app:lintPlayDebug :app:lintFossDebug :app:verifyFossDependencies
 ./gradlew testDebugUnitTest :app:testPlayDebugUnitTest :app:testFossDebugUnitTest koverVerify
 ```
 

@@ -65,6 +65,7 @@ Run these from the repository root.
 | Coverage report | `./gradlew koverHtmlReport` (opens at `build/reports/kover/html/`) |
 | Kotlin style | `./gradlew ktlintCheck` (fix formatting with `./gradlew ktlintFormat`) |
 | Android Lint | `./gradlew :app:lintPlayDebug :app:lintFossDebug` (each checks the app and every module it depends on) |
+| No proprietary library in `foss` | `./gradlew :app:verifyFossDependencies` |
 | Release APKs, both flavors | `./gradlew assembleRelease` (debug-signed unless `keystore.properties` exists) |
 | Release bundle for Google Play | `./gradlew bundlePlayRelease` |
 | Instrumented tests | `./gradlew connectedDebugAndroidTest` (needs a device or emulator) |
@@ -72,10 +73,10 @@ Run these from the repository root.
 `:app`'s unit tests and lint run per flavor, so name them as above: `testDebugUnitTest` on its own
 skips `:app`, and `:app:lintDebug` doesn't exist.
 
-Before you say a change is done, run `ktlintCheck`, both flavors' lint, and the unit tests with
-`koverVerify`, and make sure they pass. Those are the CI gates (section 11). Robolectric's Android
-framework jar is downloaded by Gradle (`robolectricJars`) and the tests run Robolectric offline
-against it.
+Before you say a change is done, run `ktlintCheck`, both flavors' lint, `:app:verifyFossDependencies`,
+and the unit tests with `koverVerify`, and make sure they pass. Those are the CI gates (section 11).
+Robolectric's Android framework jar is downloaded by Gradle (`robolectricJars`) and the tests run
+Robolectric offline against it.
 
 ## 4. Architecture rules
 
@@ -132,7 +133,21 @@ Gradle enforces these edges. Never add another.
   flavor's source set (`app/src/play/`, `app/src/foss/`) or configuration (`playImplementation`);
   everything else stays in `main` and the library modules.
 - `foss` stays free software: no Google Play services, Firebase or other proprietary libraries, and no
-  Android Auto declaration. Those belong in `play` only.
+  Android Auto declaration. Those belong in `play` only, and `foss` builds and runs without them.
+- Every proprietary or closed-source library is `play` only, never in `main` or a library module:
+  - its entry in `gradle/libs.versions.toml` is one line, with an alias that starts with `play-`;
+  - `app/build.gradle.kts` declares it in one line, `"playImplementation"(libs.play.…)` (Gradle
+    generates no `playImplementation` accessor for a flavor, hence the quotes), and nothing else
+    refers to it;
+  - the code that uses it lives in `app/src/play/`.
+- A Gradle plugin applies to every flavor, so no proprietary Gradle plugin is used.
+- `:app:verifyFossDependencies` fails when the `foss` release runtime classpath holds a library from a
+  known proprietary group (Play services, Firebase, the Play libraries, Play Billing and others, listed
+  in `app/build.gradle.kts`), naming it. CI runs it. A pull request that adds a proprietary library
+  from a group the list doesn't have adds that group too.
+- F-Droid builds `foss` from the recipe in `.fdroid.yml`. Its `prebuild` deletes the `play-` entries
+  from the version catalog and the lines of `app/build.gradle.kts` that use `libs.play.`, so F-Droid
+  never sees a `play`-only library. When you add one, check that `.fdroid.yml` still strips it.
 - Build and check both flavors; CI does.
 
 ## 5. Kotlin, coroutines and dependency injection
@@ -308,10 +323,11 @@ Migrations start with the final release to Google Play and F-Droid, not before. 
    released schema.
 5. Signing: publish with a stable release key (Play App Signing for Google Play). The release
    workflow publishes builds without signing secrets as debug-signed prereleases only.
-6. F-Droid finds new versions from the release tags and reads `versionCode` and `versionName` from
-   `gradle/libs.versions.toml` (its metadata's `UpdateCheckData`), which is why both are literals there
-   (section 12). Its changelog files are named after the `versionCode`
-   (`fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`).
+6. F-Droid builds the `foss` flavor from the recipe in `.fdroid.yml` (copied into its fdroiddata
+   repository as `metadata/org.evoionosp.abstrak.yml`). It finds new versions from the release tags and
+   reads `versionCode` and `versionName` from `gradle/libs.versions.toml` (the recipe's
+   `UpdateCheckData`), which is why both are literals there (section 12). Its changelog files are named
+   after the `versionCode` (`fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`).
 
 ### Accounts and sessions
 
@@ -467,7 +483,7 @@ These invariants must hold:
     when the selection magnifier is dismissed.
 - CI (`.github/workflows/android-ci.yml`) runs on pushes and pull requests to `dev` and `master`:
   - **Static analysis**: `ktlintCheck`, then `:app:lintPlayDebug` and `:app:lintFossDebug` (Lint aborts
-    on errors).
+    on errors), and `:app:verifyFossDependencies`.
   - **Unit tests & coverage**: `testDebugUnitTest` plus `:app`'s tests in both flavors, then
     `koverVerify`, with a coverage summary.
   - **Assemble**: `assembleDebug`, both flavors (and `assembleRelease` on pushes to `master`).
@@ -491,8 +507,14 @@ These invariants must hold:
   built commit `v<versionName>` (for example `v1.0.15`), and publishes the play and foss APKs as a
   GitHub Release. A merge into `master` without a version bump publishes nothing. Without the signing
   secrets the builds are a debug-signed prerelease.
-- To release: bump `versionName` and `versionCode` on `dev`, then merge `dev` into `master`. Between
-  releases, every CI run keeps the debug APKs of both flavors on its run page for 7 days.
+- F-Droid builds the `foss` flavor of each new `v<versionName>` tag from `.fdroid.yml`. The recipe's
+  `versionName` is the full name the APK reports (`1.0.15-foss-release`), and its `AutoUpdateMode` adds
+  `-foss-release` to each version it finds, so F-Droid's builds report the same version as the
+  release's foss APK.
+- To release: bump `versionName` and `versionCode` on `dev` and add the version's changelog,
+  `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (500 characters at most), then merge
+  `dev` into `master`. Between releases, every CI run keeps the debug APKs of both flavors on its run
+  page for 7 days.
 - Agents never trigger, edit or delete releases or tags.
 
 ## 13. Git, commits, pull requests and docs
@@ -522,7 +544,7 @@ These match [CONTRIBUTING.md](CONTRIBUTING.md).
 ## 14. Before you finish
 
 - [ ] The change does only what the task asked.
-- [ ] `./gradlew ktlintCheck :app:lintPlayDebug :app:lintFossDebug` passes.
+- [ ] `./gradlew ktlintCheck :app:lintPlayDebug :app:lintFossDebug :app:verifyFossDependencies` passes.
 - [ ] `./gradlew testDebugUnitTest :app:testPlayDebugUnitTest :app:testFossDebugUnitTest koverVerify`
       passes.
 - [ ] Behavior changes have tests; coverage floors still pass.

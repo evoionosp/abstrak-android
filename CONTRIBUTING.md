@@ -65,7 +65,7 @@ request is squashed into `dev`.
 - [ ] The pull request targets `dev` and does one thing.
 - [ ] It links the issue it closes ("Closes #123"); features have an agreed issue.
 - [ ] Behavior changes come with tests, and bug fixes with a test that fails without the fix.
-- [ ] `./gradlew ktlintCheck :app:lintPlayDebug :app:lintFossDebug` passes.
+- [ ] `./gradlew ktlintCheck :app:lintPlayDebug :app:lintFossDebug :app:verifyFossDependencies` passes.
 - [ ] `./gradlew testDebugUnitTest :app:testPlayDebugUnitTest :app:testFossDebugUnitTest koverVerify`
       passes; coverage floors are never lowered.
 - [ ] UI changes include before and after screenshots or a short video, in light and dark themes, and
@@ -90,18 +90,24 @@ people; there is no need to restate the diff file by file.
   events, coroutines and dispatchers, offline-first sync, and the session and progress invariants.
   Reviewers check these.
 - New dependencies go in `gradle/libs.versions.toml` and need a reason in the pull request.
+- Proprietary or closed-source libraries (Google Play services, Firebase and the like) go in the `play`
+  flavor only, the way AGENTS.md's "Build flavors" section describes: `foss` is the F-Droid build and
+  must build and run without them. `./gradlew :app:verifyFossDependencies`, which CI runs, fails when
+  one reaches `foss`. F-Droid's recipe, `.fdroid.yml`, strips `play`-only libraries before it builds;
+  check that it still strips the one you add.
 
 ## Tests and CI
 
-Every pull request runs GitHub Actions (Android CI): ktlint and Android Lint, unit tests with
-per-module coverage floors (Kover), and a debug build, for both app flavors (`play` and `foss`). The workflows need no secrets, so they run the
-same on pull requests from forks; only the coverage comment is skipped there, and the numbers stay in
-the job summary. A first-time contributor's workflow runs wait for the maintainer to approve them.
+Every pull request runs GitHub Actions (Android CI): ktlint and Android Lint, unit tests with per-module
+coverage floors (Kover), and a debug build, for both app flavors (`play` and `foss`), plus a check that
+no proprietary library reaches the `foss` build. The workflows need no secrets, so they run the same on
+pull requests from forks; only the coverage comment is skipped there, and the numbers stay in the job
+summary. A first-time contributor's workflow runs wait for the maintainer to approve them.
 
 Run the same checks locally before you push:
 
 ```bash
-./gradlew ktlintCheck :app:lintPlayDebug :app:lintFossDebug
+./gradlew ktlintCheck :app:lintPlayDebug :app:lintFossDebug :app:verifyFossDependencies
 ./gradlew testDebugUnitTest :app:testPlayDebugUnitTest :app:testFossDebugUnitTest koverVerify
 ./gradlew assembleDebug
 ```
