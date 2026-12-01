@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.room)
 }
 kotlin {
     jvmToolchain(21)
@@ -36,6 +37,10 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    sourceSets {
+        // The migration tests read the exported schemas as test assets.
+        getByName("test").assets.directories.add("$projectDir/schemas")
+    }
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -43,6 +48,11 @@ android {
         }
     }
 }
+room {
+    schemaDirectory("$projectDir/schemas")
+}
+// Room exports a changed schema after compiling, so the test assets are merged after that.
+tasks.named { it == "mergeDebugUnitTestAssets" }.configureEach { mustRunAfter("copyRoomSchemas") }
 dependencies {
     implementation(project(":domain"))
     implementation(libs.androidx.core.ktx)
@@ -63,6 +73,7 @@ dependencies {
     testImplementation(libs.bundles.unitTest)
     testImplementation(libs.bundles.androidUnitTest)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.androidx.room.testing)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }

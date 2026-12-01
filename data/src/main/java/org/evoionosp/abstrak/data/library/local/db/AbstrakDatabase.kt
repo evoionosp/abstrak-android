@@ -1,7 +1,10 @@
 package org.evoionosp.abstrak.data.library.local.db
+import android.content.Context
 import androidx.room.Database
+import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
 import org.evoionosp.abstrak.data.audiobook.local.dao.AudiobookDao
 import org.evoionosp.abstrak.data.audiobook.local.dao.AudiobookDetailDao
 import org.evoionosp.abstrak.data.audiobook.local.dao.ContinueListeningDao
@@ -35,7 +38,7 @@ import org.evoionosp.abstrak.data.library.local.entity.LibrarySyncStateEntity
         BookmarkEntity::class,
     ],
     version = 1,
-    exportSchema = false,
+    exportSchema = true,
 )
 @TypeConverters(StringListConverters::class)
 abstract class AbstrakDatabase : RoomDatabase() {
@@ -54,4 +57,19 @@ abstract class AbstrakDatabase : RoomDatabase() {
     abstract fun trackDownloadDao(): TrackDownloadDao
 
     abstract fun bookmarkDao(): BookmarkDao
+
+    internal companion object {
+        const val NAME = "abstrak.db"
+
+        val MIGRATIONS: List<Migration> = emptyList()
+
+        /** A missing migration fails the open instead of wiping users' data; only a downgrade starts over. */
+        fun build(context: Context): AbstrakDatabase =
+            Room
+                .databaseBuilder(context, AbstrakDatabase::class.java, NAME)
+                .addMigrations(*MIGRATIONS.toTypedArray())
+                .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
+                .addCallback(InterruptedSyncReset)
+                .build()
+    }
 }

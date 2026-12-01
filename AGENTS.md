@@ -19,7 +19,7 @@ workflow itself is in [CONTRIBUTING.md](CONTRIBUTING.md), and the system design 
 - Never commit secrets or signing material: `keystore.properties`, `*.jks`, `*.keystore`, tokens,
   passwords, or a real server's address or account.
 - Without an explicit request, don't change: `.github/` (workflows, scripts, actions), the Gradle
-  wrapper, signing, the versioning scheme, the build flavors, the Room database version, or the
+  wrapper, signing, the versioning scheme, the build flavors, the Room schema (section 8), or the
   coverage floors.
 - Don't add a dependency unless the task needs one. Add it to `gradle/libs.versions.toml` and refer
   to it through the version catalog; never inline coordinates in a build file.
@@ -74,7 +74,8 @@ Run these from the repository root.
 skips `:app`, and `:app:lintDebug` doesn't exist.
 
 Before you say a change is done, run `ktlintCheck`, both flavors' lint, `:app:verifyFossDependencies`,
-and the unit tests with `koverVerify`, and make sure they pass. Those are the CI gates (section 11).
+and the unit tests with `koverVerify`, and make sure they pass, with nothing uncommitted left in
+`data/schemas/`. Those are the CI gates (section 11).
 Robolectric's Android framework jar is downloaded by Gradle (`robolectricJars`) and the tests run
 Robolectric offline against it.
 
@@ -296,40 +297,23 @@ Gradle enforces these edges. Never add another.
 
 ## 8. Data, sync and offline
 
-### Room: the pre-release policy
+### Room: schema migrations
 
 This section is the one home of the database policy.
 
-- Until the first store release, the database stays at version 1 and the schema changes in place: no
-  migrations, no migration tests, no exported schemas.
-- A version mismatch falls back to a destructive migration. `ResettingOpenHelperFactory` starts the
-  database over only when Room itself refuses the file's schema (a schema changed in place, one it
-  can't validate, a missing migration, or one that leaves the schema wrong, which Room reports as an
-  `IllegalStateException` with a known message). It never resets for anything else, such as a full
-  disk or a bug in a callback: those fail the open and keep the file.
-- Known cost, accepted: progress and bookmark changes not yet sent are lost when a schema-changing
-  build is installed before they go out.
-- Design the schema for incremental evolution anyway: from release on, every change needs a migration.
-
-### Schema migrations at release
-
-Migrations start with the final release to Google Play and F-Droid, not before. At that release:
-
-1. Export the release build's schema as the version 1 baseline (`exportSchema = true`, with the
-   schema directory checked in).
-2. Remove `fallbackToDestructiveMigration` (or keep it for downgrades only), so a missing migration
-   fails in tests instead of wiping users' data.
-3. Remove `ResettingOpenHelperFactory`. After release it must never wipe the database over a
-   migration problem; Room's schema refusals must fail tests instead.
-4. From then on, every schema change ships a migration and a `MigrationTestHelper` test from the
-   released schema.
-5. Signing: publish with a stable release key (Play App Signing for Google Play). The release
-   workflow publishes builds without signing secrets as debug-signed prereleases only.
-6. F-Droid builds the `foss` flavor from the recipe in `.fdroid.yml` (copied into its fdroiddata
-   repository as `metadata/org.evoionosp.abstrak.yml`). It finds new versions from the release tags and
-   reads `versionCode` and `versionName` from `gradle/libs.versions.toml` (the recipe's
-   `UpdateCheckData`), which is why both are literals there (section 12). Its changelog files are named
-   after the `versionCode` (`fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`).
+- Schema version 1 is the released baseline, and an app update always keeps users' data.
+- Schemas live in `data/schemas/`, where the Room Gradle plugin exports them, and are checked in. A
+  released schema file is never edited. `ReleasedSchemasTest` pins each version's identity hash, so an
+  entity changed without a version bump fails the tests, and CI fails when its build changes a
+  committed schema file or exports one that isn't committed.
+- Every schema change bumps the version in `AbstrakDatabase` and ships a migration (a Room
+  `AutoMigration` where it suffices, otherwise a `Migration` in `AbstrakDatabase.MIGRATIONS`) plus a
+  migration test from the released schema: a `runMigrationsAndValidate` step in
+  `AbstrakDatabaseMigrationTest`, with checks of the data the migration carries over. The same pull
+  request commits the new schema file and pins its identity hash.
+- No destructive fallback except on downgrade (`AbstrakDatabase.build`): a missing migration or a
+  schema Room refuses fails the open instead of wiping users' data. Only a database written by a newer
+  app version, which only a developer's downgrade produces, starts over.
 
 ### Accounts and sessions
 
@@ -487,7 +471,8 @@ These invariants must hold:
   - **Static analysis**: `ktlintCheck`, then `:app:lintPlayDebug` and `:app:lintFossDebug` (Lint aborts
     on errors), and `:app:verifyFossDependencies`.
   - **Unit tests & coverage**: `testDebugUnitTest` plus `:app`'s tests in both flavors, then
-    `koverVerify`, with a coverage summary.
+    `koverVerify`, with a coverage summary, and a check that the build left nothing uncommitted in
+    `data/schemas/`.
   - **Assemble**: `assembleDebug`, both flavors (and `assembleRelease` on pushes to `master`).
 - Kover line-coverage floors per module: `:domain` 95, `:data` 82, `:playback` 80, `:presentation` 78,
   `:app` 30, and 82 overall (`settings.gradle.kts`). Never lower a floor or exclude code to make CI
@@ -509,10 +494,14 @@ These invariants must hold:
   built commit `v<versionName>` (for example `v1.0.15`), and publishes the play and foss APKs as a
   GitHub Release. A merge into `master` without a version bump publishes nothing. Without the signing
   secrets the builds are a debug-signed prerelease.
-- F-Droid builds the `foss` flavor of each new `v<versionName>` tag from `.fdroid.yml`. The recipe's
-  `versionName` is the full name the APK reports (`1.0.15-foss-release`), and its `AutoUpdateMode` adds
-  `-foss-release` to each version it finds, so F-Droid's builds report the same version as the
-  release's foss APK.
+- F-Droid builds the `foss` flavor of each new `v<versionName>` tag from `.fdroid.yml`, copied into
+  its fdroiddata repository as `metadata/org.evoionosp.abstrak.yml`. Its update check reads
+  `versionCode` and `versionName` from `gradle/libs.versions.toml` (the recipe's `UpdateCheckData`).
+  The recipe's `versionName` is the full name the APK reports (`1.0.15-foss-release`), and its
+  `AutoUpdateMode` adds `-foss-release` to each version it finds, so F-Droid's builds report the same
+  version as the release's foss APK.
+- Signing: the GitHub Release APKs are signed with the project's release key, Google Play uses Play App
+  Signing, and F-Droid signs its own builds.
 - To release: bump `versionName` and `versionCode` on `dev` and add the version's changelog,
   `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (500 characters at most), then merge
   `dev` into `master`. Between releases, every CI run keeps the debug APKs of both flavors on its run
@@ -550,6 +539,7 @@ These match [CONTRIBUTING.md](CONTRIBUTING.md).
 - [ ] `./gradlew testDebugUnitTest :app:testPlayDebugUnitTest :app:testFossDebugUnitTest koverVerify`
       passes.
 - [ ] Behavior changes have tests; coverage floors still pass.
+- [ ] A schema change follows section 8, and a build leaves nothing uncommitted in `data/schemas/`.
 - [ ] New user-visible strings are in resources, with plurals for counts and content descriptions for
       icons.
 - [ ] No secrets, tokens or personal server details in code, tests, logs or commits.
