@@ -66,6 +66,19 @@ jobs:
         run: >-
           ./gradlew $GRADLE_ARGS testDebugUnitTest :app:testPlayDebugUnitTest :app:testFossDebugUnitTest
           koverXmlReport koverHtmlReport koverVerify
+      # compiling :data exports the Room schema, which must match the committed one
+      - name: Check the Room schemas are committed
+        if: ${{ !cancelled() }}
+        run: |
+          if ! git diff --exit-code -- data/schemas; then
+            echo "::error::The build changed a committed Room schema. A released schema never changes: bump the database version and add a migration (AGENTS.md section 8)."
+            exit 1
+          fi
+          untracked=$(git ls-files --others --exclude-standard -- data/schemas)
+          if [ -n "$untracked" ]; then
+            echo "::error::Room schemas the build exported aren't committed: $untracked"
+            exit 1
+          fi
       - name: Summarise test results
         if: ${{ !cancelled() }}
         run: python3 .github/scripts/ci_summary.py tests

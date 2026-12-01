@@ -99,10 +99,11 @@ people; there is no need to restate the diff file by file.
 ## Tests and CI
 
 Every pull request runs GitHub Actions (Android CI): ktlint and Android Lint, unit tests with per-module
-coverage floors (Kover), and a debug build, for both app flavors (`play` and `foss`), plus a check that
-no proprietary library reaches the `foss` build. The workflows need no secrets, so they run the same on
-pull requests from forks; only the coverage comment is skipped there, and the numbers stay in the job
-summary. A first-time contributor's workflow runs wait for the maintainer to approve them.
+coverage floors (Kover), and a debug build, for both app flavors (`play` and `foss`), plus checks that
+no proprietary library reaches the `foss` build and that the database schemas the build exports are
+committed. The workflows need no secrets, so they run the same on pull requests from forks; only the
+coverage comment is skipped there, and the numbers stay in the job summary. A first-time contributor's
+workflow runs wait for the maintainer to approve them.
 
 Run the same checks locally before you push:
 

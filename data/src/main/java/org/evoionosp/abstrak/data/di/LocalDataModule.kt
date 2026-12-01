@@ -1,6 +1,5 @@
 package org.evoionosp.abstrak.data.di
 import android.content.Context
-import androidx.room.Room
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -20,8 +19,6 @@ import org.evoionosp.abstrak.data.download.local.dao.TrackDownloadDao
 import org.evoionosp.abstrak.data.library.local.dao.LibraryDao
 import org.evoionosp.abstrak.data.library.local.dao.LibrarySyncStateDao
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
-import org.evoionosp.abstrak.data.library.local.db.InterruptedSyncReset
-import org.evoionosp.abstrak.data.library.local.db.ResettingOpenHelperFactory
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
 
 @Module
@@ -44,16 +41,7 @@ object LocalDataModule {
     @Singleton
     fun provideAbstrakDatabase(
         @ApplicationContext context: Context,
-    ): AbstrakDatabase =
-        Room
-            .databaseBuilder(
-                context,
-                AbstrakDatabase::class.java,
-                "abstrak.db",
-            ).fallbackToDestructiveMigration(dropAllTables = true)
-            .openHelperFactory(ResettingOpenHelperFactory())
-            .addCallback(InterruptedSyncReset)
-            .build()
+    ): AbstrakDatabase = AbstrakDatabase.build(context)
 
     @Provides
     fun provideLibraryDao(database: AbstrakDatabase): LibraryDao = database.libraryDao()

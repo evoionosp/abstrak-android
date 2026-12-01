@@ -238,8 +238,9 @@ The local database is the source of truth for everything the screens show.
    merges compare each record's own update time, so a device clock set back can't drop saves.
 6. **Data and work belong to a sign-in.** Every sign-in has an id; late server answers, queued sends and
    Undo actions check it, and another account never opens over data that wasn't cleared.
-7. **Pre-release database policy.** Until the first store release the Room schema stays at version 1
-   and changes in place, resetting on a schema mismatch. Migrations start at release (see AGENTS.md).
+7. **Migrations, never a reset.** The Room schemas are checked in, and every schema change ships a
+   migration tested from the released schema, so an app update keeps users' data. Only a downgrade
+   starts the database over (see AGENTS.md).
 8. **Catalog sync without a scheduler.** A 24-hour eligibility rule on app triggers keeps the catalog
    fresh without a periodic background job; pull to refresh is always there.
 9. **Generated colors and icons.** The theme is generated from seed colors (MaterialKolor), Book Details
@@ -254,7 +255,7 @@ The local database is the source of truth for everything the screens show.
 | You are adding | Put it in |
 |---|---|
 | A business rule, model, or repository contract | `:domain`, in the feature's package (`audiobook`, `library`, `download`, `bookmark`, `session`, ...) |
-| A new API call, database table or column, stored setting, or background worker | `:data`, behind a domain interface; the schema follows the pre-release Room policy |
+| A new API call, database table or column, stored setting, or background worker | `:data`, behind a domain interface; a schema change bumps the database version and ships a migration (AGENTS.md section 8) |
 | Player behavior, the media session, or anything the notification or a car must also see | `:playback`, with the rules it needs in `:domain` |
 | A new screen | `:presentation`, as a feature package with an `XxxRoute`, a stateless `XxxScreen` and a ViewModel, registered in `navigation` |
 | A component two features use | `:presentation` `ui` (knows domain types) or `designsystem` (doesn't) |
