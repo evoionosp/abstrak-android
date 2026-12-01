@@ -1,0 +1,9 @@
+Abstrak is an audiobook player for your Audiobookshelf server.
+
+• Browse and search your audiobook libraries, and pick up where you left off
+• Background playback with chapters, speeds from 0.5x to 4x, a sleep timer and bookmarks
+• Progress and bookmarks synced with your server, including progress made offline
+• Downloads of whole books or single chapters, and an offline mode
+• Material 3 Expressive design with color palettes and a choice of app icons
+
+App updates now keep your data.
