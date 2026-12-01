@@ -1,5 +1,7 @@
 # Abstrak
 
+[![Android CI](https://github.com/evoionosp/abstrak-android/actions/workflows/android-ci.yml/badge.svg)](https://github.com/evoionosp/abstrak-android/actions/workflows/android-ci.yml)
+
 Abstrak is an open-source audiobook player for Android that works with
 [Audiobookshelf](https://www.audiobookshelf.org/), the self-hosted audiobook and podcast server. Sign
 in to your own server, browse your audiobook libraries, and listen, streaming or offline, with your
@@ -120,6 +122,22 @@ Checks and tests, as CI runs them:
 `./gradlew assembleRelease` builds release APKs of both flavors, and `./gradlew bundlePlayRelease` the
 bundle for Google Play. They are signed with the debug key unless a `keystore.properties` file (with
 `storeFile`, `storePassword`, `keyAlias` and `keyPassword`) sits at the repository root.
+
+## Signing certificate
+
+APKs from the [Releases](https://github.com/evoionosp/abstrak-android/releases) page are signed with
+this certificate (SHA-256 fingerprint):
+
+```
+org.evoionosp.abstrak
+B3:AA:EB:3B:8B:1F:57:62:0C:24:79:09:4A:72:7C:D2:B8:CF:34:C9:50:2C:EB:A5:6F:E1:29:2F:6F:1E:A1:E3
+```
+
+Verify an APK with [apksigner](https://developer.android.com/tools/apksigner):
+
+```bash
+apksigner verify --print-certs abstrak.apk
+```
 
 ## Contributing
 
