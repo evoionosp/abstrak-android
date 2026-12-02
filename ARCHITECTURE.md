@@ -23,7 +23,7 @@ flowchart TB
             service[":playback<br/>PlaybackService<br/>MediaLibraryService + ExoPlayer"]
             domain[":domain<br/>use cases and rules"]
             data[":data<br/>repositories"]
-            room[("Room database<br/>catalog, progress queue,<br/>downloads, bookmarks")]
+            room[("Room database<br/>catalog, progress, progress queue,<br/>downloads, bookmarks")]
             prefs[("DataStore and SharedPreferences<br/>session, settings")]
             files[("Downloaded audio<br/>app storage")]
             work["WorkManager<br/>downloads, progress sync,<br/>bookmark sync"]
@@ -62,7 +62,9 @@ flowchart TB
 - The phone UI never touches the player directly: it sends commands through `PlaybackConnection`,
   which owns a `MediaController`, and reads `PlaybackState` back as a flow.
 - Other controllers (the notification, the lock screen, headsets, Bluetooth, and later Android Auto)
-  connect to the same `MediaLibrarySession` that `PlaybackService` hosts.
+  connect to the same `MediaLibrarySession` that `PlaybackService` hosts. The session's player is
+  `SessionPlayer`, a wrapper around ExoPlayer that makes their skip buttons jump the app's skip lengths, or
+  go by chapter, through the same `ChapterNavigator` as the app's own buttons.
 - On Android Automotive OS the app runs in the car itself, as its own build of the same playback
   core, and the car's media center is its client.
 
@@ -83,11 +85,11 @@ flowchart LR
 
 | Module | Responsibility |
 |---|---|
-| `:domain` | Pure Kotlin. Models, repository and store interfaces, use cases, and the rules every surface shares: progress ordering and merging (`ProgressReadOrder`, `ProgressMerge`, `ProgressSyncPolicy`), playback position and chapter math (`PlaybackPositionCalculator`), sync eligibility (`LibrarySyncPolicy`), session ownership (`SessionRefreshCoordinator`, `SessionOwnership`), and the logout flow (`LogoutUserUseCase`). |
-| `:data` | Implements the domain interfaces: Retrofit services for the Audiobookshelf API, the Room database, DataStore and SharedPreferences stores, the OkHttp clients (`ManagedOkHttpClients`), WorkManager workers for downloads, progress and bookmarks, connectivity and offline mode. |
-| `:playback` | The playback core: `PlaybackService` (a Media3 `MediaLibraryService` with ExoPlayer), `PlaybackConnection` (the `MediaController` side that loads books, resumes, saves progress and follows downloads), `PlaybackState`, the sleep timer, and the notification's bookmark command. Surface-agnostic: it has no UI. |
+| `:domain` | Pure Kotlin. Models, repository and store interfaces, use cases, and the rules every surface shares: progress ordering and merging (`ProgressReadOrder`, `ProgressMerge`, `ProgressSyncPolicy`), playback position and chapter math (`PlaybackPositionCalculator`, `ChapterSkipPolicy`), sync eligibility (`LibrarySyncPolicy`), session ownership (`SessionRefreshCoordinator`, `SessionOwnership`), and the logout flow (`LogoutUserUseCase`). |
+| `:data` | Implements the domain interfaces: Retrofit services for the Audiobookshelf API, the Room database, DataStore and SharedPreferences stores, the OkHttp clients (`ManagedOkHttpClients`), WorkManager workers for downloads, progress and bookmarks, connectivity, offline mode and local network access, and diagnostics (the log file, crash and app exit records, and the report). |
+| `:playback` | The playback core: `PlaybackService` (a Media3 `MediaLibraryService` with ExoPlayer), `PlaybackConnection` (the `MediaController` side that loads books, resumes, saves progress and follows downloads), `PlaybackState`, chapter and seek skips for every controller (`ChapterNavigator`), the sleep timer, what controllers outside the app get (`SessionPlayer`, the notification's buttons and its bookmark command), and the last book's return after the app closes (`PlaybackSessionCallback`'s playback resumption and `PlaybackButtonReceiver`). Surface-agnostic: it has no UI. |
 | `:presentation` | The phone UI: Compose screens and their ViewModels, the theme and design system, navigation, and the now-playing surfaces (mini player, full player, sheets). |
-| `:app` | The application shell: `AbstrakApplication`, app-wide coordinators (catalog sync triggers, the launcher icon switch), dispatcher and application-scope providers, and DI wiring that needs every module. It also holds the build flavors: `play` for Google Play and `foss` for F-Droid. |
+| `:app` | The application shell: `AbstrakApplication`, app-wide coordinators (catalog sync triggers, the launcher icon switch), dispatcher and application-scope providers, and DI wiring that needs every module. It installs the crash recorder and plants the log trees. It also holds the build flavors: `play` for Google Play and `foss` for F-Droid. |
 
 Inside `:presentation`, packages are layered and `PackageDependencyTest` keeps them that way:
 
@@ -107,7 +109,8 @@ untangling imports first.
 ### Sign-in and session
 
 1. The login screen checks the server first (`/ping`, `/healthcheck`, `/status`) through the
-   unauthenticated client, and signs in only with the address that check passed for.
+   unauthenticated client, and signs in only with the address that check passed for. On Android 17, a server on the
+   local network needs local network access first (below).
 2. `POST /login` returns an access token and a refresh token. They are stored as a `LoginSession` with
    its own sign-in id, in app-private storage that backups leave out.
 3. Every API request goes through the authenticated client. `GetValidSessionUseCase` rotates an
@@ -117,44 +120,169 @@ untangling imports first.
 4. Local data belongs to the account that wrote it. Signing in as someone else clears it first, and
    answers or queued work made for one sign-in never write into another's data.
 5. Logging out runs `LogoutUserUseCase`: stop playback (flushing progress), send queued bookmarks,
-   clear the session, delete downloads, clear cached covers, wipe the catalog, then forget whose the
-   data was. A session the server ends is not a logout: the data stays and the app asks to sign in again.
+   clear the session, delete downloads, clear cached covers, wipe the catalog, forget the last book,
+   then forget whose the data was. A session the server ends is not a logout: the data stays and the app asks to sign in again.
 
 Connection settings (custom headers, a client certificate, a custom user agent, and an option to trust
 a self-signed server) apply to both OkHttp clients, which `ManagedOkHttpClients` builds and keeps
 current.
 
+Servers on plain HTTP work too: the app allows cleartext traffic, since a self-hosted server on a home
+network often has no TLS.
+
+On Android 17, reaching a server on the local network needs local network access, a permission the user grants.
+What's local is the platform's own rule (`LocalNetwork`): the subnets of the device's own addresses, multicast and
+broadcast, so a server beside the phone on its Wi-Fi is, and one behind a router or on the internet isn't. Without
+access, the clients turn a request to a local host away at once (`LocalNetworkGate`), where Android would drop it after
+the connect limit, and the server doesn't count as out of reach. The app asks with Android's dialog at sign-in when
+the server check is held back, carrying on at once if it's granted and saying why if not. Signed in, it asks at a launch
+only when the server is on the local network and access is missing, and otherwise with a prompt that offers Allow, or
+the app's settings once Android won't ask; it keeps that answer, out of backups, until access is granted. Granting it
+refreshes the catalog, as the network coming back does.
+
+A request is let go at its kind's time limit (`ServerCallLimits`): 20 s for a small answer from the API,
+5 minutes for a whole library's books, 15 s for a cover; a stream has 10 s for each read. Downloads and streaming
+have no limit on the whole call. Covers and streaming load on clients of their own, so what a hung server holds of
+them never keeps the API's requests waiting.
+A request that times out or can't connect marks the server out of reach for a minute
+(`ServerReachability`): what the user waits for skips its wait for the server meanwhile, and asks
+anyway in the background. A pull to refresh, Play of a book whose details aren't on the device and a
+retry in Book Details still try, once, for 5 s; background work keeps its limits. The next answer, or
+the network coming back, ends it.
+
+### Startup and the first screen
+
+1. The system splash stays up while `SplashViewModel`'s `StartupState` is `Starting`. It waits only for
+   what is on the device, for at most 3 seconds: the stored session (read, never refreshed), the stored
+   theme, Home's shelves, what can play offline (`CatalogAvailabilitySource`: the network, offline
+   mode and the downloaded books, which `DownloadedBooksSnapshot` keeps in memory for the whole app), and
+   the sign-in's last book coming back into the mini player
+   (`LastBookRestore`) with what the mini player draws of it (`NowPlayingReadiness`): Now Playing's
+   state, with the book's chapters and the settings it draws, the cover and the cover's colors. A slow
+   disk or a broken database ends the wait at 3 seconds, on Home's loading state, and without a mini
+   player rather than one drawn with defaults.
+2. `HomeShelvesSnapshot` reads Home's shelves once for the whole app (`ObserveHomeShelvesUseCase`: the
+   libraries, the shown library's books, its Continue Listening and its sync status) and keeps them in
+   memory, mapped off the main thread. The splash waits for it, and Home and the Library tab start from
+   it, so their first frame is the library itself. `NowPlayingViewModel` keeps Now Playing's state from
+   the start and tells `NowPlayingReadiness` once it's read for the book in the player; the readiness
+   then decodes the device's copy of the cover and generates its color schemes, so the mini player's
+   first frame is the book itself, chapter, skip lengths and colors included. The app shell draws the
+   bottom bar and the mini player above it on that same frame, without waiting for the back stack or
+   for the sheet's measurements: the mini player's height, which grows at large text, comes from its text styles.
+3. Nothing on the way touches the network. `CatalogSyncCoordinator` refreshes the catalog in the
+   background, token refresh included, at each sign-in and whenever the device comes online. A library
+   that never synced gets its first sync there, while Home shows it loading and the cloud icon shows the
+   sync.
+4. The startup error screen shows only when the device has no library and none can load now (offline,
+   or the first load failed), with Retry, Turn off offline mode and Log out.
+
+What Home and the Library tab draw from the catalog is a `ScreenState`: `Loading` until the device
+answers or while a library's first sync runs, drawn as placeholders in the final layout; `Content`,
+which a refresh, a sync or a failed sync never replaces; `Empty` only after a finished sync found
+nothing; and `Error` for a library that never synced and can't sync now, which says so and offers
+another library. `CatalogRefreshTracker` tells the library list's first load apart from a server that
+has no audiobook library. The cloud icon is the only sign of a sync.
+
+Pages opened later start the same way, from what the device has, read before they draw: Book Details from what a tap
+read of the book (see Catalog), the settings pages, Search and Home's offline note from the app's copy of the settings
+(`AppSettingsSnapshot`, `ui.settings`), read at startup with the theme, the Downloads tab and the storage page from the
+app's copy of the downloads (`DownloadedBooksSnapshot`), and Search's scope from Home's shelves. A figure measured on
+the disk (the storage page's) draws as a placeholder in its final layout until it's in.
+
 ### Catalog
 
 - Libraries and their books sync from `GET /api/libraries` and `GET /api/libraries/{id}/items` into
   Room. Every screen reads Room, so the catalog shows at once and offline.
-- Automatic syncs run when the app starts or comes back, when the network returns, on a library
-  switch and from Search, but only if the library's last sync is 24 hours old (`LibrarySyncPolicy`,
+- Automatic syncs run at each sign-in (app start included) and when the app comes back, when the
+  network returns, on a library switch and from Search, but only if the library's last sync is 24 hours
+  old (`LibrarySyncPolicy`,
   through `SyncLibraryBooksUseCase`, one sync at a time). Pull to refresh syncs any time. There is no
   scheduled background job; `CatalogSyncCoordinator` in `:app` listens for the triggers.
-- Continue Listening comes from `GET /api/me/items-in-progress` (with per-item progress when the list
-  leaves it out) and refreshes on every trigger, since it follows listening on other devices.
-- Book Details reads the cached detail first, then refreshes it from `GET /api/items/{id}` (expanded),
-  which brings the description, narrators, series, chapters and the ordered audio tracks. The
-  description is kept as the server's HTML and drawn with Compose's `AnnotatedString.fromHtml`; only
-  its `http` and `https` links are tappable.
+- Refreshes are single-flight: one asked for while the same one is on its way joins it. A pull to
+  refresh during an automatic sync, or triggers firing together, sync a library once.
+- Where the user is in every book, finished or not, is kept on the device (`book_progress`), read from
+  `GET /api/me` on every trigger, alongside the library's books, since it follows listening on other
+  devices. Each library's Continue Listening is its books in progress there, but those taken off it on
+  the server, and its cards show each one's time left, offline too.
+- Home's other two shelves are picked in `:domain` (`ShelfPicks`), 12 books at most, as Audiobookshelf picks its own:
+  Recently Added is the library's books with audio, the newest added first (each item's `addedAt`, which the sync
+  keeps; a book synced before it was kept comes last until the next sync). Discover is a pick of the books with audio
+  not started or finished, by the device's progress records, seeded with the device's date and the library, so it's
+  the same all day, from the splash's snapshot on. It holds only those books, fewer when the library has fewer, and
+  Home leaves the section out when there are none.
+- Book Details opens on what the device has of the book. A tap on a book's card, row or the player reads it first
+  (`BookDetailsReadiness`): the catalog's copy, the detail from an earlier open, its progress record, bookmarks and
+  downloads (`BookDetailsSnapshot`), the device's copy of the cover and the cover's colors. The page opens once they're
+  read, or after 300 ms on a slow device, and its view model starts from them, so its first frame is the book itself. A
+  book never opened shows the catalog's copy (title, author, cover, length) at once, with placeholders in their final
+  layout for the rest until the detail comes, or at once a note that it can't come while the server is out of reach.
+  The detail comes from `GET /api/items/{id}` (expanded) when the device has none, or the catalog's copy is of a newer
+  version of the book (the item's `updatedAt`, which the library's sync and the detail both keep): it brings the
+  description, narrators, series, chapters and the ordered audio tracks. Its place and whether it's finished come from the device's progress record;
+  the book's own progress (`GET /api/me/progress/{id}`) is read alongside and updates it. The description is kept as
+  the server's HTML and drawn with Compose's `AnnotatedString.fromHtml`; only its `http` and `https` links are
+  tappable.
 - Search runs on the cached catalog only.
-- Covers load through Coil with the authenticated client. A book without a cover gets a generated one.
+- Covers load through Coil, on a client of their own, from the device's copy first: Audiobookshelf's covers carry
+  no cache headers, so the copy is used as it is, and a cover's address carries when its book last changed (`ts`), so
+  a changed book's cover comes anew. While the server is out of reach they come from the device only. A book without a
+  cover, or whose cover can't load, gets a generated one; a cover that couldn't load for want of the server loads again
+  on the server's next answer, or once its minute out of reach runs out while the app is on screen (`CoverReloads`).
+  Book Details draws the catalog's cover, which the tap decoded, though the details on the device may be of an older
+  version of the book.
 
 ### Playback
 
 1. A screen asks `PlaybackConnection` to play a book. The player shows it at once as preparing.
-2. `PlaybackConnection` loads the book's detail and tracks (`PreparePlaybackUseCase`), swaps in
-   downloaded files for tracks that have a usable download (`ResolveLocalTracksUseCase`), and picks
-   where to start (`ResolveResumePositionUseCase`: the more recently updated of the server's and this
-   device's queued progress; offline, the device's own record).
+2. `PlaybackConnection` loads the book's detail and tracks (`PreparePlaybackUseCase`), swaps in downloaded
+   files for tracks that have a usable download (`ResolveLocalTracksUseCase`), and picks where to start
+   (`ResolveResumePositionUseCase`): the device's own place, or the server's when it's newer and comes
+   within 1.5 s, not waited for at all while the server is out of reach. A slower answer is followed once
+   the book plays (`LateServerPlace`), until the listener seeks, skips or switches books: a paused book
+   moves to a newer place, and a book playing jumps ahead to it, or stays and offers to go back. The
+   phone's own saves coming back from the server don't count. The last book's save isn't waited for: it's
+   queued, and sent in the background. Play after a pause of more than a minute asks the server the same
+   way, as another device may have moved the book on meanwhile.
 3. It hands the media items to `PlaybackService` through the `MediaController`. ExoPlayer reads
-   downloaded files from disk and streams the rest through the authenticated OkHttp client, with audio
-   focus, a pause when headphones disconnect, and a network wake lock while streaming.
+   downloaded files from disk and streams the rest on a client of its own, with audio focus, a pause when
+   headphones disconnect, and a network wake lock while streaming. A stream that fails before the book played
+   isn't tried again, so the player says at once that it couldn't reach the server; once the book has played,
+   the player keeps trying while it plays on from what it has, and says so after 10 s of failed loads.
 4. `PlaybackState` flows back to the mini player, the full player and Book Details. The media
-   notification and lock screen come from the Media3 session, including an "Add bookmark" button.
-5. When progress pulled from the server is newer than this device's last listen, a paused book moves
-   to it (`PulledProgressEvents`).
+   notification and lock screen come from the Media3 session: skip back and forward buttons that jump
+   the app's skip lengths (previous and next chapter instead, if the listener picks that in Settings) and
+   an "Add bookmark" button, with the device's copy of the cover, which the server is asked for only while
+   it's in reach. A headset's or car's previous and next do the same as those skip buttons.
+   Every controller's chapter skips go through `ChapterNavigator`, so quick presses move one chapter, and
+   skips by the skip lengths go across audio files and add up.
+5. A book in the player follows its progress record on the device: when a refresh, or a queued save's check,
+   brings a newer place from another device, a paused book moves to it. Book Details shows the player's place
+   while it's the newest (`PlaybackState.placeUpdatedAtMillis`), so a book finished elsewhere shows finished.
+
+### The last book
+
+- The book the player last loaded is the account's last book (`LastBookStore`), kept in
+  `session_store` with the account it belongs to, and its place follows every progress save. A new
+  sign-in to the same account keeps it, as the account's other data on the device.
+- At each sign-in, the app's start included, `PlaybackConnection` shows it in the mini player, paused,
+  from the device alone (`RestoreLastBookUseCase`): the catalog and chapters on the device, at the
+  newer of the device's own place and its progress record's. A book already in the player stays. The
+  splash waits for that sign-in's last book and for what the mini player draws of it, so it is there in
+  full on Home's first frame, after signing in again as after a launch; the player stays off the
+  sign-in screen meanwhile. Nothing is loaded and nothing is asked of the server until play, which
+  resumes it as any book, from the place shown. While it shows, a newer place from the server moves
+  it, as it does a paused book.
+- A finished book (finished on another device too, when its progress record says so), a book gone from
+  the catalog or the server, another account's book and a book the listener stopped don't come back.
+  Logging out and switching accounts forget it; an expired session only stops the player, so signing in
+  again brings it back.
+- A play from outside the app with nothing loaded (a headset, a car, the system's media controls)
+  asks the session for playback resumption. `PlaybackSessionCallback` gives the player the last book
+  at its place, from the device alone, or only what the book is when the system's resumption controls
+  ask, with its cover from the device's image cache when it's there. While the app isn't running, a headset's play reaches `PlaybackButtonReceiver`, Media3's media
+  button receiver, which starts the service only when there's a last book to resume. A key that starts
+  the service with nothing to play shows a notification for a moment and stops it (`MediaButtonStart`).
 
 ### Progress sync
 
@@ -184,6 +312,8 @@ sequenceDiagram
 - Delivery happens one book at a time, under a lock that fresh saves and the background worker share.
 - When the device and the server disagree, the most recently updated record wins, compared by each
   record's own update time.
+- Every save and every record read from the server also lands in the device's progress record of the book,
+  which the screens read: a save replaces it, a server record merges as above.
 
 ### Downloads
 
@@ -206,12 +336,39 @@ sequenceDiagram
 - Reads refresh every book's bookmarks from `GET /api/me`, at most every 30 seconds per sign-in, and
   merge them with pending changes (`BookmarkMerge`).
 
+### Diagnostics
+
+Diagnostics stay on the phone; they leave it only in a report the user shares.
+
+- Every build keeps app events, warnings and errors in a log file in no-backup storage, two rotating
+  files of 256 KB, written off the main thread (`DiagnosticsFileTree` and `DiagnosticsLog` in `:data`).
+  App events are breadcrumbs of what led up to a failure: the app starting and moving between the
+  foreground and the background, screens opened, playback, downloads, syncs, sign-ins and sessions,
+  the network and offline mode, and every error the user is shown. Debug builds log to logcat too.
+- `PlaybackService` logs player errors and playback events from its ExoPlayer, whatever drives it: the
+  app, the notification, a headset or a car. Media3's own warnings and errors reach the file through
+  Timber, a warning it repeats once a minute.
+- `CrashRecorder` (`:data`), installed when the app's context is attached, before anything else runs,
+  writes each uncaught exception to a file of its own, keeping the last 3, then passes the crash on to
+  the system.
+- `AppExitRecorder` (`:data`) reads, at each start on Android 11 and later, how earlier runs ended where
+  no exception handler could see it: an ANR, with an excerpt of its trace, a native crash, or the system
+  killing the app while it was in use. It keeps the last 5.
+- `LogSanitizer` takes secrets, email addresses, URLs, hostnames, IP addresses and ports out of everything
+  those files and the report hold.
+- Settings > Report a bug asks `DiagnosticsRepository` (`:domain`, implemented in `:data`) for a
+  report: one plain-text file in the cache with the app version and flavor, the Android version, the
+  device and the installer, then the recorded crashes, the earlier app exits and the recent log. The page shares it through
+  `DiagnosticsFileProvider` and the system share sheet, or opens GitHub's bug report form with the
+  version and device filled in.
+
 ## Offline-first behavior
 
 The local database is the source of truth for everything the screens show.
 
-- **Works offline:** browsing the cached catalog and Book Details, searching it, playing downloaded
-  tracks, saving progress, and adding, renaming or deleting bookmarks. Changes wait in Room queues and
+- **Works offline:** browsing the cached catalog and Book Details, with where the user is in each book and
+  every library's Continue Listening, searching it, playing downloaded tracks, saving progress, and adding,
+  renaming or deleting bookmarks. Changes wait in Room queues and
   WorkManager delivers them once the device is online, even after the app was killed.
 - **Needs the server:** signing in, syncing the catalog, streaming tracks that aren't downloaded, and
   downloading.
@@ -219,6 +376,10 @@ The local database is the source of truth for everything the screens show.
   the app act as if there were no network: `ConnectivityObserver` reports offline, an OkHttp interceptor fails every request before it
   leaves the device, downloads pause, and books without a downloaded track show grayed out. Turning it
   off delivers queued progress and runs a due sync.
+- **Book Details offline** opens for any book, from what the device has (the catalog's copy, the details from an
+  earlier open, the place and Finished from the progress record). It knows the device is offline from
+  `CatalogAvailabilitySource`: what needs the server is off, with a line saying why, nothing is asked of the server,
+  and details missing load by themselves once it's back online.
 - **Freshness** is visible: the Library tab shows when the library last synced and whether the app is
   offline.
 
@@ -249,6 +410,9 @@ The local database is the source of truth for everything the screens show.
 10. **Semantic versions and two distribution flavors.** Versions are `X.Y.Z`, with the `versionCode`
     derived from them and both written in the version catalog, where F-Droid can read them. The `play`
     and `foss` flavors keep store-only parts, such as Android Auto, out of the F-Droid build.
+11. **A slow server goes unnoticed.** Screens read the device, requests have time limits by kind, a
+    server that just timed out is skipped wherever the user would wait, and refreshes asked for together
+    share one request.
 
 ## Where new code goes
 

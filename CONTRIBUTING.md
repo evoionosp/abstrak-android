@@ -7,9 +7,10 @@ together and where new code goes.
 
 ## Ways to help
 
-- **Report a bug.** Search the [issues](https://github.com/evoionosp/abstrak-android/issues) first.
-  Include the Abstrak version, your Android version and device, your Audiobookshelf server version, the
-  steps to reproduce, and what you expected. Never post tokens, passwords or your server's address.
+- **Report a bug.** Search the [issues](https://github.com/evoionosp/abstrak-android/issues) first,
+  then open one with the bug report form. In the app, Settings > Report a bug opens the form with your
+  app version, Android version and device filled in, and shares a diagnostics file you can attach.
+  Never post tokens, passwords or your server's address.
 - **Suggest a feature.** Open an issue that describes the problem you want solved, not only the
   solution.
 - **Fix or build something.** Read on.
