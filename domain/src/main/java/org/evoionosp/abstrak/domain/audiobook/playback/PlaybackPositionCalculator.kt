@@ -112,34 +112,6 @@ class PlaybackPositionCalculator
             return chapterIndexAt(fromSeconds, chapters).coerceAtLeast(0) until chapters.size
         }
 
-        fun nextChapterStart(
-            positionSeconds: Double,
-            chapters: List<AudiobookChapter>,
-        ): Double? {
-            if (chapters.isEmpty()) return null
-            return chapters
-                .firstOrNull { it.startInSeconds > positionSeconds }
-                ?.startInSeconds
-                ?.toDouble()
-        }
-
-        fun previousChapterTarget(
-            positionSeconds: Double,
-            chapters: List<AudiobookChapter>,
-        ): Double {
-            if (chapters.isEmpty()) return 0.0
-            val currentIndex = chapterIndexAt(positionSeconds, chapters)
-            if (currentIndex < 0) return 0.0
-            val currentStart = chapters[currentIndex].startInSeconds.toDouble()
-            return if (positionSeconds - currentStart > PREVIOUS_CHAPTER_THRESHOLD_SECONDS ||
-                currentIndex == 0
-            ) {
-                currentStart
-            } else {
-                chapters[currentIndex - 1].startInSeconds.toDouble()
-            }
-        }
-
         fun isFinished(
             absoluteSeconds: Double,
             totalSeconds: Double?,
@@ -150,7 +122,6 @@ class PlaybackPositionCalculator
 
         companion object {
             private const val FINISH_THRESHOLD_SECONDS = 5.0
-            private const val PREVIOUS_CHAPTER_THRESHOLD_SECONDS = 20.0
             private const val PLAYED_THROUGH_SLACK_SECONDS = 2.0
         }
     }

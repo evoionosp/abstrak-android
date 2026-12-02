@@ -1,23 +1,17 @@
 package org.evoionosp.abstrak.presentation.home
-import org.evoionosp.abstrak.domain.library.model.SyncStatus
-import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
+import org.evoionosp.abstrak.presentation.ui.catalog.LibraryShelves
 import org.evoionosp.abstrak.presentation.ui.model.LibraryUiModel
+import org.evoionosp.abstrak.presentation.ui.state.ScreenState
+import org.evoionosp.abstrak.presentation.ui.sync.SyncIndicator
 
+/** Home's and the Library tab's state. Until the device's catalog is read it's Loading, with no cloud drawn. */
 data class HomeUiState(
     val username: String = "",
     val libraries: List<LibraryUiModel> = emptyList(),
     val selectedLibraryId: String? = null,
     val selectedLibraryName: String? = null,
-    val audiobooks: List<AudiobookUiModel> = emptyList(),
-    val ebooks: List<AudiobookUiModel> = emptyList(),
-    val continueListening: List<AudiobookUiModel> = emptyList(),
-    val recentlyAdded: List<AudiobookUiModel> = emptyList(),
-    val discover: List<AudiobookUiModel> = emptyList(),
-    val authorCount: Int = 0,
-    val durationHours: Double = 0.0,
-    val syncStatus: SyncStatus = SyncStatus.Idle,
+    val syncIndicator: SyncIndicator = SyncIndicator.Unknown,
+    val content: ScreenState<LibraryShelves> = ScreenState.Loading,
     val isOfflineMode: Boolean = false,
     val isRefreshing: Boolean = false,
-    val isLoading: Boolean = false,
-    val error: String? = null,
 )

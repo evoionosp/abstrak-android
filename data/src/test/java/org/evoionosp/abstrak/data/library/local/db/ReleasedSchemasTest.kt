@@ -78,6 +78,7 @@ class ReleasedSchemasTest {
         val RELEASED_IDENTITY_HASHES =
             mapOf(
                 1 to "2f6d25ae0cecddffe31e5c7a8bfe3870",
+                2 to "aafaf398bea53cd546d004f497b698d2",
             )
     }
 }

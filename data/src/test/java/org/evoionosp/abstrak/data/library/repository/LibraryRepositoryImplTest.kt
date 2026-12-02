@@ -1,9 +1,13 @@
 package org.evoionosp.abstrak.data.library.repository
 import io.mockk.every
 import io.mockk.mockk
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.MockResponse
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.local.entity.LibraryEntity
@@ -16,6 +20,8 @@ import org.evoionosp.abstrak.data.test.TestDatabase
 import org.evoionosp.abstrak.data.test.testManagedClients
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.server.AskedByUser
+import org.evoionosp.abstrak.domain.server.ServerReachability
 import org.evoionosp.abstrak.domain.session.SessionOwnership
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -38,6 +44,8 @@ class LibraryRepositoryImplTest {
     private lateinit var database: AbstrakDatabase
     private lateinit var repository: LibraryRepositoryImpl
 
+    private var outOfReach = false
+
     @Before
     fun setUp() {
         database = TestDatabase.create()
@@ -51,6 +59,7 @@ class LibraryRepositoryImplTest {
                 connectivityObserver = connectivity,
                 ioDispatcher = testDispatcher,
                 sessionOwnership = SessionOwnership { true },
+                serverReachability = ServerReachability { outOfReach },
             )
     }
 
@@ -93,6 +102,30 @@ class LibraryRepositoryImplTest {
         }
 
     @Test
+    fun `refreshes of the library list asked for together make one request`() =
+        runTest(testDispatcher) {
+            serverRule.enqueueJson(200, """{"libraries": [{"id": "lib1", "name": "Audiobooks", "displayOrder": 1, "mediaType": "book"}]}""")
+            val refreshes = List(3) { async { repository.refreshLibraries(serverRule.baseUrl(), "token") } }
+            refreshes.forEach { assertEquals(DomainResult.Success(Unit), it.await()) }
+            assertEquals(1, serverRule.server.requestCount)
+        }
+
+    @Test
+    fun `a refresh the user waits on while the server is out of reach sends its own, rather than wait for one on its way`() =
+        runTest(testDispatcher) {
+            outOfReach = true
+            val libraries = """{"libraries": [{"id": "lib1", "name": "Audiobooks", "displayOrder": 1, "mediaType": "book"}]}"""
+            serverRule.server.enqueue(MockResponse().setHeadersDelay(500L, TimeUnit.MILLISECONDS).setBody(libraries))
+            serverRule.enqueueJson(200, libraries)
+            val background = async { repository.refreshLibraries(serverRule.baseUrl(), "token") }
+            runCurrent()
+            val asked = AskedByUser.run { repository.refreshLibraries(serverRule.baseUrl(), "token") }
+            assertEquals(DomainResult.Success(Unit), asked)
+            assertEquals(DomainResult.Success(Unit), background.await())
+            assertEquals(2, serverRule.server.requestCount)
+        }
+
+    @Test
     fun `libraries answered after the session ended aren't written`() =
         runTest(testDispatcher) {
             val signedOut =
@@ -105,6 +138,7 @@ class LibraryRepositoryImplTest {
                     connectivityObserver = connectivity,
                     ioDispatcher = testDispatcher,
                     sessionOwnership = SessionOwnership { false },
+                    serverReachability = ServerReachability { false },
                 )
             serverRule.enqueueJson(200, """{"libraries": [{"id": "lib1", "name": "Audiobooks", "displayOrder": 1, "mediaType": "book"}]}""")
             // nothing left to update: the previous account's libraries stay out of the emptied database
@@ -178,7 +212,7 @@ class LibraryRepositoryImplTest {
         }
 
     @Test
-    fun `refreshLibraries maps network errors and prefers stale cache`() =
+    fun `refreshLibraries reports a server it can't reach, with libraries on the device too, and keeps them`() =
         runTest(testDispatcher) {
             val deadUrl = DEAD_URL
             serverRule.server.shutdown()
@@ -188,9 +222,10 @@ class LibraryRepositoryImplTest {
             )
             database.libraryDao().upsertLibraries(listOf(library("lib1", isSelected = true)))
             assertEquals(
-                DomainResult.Success(Unit),
+                DomainResult.Failure(CatalogError.NETWORK),
                 repository.refreshLibraries(deadUrl, "token"),
             )
+            assertEquals(listOf("lib1"), database.libraryDao().getLibraries().map { it.id })
         }
 
     @Test
@@ -242,6 +277,7 @@ class LibraryRepositoryImplTest {
                     connectivityObserver = connectivity,
                     ioDispatcher = testDispatcher,
                     sessionOwnership = SessionOwnership { true },
+                    serverReachability = ServerReachability { false },
                 )
             assertEquals(
                 DomainResult.Failure(CatalogError.UNKNOWN),

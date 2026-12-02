@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +23,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 
+/**
+ * A modal sheet with an optional [title] above its [content]. A [scrollable] sheet scrolls its title and content when
+ * they don't fit, as with the keyboard up, so a form in it can bring its field into view.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AbstrakBottomSheet(
@@ -35,6 +41,7 @@ fun AbstrakBottomSheet(
     titlePadding: PaddingValues = PaddingValues(0.dp),
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(16.dp),
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
+    scrollable: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val isLandscape =
@@ -55,6 +62,7 @@ fun AbstrakBottomSheet(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                     .padding(contentPadding),
             verticalArrangement = verticalArrangement,
             horizontalAlignment = horizontalAlignment,

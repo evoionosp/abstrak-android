@@ -36,6 +36,7 @@ import org.evoionosp.abstrak.presentation.bookdetails.components.BookHeroCover
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookInfoChips
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookPrimaryActions
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookProgressSummary
+import org.evoionosp.abstrak.presentation.bookdetails.components.missingDetails
 import org.evoionosp.abstrak.presentation.ui.book.BookCoverBackdrop
 
 private val ListHorizontalPadding = 20.dp
@@ -110,6 +111,16 @@ internal fun BookDetailsPortrait(
                     )
                 }
             }
+            missingDetails(
+                state = state,
+                onRetry = { onAction(BookDetailsAction.Retry) },
+                modifier =
+                    Modifier.padding(
+                        start = ListHorizontalPadding,
+                        end = ListHorizontalPadding,
+                        top = 20.dp,
+                    ),
+            )
         }
         BookDetailsTopBar(title = audiobook.title, collapsed = collapsed, onBackClick = onBackClick)
     }

@@ -16,6 +16,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -30,18 +31,26 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.evoionosp.abstrak.presentation.R
-import org.evoionosp.abstrak.presentation.designsystem.component.state.EmptyState
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakSpacing
 import org.evoionosp.abstrak.presentation.designsystem.theme.screenBackgroundBrush
 import org.evoionosp.abstrak.presentation.home.components.HorizontalBookRow
 import org.evoionosp.abstrak.presentation.home.components.PlaceholderSectionCard
 import org.evoionosp.abstrak.presentation.home.components.SectionBlock
+import org.evoionosp.abstrak.presentation.home.components.SectionList
+import org.evoionosp.abstrak.presentation.home.components.ShelvesPlaceholder
+import org.evoionosp.abstrak.presentation.ui.catalog.CardSubtitle
+import org.evoionosp.abstrak.presentation.ui.catalog.CatalogEmptyState
+import org.evoionosp.abstrak.presentation.ui.catalog.LibraryNotSynced
+import org.evoionosp.abstrak.presentation.ui.catalog.LibraryShelves
 import org.evoionosp.abstrak.presentation.ui.catalog.LocalCatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.catalog.RootHeader
 import org.evoionosp.abstrak.presentation.ui.catalog.rememberCatalogBookClick
+import org.evoionosp.abstrak.presentation.ui.catalog.rememberCatalogBookPlay
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
+import org.evoionosp.abstrak.presentation.ui.state.ScreenState
 import org.evoionosp.abstrak.presentation.ui.sync.LibrarySyncIconButton
 import org.evoionosp.abstrak.presentation.ui.sync.LibrarySyncSheet
+import org.evoionosp.abstrak.presentation.ui.sync.SyncIndicator
 import org.evoionosp.abstrak.presentation.ui.sync.librarySyncStatusModel
 import org.evoionosp.abstrak.presentation.ui.time.rememberCurrentTimeMillis
 
@@ -65,11 +74,16 @@ fun HomeRoute(
         onOfflineModeChange = viewModel::setOfflineMode,
         onOpenProfile = onOpenProfile,
         onOpenAudiobook = rememberCatalogBookClick(onOpenAudiobook),
+        // offline, a book with nothing downloaded opens its page instead, which says why it can't play
         onPlayAudiobook =
-            rememberCatalogBookClick { audiobook ->
-                viewModel.playAudiobook(audiobook)
-                onOpenPlayer()
-            },
+            rememberCatalogBookPlay(
+                onPlayAudiobook = { audiobook ->
+                    viewModel.playAudiobook(audiobook)
+                    onOpenPlayer()
+                },
+                onOpenAudiobook = onOpenAudiobook,
+            ),
+        onLibrarySelected = viewModel::onLibrarySelected,
         modifier = modifier,
     )
 }
@@ -85,14 +99,15 @@ fun HomeScreen(
     onOpenProfile: () -> Unit,
     onOpenAudiobook: (AudiobookUiModel) -> Unit,
     onPlayAudiobook: (AudiobookUiModel) -> Unit,
+    onLibrarySelected: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val syncModel = librarySyncStatusModel(state.syncStatus, LocalCatalogAvailability.current.isOnline, nowMillis)
+    val syncModel = librarySyncStatusModel(state.syncIndicator, LocalCatalogAvailability.current, nowMillis)
     var showSyncSheet by rememberSaveable { mutableStateOf(false) }
-    if (showSyncSheet) {
+    if (showSyncSheet && syncModel != null) {
         LibrarySyncSheet(
             model = syncModel,
-            lastSyncedAtMillis = state.syncStatus.lastSyncedAtMillis,
+            lastSyncedAtMillis = (state.syncIndicator as? SyncIndicator.Known)?.status?.lastSyncedAtMillis,
             isOfflineMode = state.isOfflineMode,
             onOfflineModeChange = onOfflineModeChange,
             onDismiss = { showSyncSheet = false },
@@ -151,53 +166,93 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
-                            if (state.libraries.isNotEmpty()) {
+                            if (syncModel != null) {
                                 LibrarySyncIconButton(model = syncModel, onClick = { showSyncSheet = true })
                             }
                         }
                     }
                 }
-                if (state.libraries.isEmpty()) {
-                    item {
-                        EmptyState(
-                            title = stringResource(R.string.home_no_libraries),
-                            subtitle = stringResource(R.string.home_no_libraries_hint),
-                            modifier = Modifier.fillParentMaxHeight(0.8f),
-                        )
+                when (val content = state.content) {
+                    ScreenState.Loading -> {
+                        item { ShelvesPlaceholder() }
                     }
-                } else {
-                    item {
-                        SectionBlock(title = stringResource(R.string.home_continue_listening)) {
-                            if (state.continueListening.isEmpty()) {
-                                PlaceholderSectionCard(
-                                    title = stringResource(R.string.home_continue_empty),
-                                    body = stringResource(R.string.home_continue_empty_hint),
-                                )
-                            } else {
-                                HorizontalBookRow(
-                                    audiobooks = state.continueListening,
-                                    onBookClick = onPlayAudiobook,
+
+                    ScreenState.Empty -> {
+                        item {
+                            CatalogEmptyState(
+                                hasLibrary = state.libraries.isNotEmpty(),
+                                modifier = Modifier.fillParentMaxHeight(0.8f),
+                            )
+                        }
+                    }
+
+                    is ScreenState.Error -> {
+                        item {
+                            LibraryNotSynced(
+                                libraryName = state.selectedLibraryName,
+                                reason = content.reason,
+                                isOfflineMode = state.isOfflineMode,
+                                libraries = state.libraries,
+                                selectedLibraryId = state.selectedLibraryId,
+                                onLibrarySelected = onLibrarySelected,
+                                modifier = Modifier.padding(horizontal = AbstrakSpacing.catalog),
+                            )
+                        }
+                    }
+
+                    is ScreenState.Content -> {
+                        item {
+                            // another library's shelves start at their beginning, not where these were scrolled to
+                            key(state.selectedLibraryId) {
+                                Shelves(
+                                    shelves = content.value,
+                                    onOpenAudiobook = onOpenAudiobook,
+                                    onPlayAudiobook = onPlayAudiobook,
                                 )
                             }
                         }
                     }
-                    item {
-                        SectionBlock(title = stringResource(R.string.home_recently_added)) {
-                            HorizontalBookRow(
-                                audiobooks = state.recentlyAdded,
-                                onBookClick = onOpenAudiobook,
-                            )
-                        }
-                    }
-                    item {
-                        SectionBlock(title = stringResource(R.string.home_discover)) {
-                            HorizontalBookRow(
-                                audiobooks = state.discover,
-                                onBookClick = onOpenAudiobook,
-                            )
-                        }
-                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Shelves(
+    shelves: LibraryShelves,
+    onOpenAudiobook: (AudiobookUiModel) -> Unit,
+    onPlayAudiobook: (AudiobookUiModel) -> Unit,
+) {
+    SectionList {
+        SectionBlock(title = stringResource(R.string.home_continue_listening)) {
+            if (shelves.continueListening.isEmpty()) {
+                PlaceholderSectionCard(
+                    title = stringResource(R.string.home_continue_empty),
+                    body = stringResource(R.string.home_continue_empty_hint),
+                )
+            } else {
+                HorizontalBookRow(
+                    audiobooks = shelves.continueListening,
+                    subtitle = CardSubtitle.TimeLeft,
+                    onBookClick = onPlayAudiobook,
+                )
+            }
+        }
+        SectionBlock(title = stringResource(R.string.home_recently_added)) {
+            HorizontalBookRow(
+                audiobooks = shelves.recentlyAdded,
+                subtitle = CardSubtitle.Author,
+                onBookClick = onOpenAudiobook,
+            )
+        }
+        if (shelves.discover.isNotEmpty()) {
+            SectionBlock(title = stringResource(R.string.home_discover)) {
+                HorizontalBookRow(
+                    audiobooks = shelves.discover,
+                    subtitle = CardSubtitle.Author,
+                    onBookClick = onOpenAudiobook,
+                )
             }
         }
     }

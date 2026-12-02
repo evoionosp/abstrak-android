@@ -24,14 +24,19 @@ class AndroidConnectivityObserver
 
         override fun observe(): Flow<Boolean> =
             callbackFlow {
+                // the networks that reach the internet, as the callbacks tell them: a network lost can still read as
+                // the active one while its loss is told, which would keep a lost connection reading as connected
+                val networks = mutableSetOf<Network>()
                 val callback =
                     object : ConnectivityManager.NetworkCallback() {
                         override fun onAvailable(network: Network) {
+                            networks += network
                             trySend(true)
                         }
 
                         override fun onLost(network: Network) {
-                            trySend(isConnected())
+                            networks -= network
+                            trySend(networks.isNotEmpty())
                         }
 
                         override fun onUnavailable() {

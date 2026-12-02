@@ -1,6 +1,5 @@
 package org.evoionosp.abstrak.presentation.bookdetails.components
 
-import android.content.ActivityNotFoundException
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -26,7 +25,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -36,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.ui.link.openIfAble
 
 private const val COLLAPSED_LINES = 4
 
@@ -100,17 +99,6 @@ internal fun BookAbout(
                 }
             }
         }
-    }
-}
-
-/** Opens [url] in the browser. With nothing on the device to open it, a tap does nothing rather than crash. */
-private fun UriHandler.openIfAble(url: String) {
-    try {
-        openUri(url)
-    } catch (_: IllegalArgumentException) {
-        // Compose's handler says so this way when no app takes the address
-    } catch (_: ActivityNotFoundException) {
-        // and older ones this way
     }
 }
 

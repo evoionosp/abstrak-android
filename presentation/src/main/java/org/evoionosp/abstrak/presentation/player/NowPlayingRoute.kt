@@ -60,6 +60,7 @@ internal fun NowPlayingRoute(
             target = target,
             onConfirm = viewModel::confirmChapterDelete,
             onDismiss = viewModel::dismissChapterDelete,
+            isDeleting = uiState.isDeletingChapter,
         )
     }
     uiState.pendingPlayFrom?.let { target ->

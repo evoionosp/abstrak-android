@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -51,14 +52,26 @@ class ConnectionSettingsViewModelTest {
                 )
             val viewModel = ConnectionSettingsViewModel(store)
             viewModel.uiState.test {
-                assertEquals(ConnectionSettingsUiState(), awaitItem())
-                val state = awaitItem()
+                // nothing, rather than defaults, until the stored settings are read
+                assertNull(awaitItem())
+                val state = checkNotNull(awaitItem())
                 assertEquals(listOf(ServerRequestHeader(name = "X-Api-Key", value = "secret", id = "h1")), state.headers)
                 assertTrue(state.bypassSsl)
                 assertEquals("alias-1", state.clientCertificateAlias)
                 assertEquals("TestAgent/1.0", state.userAgent)
                 cancelAndIgnoreRemainingEvents()
             }
+        }
+
+    @Test
+    fun `the page's first state is the stored settings, read from the store's copy as the view model is made`() =
+        runTest {
+            // what the view model starts runs at once on the main thread, as on Android's immediate main dispatcher
+            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+            val store = FakeConnectionSettingsStore(ConnectionSettings(bypassSsl = true, userAgent = "TestAgent/1.0"))
+            val first = checkNotNull(ConnectionSettingsViewModel(store).uiState.value)
+            assertTrue(first.bypassSsl)
+            assertEquals("TestAgent/1.0", first.userAgent)
         }
 
     @Test

@@ -30,7 +30,11 @@ class FakeBookmarkRepository(
         timeSeconds: Double,
     ): Bookmark? = bookmarks.value.firstOrNull { it.audiobookId == audiobookId && it.timeSeconds == timeSeconds }
 
+    /** When set, adding a bookmark throws it, as a device that can't store one does. */
+    var addFailsWith: Exception? = null
+
     override suspend fun addBookmark(bookmark: Bookmark): Boolean {
+        addFailsWith?.let { throw it }
         if (getBookmark(bookmark.audiobookId, bookmark.timeSeconds) != null) return false
         bookmarks.value = bookmarks.value + bookmark
         pendingChanges = true

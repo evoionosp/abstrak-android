@@ -1,47 +1,56 @@
 package org.evoionosp.abstrak.data.audiobook.repository
-import android.util.Log
+import androidx.room.withTransaction
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.evoionosp.abstrak.data.audiobook.local.dao.AudiobookDao
 import org.evoionosp.abstrak.data.audiobook.local.dao.AudiobookDetailDao
-import org.evoionosp.abstrak.data.audiobook.local.dao.ContinueListeningDao
+import org.evoionosp.abstrak.data.audiobook.local.dao.BookProgressDao
 import org.evoionosp.abstrak.data.audiobook.local.dao.PendingProgressDao
-import org.evoionosp.abstrak.data.audiobook.local.entity.ContinueListeningEntity
+import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
+import org.evoionosp.abstrak.data.audiobook.local.entity.BookProgressEntity
 import org.evoionosp.abstrak.data.audiobook.local.mapper.toDomain
+import org.evoionosp.abstrak.data.audiobook.local.mapper.toEntity
+import org.evoionosp.abstrak.data.diagnostics.causeClasses
 import org.evoionosp.abstrak.data.library.local.dao.LibrarySyncStateDao
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.local.entity.LibrarySyncStateEntity
 import org.evoionosp.abstrak.data.library.local.mapper.toDomain
-import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryApiService
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
 import org.evoionosp.abstrak.data.library.remote.dto.UpdateProgressRequestDto
+import org.evoionosp.abstrak.data.library.remote.mapper.toBookProgressEntity
 import org.evoionosp.abstrak.data.library.remote.mapper.toChapterEntities
-import org.evoionosp.abstrak.data.library.remote.mapper.toContinueListeningEntity
 import org.evoionosp.abstrak.data.library.remote.mapper.toDetailEntity
 import org.evoionosp.abstrak.data.library.remote.mapper.toEntity
+import org.evoionosp.abstrak.data.library.remote.mapper.toPlaybackProgress
 import org.evoionosp.abstrak.data.library.remote.mapper.toTrackEntities
+import org.evoionosp.abstrak.data.network.joinOrTry
+import org.evoionosp.abstrak.data.network.toCatalogError
 import org.evoionosp.abstrak.data.session.withTransactionIfOwned
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
+import org.evoionosp.abstrak.domain.audiobook.playback.ProgressMerge
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
+import org.evoionosp.abstrak.domain.server.ServerReachability
+import org.evoionosp.abstrak.domain.server.SingleFlight
 import org.evoionosp.abstrak.domain.session.SessionOwnership
+import org.evoionosp.abstrak.domain.time.WallClock
 import retrofit2.HttpException
+import timber.log.Timber
 
 @Singleton
 class AudiobookRepositoryImpl
@@ -50,39 +59,54 @@ class AudiobookRepositoryImpl
         private val database: AbstrakDatabase,
         private val audiobookDao: AudiobookDao,
         private val audiobookDetailDao: AudiobookDetailDao,
-        private val continueListeningDao: ContinueListeningDao,
+        private val bookProgressDao: BookProgressDao,
         private val pendingProgressDao: PendingProgressDao,
         private val syncStateDao: LibrarySyncStateDao,
         private val serviceFactory: AudiobookshelfLibraryServiceFactory,
         private val connectivityObserver: ConnectivityObserver,
         @param:Named("io") private val ioDispatcher: CoroutineDispatcher,
         private val sessionOwnership: SessionOwnership,
+        private val clock: WallClock,
+        private val serverReachability: ServerReachability,
     ) : AudiobookRepository {
-        companion object {
-            private const val TAG = "AudiobookRefresh"
-        }
+        // one request at a time for each: a caller asking while one is on its way joins it
+        private val details = SingleFlight<Pair<String, String>, DomainResult<Unit>>()
+        private val progressOfEveryBook = SingleFlight<Pair<String, String>, DomainResult<Unit>>()
+        private val progressOfBook = SingleFlight<Pair<String, String>, DomainResult<PlaybackProgress?>>()
+
+        /** When the server last took a save of each book: a read of its records sent before can't drop the book's. */
+        private val sentAtMillis = ConcurrentHashMap<String, Long>()
+
+        /** Where each book in progress is, as the catalog's cards show it. */
+        private val places: Flow<Map<String, Double>> =
+            bookProgressDao.observePlaces().map { places ->
+                places.associate { it.audiobookId to it.currentTimeSeconds }
+            }
 
         override fun observeAudiobooks(libraryId: String): Flow<List<Audiobook>> =
-            audiobookDao.observeAudiobooks(libraryId).map { entities ->
-                entities.map { it.toDomain() }
-            }
+            audiobookDao.observeAudiobooks(libraryId).withPlaces()
 
-        override fun observeAllAudiobooks(): Flow<List<Audiobook>> =
-            audiobookDao.observeAllAudiobooks().map { entities ->
-                entities.map { it.toDomain() }
-            }
+        override fun observeAllAudiobooks(): Flow<List<Audiobook>> = audiobookDao.observeAllAudiobooks().withPlaces()
 
         override fun observeAudiobook(
             libraryId: String,
             audiobookId: String,
         ): Flow<Audiobook?> =
-            audiobookDao
-                .observeAudiobook(
-                    libraryId = libraryId,
-                    audiobookId = audiobookId,
-                ).map { entity ->
-                    entity?.toDomain()
+            combine(
+                audiobookDao.observeAudiobook(libraryId = libraryId, audiobookId = audiobookId),
+                bookProgressDao.observe(audiobookId),
+            ) { entity, record ->
+                entity?.toDomain()?.copy(progressSeconds = record?.toDomain()?.resumeSeconds)
+            }.distinctUntilChanged()
+
+        private fun Flow<List<AudiobookEntity>>.withPlaces(): Flow<List<Audiobook>> =
+            combine(map { entities -> entities.map { it.toDomain() } }, places) { books, placed ->
+                if (placed.isEmpty()) {
+                    books
+                } else {
+                    books.map { book -> placed[book.id]?.let { book.copy(progressSeconds = it) } ?: book }
                 }
+            }.distinctUntilChanged()
 
         override fun observeAudiobookDetail(
             libraryId: String,
@@ -100,9 +124,15 @@ class AudiobookRepositoryImpl
             }
 
         override fun observeContinueListening(libraryId: String): Flow<List<Audiobook>> =
-            continueListeningDao.observeContinueListening(libraryId).map { items ->
-                items.map { it.audiobook.toDomain().copy(progressSeconds = it.currentTimeSeconds) }
+            bookProgressDao.observeContinueListening(libraryId, CONTINUE_LISTENING_LIMIT).map { shelf ->
+                shelf.map { it.audiobook.toDomain().copy(progressSeconds = it.currentTimeSeconds) }
             }
+
+        override fun observeProgress(audiobookId: String): Flow<PlaybackProgress?> =
+            bookProgressDao.observe(audiobookId).map { it?.toDomain() }.distinctUntilChanged()
+
+        override fun observeStartedBooks(): Flow<Set<String>> =
+            bookProgressDao.observeStarted().map { it.toSet() }.distinctUntilChanged()
 
         override fun observeLibrarySyncStatus(libraryId: String): Flow<SyncStatus> =
             syncStateDao.observeSyncState(libraryId).map {
@@ -110,6 +140,16 @@ class AudiobookRepositoryImpl
             }
 
         override suspend fun refreshAudiobookDetail(
+            baseUrl: String,
+            accessToken: String,
+            libraryId: String,
+            audiobookId: String,
+        ): DomainResult<Unit> =
+            details.joinOrTry(serverReachability, audiobookId to accessToken) {
+                readAudiobookDetail(baseUrl, accessToken, libraryId, audiobookId)
+            }
+
+        private suspend fun readAudiobookDetail(
             baseUrl: String,
             accessToken: String,
             libraryId: String,
@@ -170,14 +210,26 @@ class AudiobookRepositoryImpl
                             404 -> CatalogError.NOT_FOUND
                             else -> CatalogError.UNKNOWN
                         }
+                    if (error == CatalogError.UNKNOWN) {
+                        Timber.w("Refreshing the details of %s failed with HTTP %d", audiobookId, exception.code())
+                    } else {
+                        Timber.d("Refreshing the details of %s failed with HTTP %d", audiobookId, exception.code())
+                    }
                     DomainResult.Failure(error)
                 } catch (exception: IllegalArgumentException) {
+                    Timber.e(
+                        exception,
+                        "Refreshing the details of %s failed",
+                        audiobookId,
+                    )
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 } catch (exception: IOException) {
-                    DomainResult.Failure(CatalogError.NETWORK)
+                    Timber.d(exception, "Refreshing the details of %s failed: no connection", audiobookId)
+                    DomainResult.Failure(exception.toCatalogError())
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
+                    Timber.e(exception, "Refreshing the details of %s failed", audiobookId)
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 }
             }
@@ -203,20 +255,17 @@ class AudiobookRepositoryImpl
                         ),
                     )
                 }
+                val startedAtNanos = System.nanoTime()
                 try {
-                    if (org.evoionosp.abstrak.data.BuildConfig.DEBUG) {
-                        Log.d(
-                            TAG,
-                            "Refreshing audiobooks for libraryId=$libraryId baseUrl=$baseUrl tokenPresent=${accessToken.isNotBlank()} tokenLength=${accessToken.length}",
-                        )
-                    }
+                    Timber.i("Catalog sync of library %s started", libraryId)
                     val response =
                         serviceFactory.create(baseUrl).libraryItems(
                             authorization = "Bearer $accessToken",
                             libraryId = libraryId,
                         )
+                    val items = response.results.orEmpty()
                     val audiobooks =
-                        response.results.orEmpty().mapNotNull { item ->
+                        items.mapNotNull { item ->
                             item.toEntity(
                                 baseUrl = baseUrl,
                                 fallbackLibraryId = libraryId,
@@ -236,186 +285,225 @@ class AudiobookRepositoryImpl
                             ),
                         )
                     }
-                    if (org.evoionosp.abstrak.data.BuildConfig.DEBUG) {
-                        Log.d(
-                            TAG,
-                            "Audiobook refresh success libraryId=$libraryId itemCount=${audiobooks.size}",
-                        )
-                    }
+                    Timber.i(
+                        "Catalog sync of library %s finished: %d books of %d items in %d ms",
+                        libraryId,
+                        audiobooks.size,
+                        items.size,
+                        elapsedMillis(startedAtNanos),
+                    )
                     DomainResult.Success(Unit)
                 } catch (exception: HttpException) {
-                    if (org.evoionosp.abstrak.data.BuildConfig.DEBUG) {
-                        Log.w(
-                            TAG,
-                            "Audiobook refresh failed with HTTP ${exception.code()} for GET /api/libraries/$libraryId/items at baseUrl=$baseUrl",
-                            exception,
-                        )
-                    }
                     val error =
                         if (exception.code() == 401 || exception.code() == 403) {
                             CatalogError.AUTH
                         } else {
                             CatalogError.UNKNOWN
                         }
+                    if (error == CatalogError.UNKNOWN) {
+                        Timber.w("Refreshing the books of library %s failed with HTTP %d", libraryId, exception.code())
+                    } else {
+                        Timber.d("Refreshing the books of library %s failed with HTTP %d", libraryId, exception.code())
+                    }
+                    catalogSyncFailed(libraryId, error, "HTTP ${exception.code()}", startedAtNanos)
                     markSyncFailure(libraryId, error, accessToken)
                     DomainResult.Failure(error)
                 } catch (exception: IllegalArgumentException) {
-                    if (org.evoionosp.abstrak.data.BuildConfig.DEBUG) {
-                        Log.e(
-                            TAG,
-                            "Audiobook refresh invalid base URL for libraryId=$libraryId baseUrl=$baseUrl",
-                            exception,
-                        )
-                    }
+                    Timber.e(
+                        exception,
+                        "Refreshing the books of library %s failed",
+                        libraryId,
+                    )
+                    catalogSyncFailed(libraryId, CatalogError.UNKNOWN, exception.causeClasses(), startedAtNanos)
                     markSyncFailure(libraryId, CatalogError.UNKNOWN, accessToken)
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 } catch (exception: IOException) {
-                    if (org.evoionosp.abstrak.data.BuildConfig.DEBUG) {
-                        Log.w(
-                            TAG,
-                            "Audiobook refresh network failure for libraryId=$libraryId baseUrl=$baseUrl",
-                            exception,
-                        )
-                    }
-                    markSyncFailure(libraryId, CatalogError.NETWORK, accessToken)
-                    DomainResult.Failure(CatalogError.NETWORK)
+                    Timber.d(exception, "Refreshing the books of library %s failed: no connection", libraryId)
+                    val error = exception.toCatalogError()
+                    catalogSyncFailed(libraryId, error, exception.causeClasses(), startedAtNanos)
+                    markSyncFailure(libraryId, error, accessToken)
+                    DomainResult.Failure(error)
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
-                    if (org.evoionosp.abstrak.data.BuildConfig.DEBUG) {
-                        Log.e(
-                            TAG,
-                            "Audiobook refresh unexpected failure for libraryId=$libraryId baseUrl=$baseUrl",
-                            exception,
-                        )
-                    }
+                    Timber.e(exception, "Refreshing the books of library %s failed", libraryId)
+                    catalogSyncFailed(libraryId, CatalogError.UNKNOWN, exception.causeClasses(), startedAtNanos)
                     markSyncFailure(libraryId, CatalogError.UNKNOWN, accessToken)
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 }
             }
         }
 
-        override suspend fun refreshContinueListening(
+        /** Every failed sync leaves a breadcrumb, expected ones too: syncs start only online, so offline adds none. */
+        private fun catalogSyncFailed(
+            libraryId: String,
+            error: CatalogError,
+            cause: String,
+            startedAtNanos: Long,
+        ) {
+            Timber.i(
+                "Catalog sync of library %s failed: %s (%s) after %d ms",
+                libraryId,
+                error,
+                cause,
+                elapsedMillis(startedAtNanos),
+            )
+        }
+
+        override suspend fun refreshProgress(
             baseUrl: String,
             accessToken: String,
-            libraryId: String,
+        ): DomainResult<Unit> =
+            progressOfEveryBook.joinOrTry(serverReachability, baseUrl to accessToken) {
+                readProgress(baseUrl, accessToken)
+            }
+
+        private suspend fun readProgress(
+            baseUrl: String,
+            accessToken: String,
         ): DomainResult<Unit> {
             return withContext(ioDispatcher) {
                 if (!connectivityObserver.isConnected()) {
                     return@withContext DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE)
                 }
+                // a save the device makes from here on is newer than anything the answer can hold
+                val askedAtMillis = clock.nowMillis()
                 try {
-                    val service = serviceFactory.create(baseUrl)
-                    val response =
-                        service.itemsInProgress(
-                            authorization = "Bearer $accessToken",
-                            limit = 50,
-                        )
-                    val entities =
-                        response.results.orEmpty().filter { item ->
-                            item.libraryId == libraryId
+                    val records =
+                        serviceFactory
+                            .create(baseUrl)
+                            .meProgress(authorization = "Bearer $accessToken")
+                            .mediaProgress
+                            .orEmpty()
+                            .mapNotNull { it.toBookProgressEntity() }
+                    val kept =
+                        database.withTransactionIfOwned(sessionOwnership, accessToken) {
+                            keepServerRecords(records, askedAtMillis)
                         }
-                    val audiobooks =
-                        entities.mapNotNull { item ->
-                            item.toEntity(
-                                baseUrl = baseUrl,
-                                fallbackLibraryId = libraryId,
-                            )
-                        }
-                    val continueItems =
-                        entities.mapNotNull { item ->
-                            item.toContinueListeningEntity(fallbackLibraryId = libraryId)
-                        }
-                    val hydratedItems = hydrateCurrentTime(service, accessToken, continueItems)
-                    database.withTransactionIfOwned(sessionOwnership, accessToken) {
-                        if (audiobooks.isNotEmpty()) {
-                            audiobookDao.upsertAudiobooks(audiobooks)
-                        }
-                        val shelf = mergeQueuedProgress(hydratedItems, pendingProgressDao.getForLibrary(libraryId))
-                        continueListeningDao.deleteByLibraryId(libraryId)
-                        if (shelf.isNotEmpty()) {
-                            continueListeningDao.upsert(shelf)
-                        }
-                    }
-                    if (org.evoionosp.abstrak.data.BuildConfig.DEBUG) {
-                        Log.d(
-                            TAG,
-                            "Continue Listening refresh success libraryId=$libraryId serverItemCount=${hydratedItems.size}",
+                    if (kept != null) {
+                        Timber.i(
+                            "Progress read from the server: %d books, %d newer than the device's, %d gone from the server",
+                            records.size,
+                            kept.taken,
+                            kept.dropped,
                         )
                     }
                     DomainResult.Success(Unit)
                 } catch (exception: HttpException) {
-                    if (org.evoionosp.abstrak.data.BuildConfig.DEBUG) {
-                        Log.w(
-                            TAG,
-                            "Continue Listening refresh failed with HTTP ${exception.code()} for GET /api/me/items-in-progress at baseUrl=$baseUrl",
-                            exception,
-                        )
-                    }
                     val error =
                         if (exception.code() == 401 || exception.code() == 403) {
                             CatalogError.AUTH
-                        } else if (exception.code() == 404) {
-                            CatalogError.NOT_FOUND
                         } else {
                             CatalogError.UNKNOWN
                         }
+                    if (error == CatalogError.UNKNOWN) {
+                        Timber.w("Reading the progress of every book failed with HTTP %d", exception.code())
+                    } else {
+                        Timber.d("Reading the progress of every book failed with HTTP %d", exception.code())
+                    }
                     DomainResult.Failure(error)
                 } catch (exception: IllegalArgumentException) {
+                    Timber.e(exception, "Reading the progress of every book failed")
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 } catch (exception: IOException) {
-                    DomainResult.Failure(CatalogError.NETWORK)
+                    Timber.d(exception, "Reading the progress of every book failed: no connection")
+                    DomainResult.Failure(exception.toCatalogError())
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
+                    Timber.e(exception, "Reading the progress of every book failed")
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 }
             }
         }
 
-        private suspend fun hydrateCurrentTime(
-            service: AudiobookshelfLibraryApiService,
-            accessToken: String,
-            items: List<ContinueListeningEntity>,
-        ): List<ContinueListeningEntity> =
-            coroutineScope {
-                items
-                    .map { item ->
-                        async {
-                            if (item.currentTimeSeconds != null) {
-                                item
-                            } else {
-                                item.copy(
-                                    currentTimeSeconds =
-                                        fetchCurrentTimeSeconds(
-                                            service = service,
-                                            accessToken = accessToken,
-                                            audiobookId = item.audiobookId,
-                                        ),
-                                )
-                            }
-                        }
-                    }.awaitAll()
-            }
+        private class KeptRecords(
+            val taken: Int,
+            val dropped: Int,
+        )
 
-        private suspend fun fetchCurrentTimeSeconds(
-            service: AudiobookshelfLibraryApiService,
+        /**
+         * Takes the server's record of each book where it's newer than the device's (a tie is the server's), and drops
+         * the device's record of a book the server has none of, unless the answer can't know of it ([outlives]).
+         */
+        private suspend fun keepServerRecords(
+            server: List<BookProgressEntity>,
+            askedAtMillis: Long,
+        ): KeptRecords {
+            val newest =
+                server.groupBy { it.audiobookId }.mapValues { (_, records) ->
+                    records.maxBy { it.lastUpdateMillis }
+                }
+            val onDevice = bookProgressDao.getAll().associateBy { it.audiobookId }
+            val taken = newest.values.filter { takesOver(onDevice[it.audiobookId], it) }
+            val queued = pendingProgressDao.getAll().mapTo(HashSet()) { it.audiobookId }
+            val dropped =
+                onDevice.values
+                    .filter { it.audiobookId !in newest && !it.outlives(askedAtMillis, it.audiobookId in queued) }
+                    .map { it.audiobookId }
+            if (taken.isNotEmpty()) bookProgressDao.upsertAll(taken)
+            dropped.chunked(DELETE_BATCH).forEach { bookProgressDao.deleteAll(it) }
+            return KeptRecords(taken.size, dropped.size)
+        }
+
+        /**
+         * Whether the device's record stays though an answer to a request sent at [askedAtMillis] has none: a save of the
+         * book is queued, the server took one after that, or the record is newer than the request.
+         */
+        private fun BookProgressEntity.outlives(
+            askedAtMillis: Long,
+            isQueued: Boolean,
+        ): Boolean =
+            isQueued || (sentAtMillis[audiobookId] ?: Long.MIN_VALUE) >= askedAtMillis ||
+                lastUpdateMillis >= askedAtMillis
+
+        /** As [keepServerRecords] does for every book, with the server's [record] of one, or the server having none. */
+        private suspend fun keepServerRecord(
             accessToken: String,
             audiobookId: String,
-        ): Double? =
+            record: BookProgressEntity?,
+            askedAtMillis: Long,
+        ) {
             try {
-                service
-                    .mediaProgress(
-                        authorization = "Bearer $accessToken",
-                        itemId = audiobookId,
-                    ).currentTime
+                database.withTransactionIfOwned(sessionOwnership, accessToken) {
+                    val onDevice = bookProgressDao.get(audiobookId)
+                    when {
+                        record != null -> {
+                            if (takesOver(onDevice, record)) bookProgressDao.upsert(record)
+                        }
+
+                        onDevice != null &&
+                            !onDevice.outlives(askedAtMillis, pendingProgressDao.get(audiobookId) != null) -> {
+                            bookProgressDao.delete(audiobookId)
+                        }
+                    }
+                }
             } catch (exception: CancellationException) {
                 throw exception
-            } catch (_: Exception) {
-                null
+            } catch (exception: Exception) {
+                // what the server said still counts; the device's record catches up with a later read
+                Timber.w(exception, "Keeping the server's progress of %s failed", audiobookId)
             }
+        }
+
+        /** The server's [record] replaces the device's, unless the device's is the same or newer (ProgressMerge). */
+        private fun takesOver(
+            onDevice: BookProgressEntity?,
+            record: BookProgressEntity,
+        ): Boolean =
+            onDevice == null ||
+                (onDevice != record && !ProgressMerge.isDeviceNewer(onDevice.toDomain(), record.toDomain()))
 
         override suspend fun fetchProgress(
+            baseUrl: String,
+            accessToken: String,
+            audiobookId: String,
+        ): DomainResult<PlaybackProgress?> =
+            progressOfBook.joinOrTry(serverReachability, audiobookId to accessToken) {
+                readProgress(baseUrl, accessToken, audiobookId)
+            }
+
+        private suspend fun readProgress(
             baseUrl: String,
             accessToken: String,
             audiobookId: String,
@@ -424,80 +512,88 @@ class AudiobookRepositoryImpl
                 if (!connectivityObserver.isConnected()) {
                     return@withContext DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE)
                 }
+                val askedAtMillis = clock.nowMillis()
                 try {
                     val dto =
                         serviceFactory.create(baseUrl).mediaProgress(
                             authorization = "Bearer $accessToken",
                             itemId = audiobookId,
                         )
-                    DomainResult.Success(
-                        PlaybackProgress(
-                            currentTimeSeconds = dto.currentTime ?: 0.0,
-                            durationSeconds = dto.duration,
-                            isFinished = dto.isFinished ?: false,
-                            lastUpdateMillis = dto.lastUpdate ?: 0L,
-                            finishedAtMillis = dto.finishedAt?.takeIf { dto.isFinished == true && it > 0L },
-                        ),
+                    val progress = dto.toPlaybackProgress()
+                    keepServerRecord(
+                        accessToken,
+                        audiobookId,
+                        progress
+                            .toEntity(audiobookId, dto.progress)
+                            .copy(hiddenFromContinueListening = dto.hideFromContinueListening == true),
+                        askedAtMillis,
                     )
+                    DomainResult.Success(progress)
                 } catch (exception: HttpException) {
                     when (exception.code()) {
                         // no progress to read: none yet, the book is gone, or it's no longer the user's
-                        403, 404 -> DomainResult.Success(null)
+                        403, 404 -> {
+                            Timber.d("No progress for %s on the server (HTTP %d)", audiobookId, exception.code())
+                            keepServerRecord(accessToken, audiobookId, record = null, askedAtMillis)
+                            DomainResult.Success(null)
+                        }
 
-                        401 -> DomainResult.Failure(CatalogError.AUTH)
+                        401 -> {
+                            Timber.d("Reading the progress of %s failed with HTTP 401", audiobookId)
+                            DomainResult.Failure(CatalogError.AUTH)
+                        }
 
-                        else -> DomainResult.Failure(CatalogError.UNKNOWN)
+                        else -> {
+                            Timber.w("Reading the progress of %s failed with HTTP %d", audiobookId, exception.code())
+                            DomainResult.Failure(CatalogError.UNKNOWN)
+                        }
                     }
                 } catch (exception: IllegalArgumentException) {
+                    Timber.e(exception, "Reading the progress of %s failed", audiobookId)
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 } catch (exception: IOException) {
-                    DomainResult.Failure(CatalogError.NETWORK)
+                    Timber.d(exception, "Reading the progress of %s failed: no connection", audiobookId)
+                    DomainResult.Failure(exception.toCatalogError())
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
+                    Timber.e(exception, "Reading the progress of %s failed", audiobookId)
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 }
             }
         }
 
-        override suspend fun recordListeningProgress(
-            libraryId: String,
+        override suspend fun recordProgress(
             audiobookId: String,
-            positionSeconds: Double,
-            isFinished: Boolean,
+            progress: PlaybackProgress,
         ) {
             withContext(ioDispatcher) {
                 try {
-                    if (leavesContinueListening(isFinished, positionSeconds)) {
-                        continueListeningDao.deleteByAudiobookId(audiobookId)
-                    } else {
-                        continueListeningDao.upsert(
-                            listOf(
-                                ContinueListeningEntity(
-                                    audiobookId = audiobookId,
-                                    libraryId = libraryId,
-                                    progressLastUpdateMillis = System.currentTimeMillis(),
-                                    currentTimeSeconds = positionSeconds,
-                                ),
-                            ),
-                        )
+                    database.withTransaction {
+                        val saved = progress.toEntity(audiobookId)
+                        // hidden from Continue Listening until the place moves, as the server keeps it
+                        val hidden =
+                            bookProgressDao.get(audiobookId)?.let {
+                                it.hiddenFromContinueListening && it.currentTimeSeconds == saved.currentTimeSeconds
+                            } == true
+                        bookProgressDao.upsert(saved.copy(hiddenFromContinueListening = hidden))
                     }
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
-                    Log.w(TAG, "Recording listening progress for $audiobookId failed", exception)
+                    Timber.w(exception, "Recording the progress of %s failed", audiobookId)
                 }
             }
         }
 
-        override suspend fun dropFromContinueListening(audiobookId: String) {
+        override suspend fun dropProgress(audiobookId: String) {
             withContext(ioDispatcher) {
                 try {
-                    continueListeningDao.deleteByAudiobookId(audiobookId)
+                    bookProgressDao.delete(audiobookId)
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
-                    Log.w(TAG, "Dropping $audiobookId from Continue Listening failed", exception)
+                    Timber.w(exception, "Dropping the progress of %s failed", audiobookId)
                 }
             }
         }
@@ -537,31 +633,46 @@ class AudiobookRepositoryImpl
                                 ),
                         )
                     if (response.isSuccessful) {
+                        sentAtMillis[audiobookId] = clock.nowMillis()
                         DomainResult.Success(Unit)
                     } else {
-                        DomainResult.Failure(saveProgressError(response.code()))
+                        DomainResult.Failure(saveProgressFailure(audiobookId, response.code()))
                     }
                 } catch (exception: HttpException) {
-                    DomainResult.Failure(saveProgressError(exception.code()))
+                    DomainResult.Failure(saveProgressFailure(audiobookId, exception.code()))
                 } catch (exception: IllegalArgumentException) {
+                    Timber.e(exception, "Saving the progress of %s failed", audiobookId)
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 } catch (exception: IOException) {
-                    DomainResult.Failure(CatalogError.NETWORK)
+                    Timber.d(exception, "Saving the progress of %s failed: no connection", audiobookId)
+                    DomainResult.Failure(exception.toCatalogError())
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
+                    Timber.e(exception, "Saving the progress of %s failed", audiobookId)
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 }
             }
         }
 
         /** A 403 means the user may no longer have the book: like a 404, no retry changes it, so it isn't AUTH. */
-        private fun saveProgressError(code: Int): CatalogError =
-            when (code) {
-                401 -> CatalogError.AUTH
-                403, 404 -> CatalogError.NOT_FOUND
-                else -> CatalogError.UNKNOWN
+        private fun saveProgressFailure(
+            audiobookId: String,
+            code: Int,
+        ): CatalogError {
+            val error =
+                when (code) {
+                    401 -> CatalogError.AUTH
+                    403, 404 -> CatalogError.NOT_FOUND
+                    else -> CatalogError.UNKNOWN
+                }
+            if (error == CatalogError.UNKNOWN) {
+                Timber.w("Saving the progress of %s failed with HTTP %d", audiobookId, code)
+            } else {
+                Timber.d("Saving the progress of %s failed with HTTP %d", audiobookId, code)
             }
+            return error
+        }
 
         private suspend fun markSyncFailure(
             libraryId: String,
@@ -584,3 +695,11 @@ class AudiobookRepositoryImpl
         private suspend fun currentLastSyncedAt(libraryId: String): Long? =
             syncStateDao.getSyncState(libraryId)?.lastSyncedAtMillis
     }
+
+private fun elapsedMillis(startedAtNanos: Long): Long = (System.nanoTime() - startedAtNanos) / 1_000_000
+
+/** As many books as the server's own list of books in progress gave Continue Listening. */
+private const val CONTINUE_LISTENING_LIMIT = 50
+
+/** Keeps a delete's ids well under the 999 values older Android versions bind a statement. */
+private const val DELETE_BATCH = 500

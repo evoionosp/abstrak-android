@@ -3,7 +3,6 @@ package org.evoionosp.abstrak.presentation.ui.bookmark
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,6 +23,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.ui.form.FormDialog
+import org.evoionosp.abstrak.presentation.ui.form.formField
 
 @Composable
 fun RenameBookmarkDialog(
@@ -37,24 +38,9 @@ fun RenameBookmarkDialog(
     val canSave = title.text.isNotBlank()
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusRequester) { focusRequester.requestFocus() }
-    AlertDialog(
+    FormDialog(
+        title = stringResource(R.string.bookmark_rename_title),
         onDismissRequest = onDismiss,
-        title = { Text(text = stringResource(R.string.bookmark_rename_title)) },
-        text = {
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                label = { Text(text = stringResource(R.string.bookmark_title_label)) },
-                singleLine = true,
-                keyboardOptions =
-                    KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Done,
-                    ),
-                keyboardActions = KeyboardActions(onDone = { if (canSave) onConfirm(title.text) }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-            )
-        },
         confirmButton = {
             TextButton(onClick = { onConfirm(title.text) }, enabled = canSave) {
                 Text(text = stringResource(R.string.bookmark_save))
@@ -65,5 +51,19 @@ fun RenameBookmarkDialog(
                 Text(text = stringResource(R.string.cancel))
             }
         },
-    )
+    ) {
+        OutlinedTextField(
+            value = title,
+            onValueChange = { title = it },
+            label = { Text(text = stringResource(R.string.bookmark_title_label)) },
+            singleLine = true,
+            keyboardOptions =
+                KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Done,
+                ),
+            keyboardActions = KeyboardActions(onDone = { if (canSave) onConfirm(title.text) }),
+            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).formField(),
+        )
+    }
 }

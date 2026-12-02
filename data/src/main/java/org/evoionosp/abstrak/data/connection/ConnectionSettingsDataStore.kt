@@ -10,6 +10,7 @@ import org.evoionosp.abstrak.domain.connection.model.ConnectionSettings
 import org.evoionosp.abstrak.domain.connection.model.ServerRequestHeader
 import org.evoionosp.abstrak.domain.connection.model.sanitizeUserAgent
 import org.evoionosp.abstrak.domain.connection.model.sanitizedForStorage
+import timber.log.Timber
 
 class ConnectionSettingsDataStore(
     private val preferences: SharedPreferences,
@@ -32,6 +33,7 @@ class ConnectionSettingsDataStore(
             putString(Keys.CUSTOM_HEADERS, gson.toJson(sanitized))
         }
         settingsState.value = settingsState.value.copy(customHeaders = sanitized)
+        Timber.i("Custom headers set: %d", sanitized.size)
     }
 
     override suspend fun setBypassSsl(enabled: Boolean) {
@@ -39,6 +41,7 @@ class ConnectionSettingsDataStore(
             putBoolean(Keys.BYPASS_SSL, enabled)
         }
         settingsState.value = settingsState.value.copy(bypassSsl = enabled)
+        Timber.i("Self-signed certificates trusted: %s", if (enabled) "on" else "off")
     }
 
     override suspend fun setClientCertificateAlias(alias: String?) {
@@ -50,6 +53,8 @@ class ConnectionSettingsDataStore(
             }
         }
         settingsState.value = settingsState.value.copy(clientCertificateAlias = alias?.takeIf { it.isNotBlank() })
+        // never the alias: the user named it
+        Timber.i("Client certificate %s", if (alias.isNullOrBlank()) "removed" else "chosen")
     }
 
     override suspend fun setUserAgent(userAgent: String) {
@@ -58,6 +63,7 @@ class ConnectionSettingsDataStore(
             putString(Keys.USER_AGENT, sanitized)
         }
         settingsState.value = settingsState.value.copy(userAgent = sanitized)
+        Timber.i("User agent %s", if (sanitized == defaultUserAgent) "reset" else "changed")
     }
 
     override suspend fun resetUserAgent() {
@@ -77,8 +83,12 @@ class ConnectionSettingsDataStore(
 
     private fun readHeaders(): List<ServerRequestHeader> {
         val json = preferences.getString(Keys.CUSTOM_HEADERS, null) ?: return emptyList()
-        return runCatching {
+        return try {
             gson.fromJson(json, Array<ServerRequestHeader>::class.java).toList()
-        }.getOrDefault(emptyList())
+        } catch (exception: RuntimeException) {
+            // only the exception's kind: the headers can hold secrets
+            Timber.w("The stored custom headers can't be read: %s", exception.javaClass.simpleName)
+            emptyList()
+        }
     }
 }

@@ -5,17 +5,16 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
+import org.evoionosp.abstrak.presentation.ui.action.InFlightActions
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
+import timber.log.Timber
 
 @HiltViewModel
 class ProfileViewModel
@@ -25,34 +24,34 @@ class ProfileViewModel
         private val logoutUserUseCase: LogoutUserUseCase,
         private val snackbar: SnackbarController,
     ) : ViewModel() {
-        val uiState: StateFlow<ProfileUiState> =
+        /**
+         * Null while no one is signed in, and until the session is read: read as the view model is made, from memory, so
+         * the profile's first frame already has it.
+         */
+        val uiState: StateFlow<ProfileUiState?> =
             observeSessionUseCase()
-                .map { session ->
-                    ProfileUiState(username = session?.username.orEmpty(), serverUrl = session?.baseUrl.orEmpty())
-                }.stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(5_000),
-                    initialValue = ProfileUiState(),
-                )
+                .map { session -> session?.let { ProfileUiState(username = it.username, serverUrl = it.baseUrl) } }
+                .stateIn(scope = viewModelScope, started = SharingStarted.Eagerly, initialValue = null)
 
-        private val _isLoggingOut = MutableStateFlow(false)
-        val isLoggingOut: StateFlow<Boolean> = _isLoggingOut.asStateFlow()
+        private val actions = InFlightActions<Work>(viewModelScope)
+        val isLoggingOut: StateFlow<Boolean> =
+            actions.running
+                .map { Work.LOG_OUT in it }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, false)
         private val _loggedOut = Channel<Unit>(Channel.BUFFERED)
 
         /** A screen rotated during the logout still hears this, where a callback would run the old screen's. */
         val loggedOut: Flow<Unit> = _loggedOut.receiveAsFlow()
 
         fun logout() {
-            if (_isLoggingOut.value) return
-            viewModelScope.launch {
-                _isLoggingOut.value = true
-                try {
-                    logoutUserUseCase()
-                } finally {
-                    _isLoggingOut.value = false
-                }
+            actions.launch(Work.LOG_OUT) {
+                logoutUserUseCase().failures.forEach { Timber.w(it.cause, "Logging out: %s failed", it.step) }
                 snackbar.clear()
                 _loggedOut.send(Unit)
             }
+        }
+
+        private enum class Work {
+            LOG_OUT,
         }
     }

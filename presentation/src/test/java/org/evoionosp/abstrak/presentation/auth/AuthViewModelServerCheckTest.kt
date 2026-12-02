@@ -1,4 +1,5 @@
 package org.evoionosp.abstrak.presentation.auth
+import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -10,6 +11,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.evoionosp.abstrak.domain.auth.model.AuthError
@@ -28,16 +30,21 @@ import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.session.usecase.ObserveLastServerUrlUseCase
+import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
 import org.evoionosp.abstrak.domain.testing.testSaveSessionUseCase
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
+import org.evoionosp.abstrak.presentation.testing.CapturingTree
+import org.evoionosp.abstrak.presentation.ui.message.ShownErrors
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 import org.evoionosp.abstrak.presentation.ui.message.UiText
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
+import timber.log.Timber
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AuthViewModelServerCheckTest {
@@ -53,6 +60,24 @@ class AuthViewModelServerCheckTest {
     fun tearDown() {
         Dispatchers.resetMain()
     }
+
+    @Test
+    fun `a server that refuses or doesn't answer, the phone online, says it couldn't reach the server`() =
+        runTest(dispatcher) {
+            val viewModel = viewModel(pingResult = ServerCheckResult.Failure(ServerError.SERVER_UNREACHABLE))
+            advanceUntilIdle()
+            val messages = mutableListOf<SnackbarMessage>()
+            val collection = launch { snackbar.messages.collect { messages.add(it) } }
+            viewModel.onBaseUrlChange("audiobooks.evoionosp.com")
+            viewModel.checkLoginSetup()
+            advanceUntilIdle()
+            collection.cancel()
+            advanceUntilIdle()
+            assertEquals(
+                listOf(SnackbarMessage(UiText.Resource(R.string.error_server_unreachable), SnackbarType.ERROR)),
+                messages,
+            )
+        }
 
     @Test
     fun `unresolvable server url shows the server not found error`() =
@@ -231,6 +256,85 @@ class AuthViewModelServerCheckTest {
         }
 
     @Test
+    fun `why the last account's data couldn't be removed is logged as a warning`() =
+        runTest(dispatcher) {
+            val diskFull = IllegalStateException("disk full")
+            val viewModel =
+                viewModel(
+                    pingResult = ServerCheckResult.Success(true),
+                    loginResult = LoginResult.Success(LoginData(accessToken = "token", refreshToken = null, userId = "u2")),
+                    catalogCleaner = { throw diskFull },
+                )
+            passServerCheck(viewModel)
+            viewModel.onUsernameChange("user")
+            viewModel.onPasswordChange("pass")
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                viewModel.login()
+                advanceUntilIdle()
+                val entry = logged.entries.single { it.priority >= Log.WARN }
+                assertEquals(Log.WARN, entry.priority)
+                assertEquals("Removing the last account's data failed: CLEAR_CATALOG_CACHE", entry.message.lines().first())
+                assertSame(diskFull, entry.throwable)
+            } finally {
+                Timber.uproot(logged)
+            }
+        }
+
+    @Test
+    fun `each error the server check or the sign-in shows leaves a breadcrumb of what it was`() =
+        runTest(dispatcher) {
+            ShownErrors.forgetAll()
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                val unreachable = viewModel(pingResult = ServerCheckResult.Failure(ServerError.NETWORK))
+                advanceUntilIdle()
+                unreachable.onBaseUrlChange("audiobooks.evoionosp.com")
+                unreachable.checkLoginSetup()
+                advanceUntilIdle()
+                val refused =
+                    viewModel(
+                        pingResult = ServerCheckResult.Success(true),
+                        loginResult = LoginResult.Failure(AuthError.HTTP, code = 401),
+                    )
+                passServerCheck(refused)
+                refused.onUsernameChange("user")
+                refused.onPasswordChange("wrong")
+                refused.login()
+                advanceUntilIdle()
+                assertEquals(
+                    listOf("Showed error NETWORK on Server check", "Showed error HTTP 401 on Sign in"),
+                    logged.entries.filter { it.priority == Log.INFO }.map { it.message },
+                )
+            } finally {
+                Timber.uproot(logged)
+            }
+        }
+
+    @Test
+    fun `a sign-in the server doesn't answer says it couldn't reach the server online, and no connection offline`() =
+        runTest(dispatcher) {
+            val expected =
+                mapOf(
+                    AuthError.SERVER_UNREACHABLE to R.string.error_server_unreachable,
+                    AuthError.NETWORK to R.string.error_network,
+                )
+            for ((error, text) in expected) {
+                val viewModel = viewModel(pingResult = ServerCheckResult.Success(true), loginResult = LoginResult.Failure(error))
+                passServerCheck(viewModel)
+                val messages = mutableListOf<SnackbarMessage>()
+                val collection = launch { snackbar.messages.collect { messages.add(it) } }
+                viewModel.onUsernameChange("user")
+                viewModel.onPasswordChange("secret")
+                viewModel.login()
+                advanceUntilIdle()
+                collection.cancel()
+                advanceUntilIdle()
+                assertEquals(listOf(SnackbarMessage(UiText.Resource(text), SnackbarType.ERROR)), messages)
+            }
+        }
+
+    @Test
     fun `failed login restores the button and shows the error`() =
         runTest(dispatcher) {
             val viewModel =
@@ -301,6 +405,57 @@ class AuthViewModelServerCheckTest {
         }
 
     @Test
+    fun `a second Log in, in the same frame or while signing in, sends no second sign-in`() =
+        runTest(dispatcher) {
+            val answer = CompletableDeferred<Unit>()
+            val authRepository = RecordingAuthRepository(answer)
+            val viewModel =
+                viewModel(
+                    ServerCheckFakeServerRepository(ServerCheckResult.Success(true), ServerCheckResult.Success(true)),
+                    authRepository = authRepository,
+                )
+            passServerCheck(viewModel)
+            viewModel.onUsernameChange("user")
+            viewModel.onPasswordChange("pass")
+            viewModel.login()
+            viewModel.login()
+            runCurrent()
+            assertEquals(true, viewModel.uiState.value.isLoggingIn)
+            viewModel.login()
+            answer.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(listOf(CHECKED_URL), authRepository.loginUrls)
+        }
+
+    @Test
+    fun `changing the server, in Log in's frame or while signing in, does nothing until the sign-in ends`() =
+        runTest(dispatcher) {
+            val answer = CompletableDeferred<Unit>()
+            val viewModel =
+                viewModel(
+                    ServerCheckFakeServerRepository(ServerCheckResult.Success(true), ServerCheckResult.Success(true)),
+                    authRepository = RecordingAuthRepository(answer),
+                )
+            passServerCheck(viewModel)
+            viewModel.onUsernameChange("user")
+            viewModel.onPasswordChange("pass")
+            viewModel.login()
+            viewModel.clearServerState()
+            runCurrent()
+            viewModel.clearServerState()
+            assertEquals(TEST_STATUS, viewModel.uiState.value.serverStatus)
+            assertEquals(CHECKED_URL, viewModel.uiState.value.verifiedBaseUrl)
+            assertEquals(true, viewModel.uiState.value.isLoggingIn)
+            answer.complete(Unit)
+            advanceUntilIdle()
+            viewModel.clearServerState()
+            assertEquals(null, viewModel.uiState.value.serverStatus)
+            assertEquals(null, viewModel.uiState.value.verifiedBaseUrl)
+            assertEquals("https://", viewModel.uiState.value.protocol)
+            assertEquals("audiobooks.evoionosp.com", viewModel.uiState.value.baseUrl)
+        }
+
+    @Test
     fun `a check that finishes after the url changed doesn't vouch for the new one`() =
         runTest(dispatcher) {
             val gate = CompletableDeferred<Unit>()
@@ -335,6 +490,7 @@ class AuthViewModelServerCheckTest {
             observeLastServerUrlUseCase = ObserveLastServerUrlUseCase(sessionStore),
             serverUrlValidator = ServerUrlValidator { it in VALID_URLS },
             snackbar = snackbar,
+            localNetworkAccess = FakeLocalNetworkAccess(),
         )
     }
 }
@@ -417,7 +573,10 @@ private val TEST_STATUS =
         authLoginCustomMessage = "",
     )
 
-private class RecordingAuthRepository : AuthRepository {
+/** Answers each sign-in once [answer] completes, if given; until then the request is out. */
+private class RecordingAuthRepository(
+    private val answer: CompletableDeferred<Unit>? = null,
+) : AuthRepository {
     val loginUrls = mutableListOf<String>()
 
     override suspend fun login(
@@ -426,6 +585,7 @@ private class RecordingAuthRepository : AuthRepository {
         password: String,
     ): LoginResult {
         loginUrls += baseUrl
+        answer?.await()
         return LoginResult.Failure(AuthError.HTTP)
     }
 

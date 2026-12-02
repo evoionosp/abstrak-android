@@ -1,13 +1,18 @@
 package org.evoionosp.abstrak.presentation.ui.message
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class SnackbarControllerTest {
     @Test
     fun `messages arrive in order with their types, even before anyone collects`() =
@@ -37,5 +42,27 @@ class SnackbarControllerTest {
             controller.info(UiText.Plain("Signed in"))
             assertEquals(UiText.Plain("Signed in"), controller.messages.first().text)
             assertEquals(1, controller.clears.value)
+        }
+
+    @Test
+    fun `news of the moment shows only while a host is on screen, and isn't kept for later`() =
+        runTest {
+            val controller = SnackbarController()
+            controller.showIfOnScreen(SnackbarMessage(UiText.Plain("Moved to 1:00")))
+            val leave = CompletableDeferred<Unit>()
+            val host = launch { controller.whileOnScreen { leave.await() } }
+            runCurrent()
+            controller.showIfOnScreen(SnackbarMessage(UiText.Plain("Moved to 2:00")))
+            leave.complete(Unit)
+            host.join()
+            controller.showIfOnScreen(SnackbarMessage(UiText.Plain("Moved to 3:00")))
+            controller.info(UiText.Plain("Signed in"))
+            assertEquals(
+                listOf(UiText.Plain("Moved to 2:00"), UiText.Plain("Signed in")),
+                controller.messages
+                    .take(2)
+                    .toList()
+                    .map { it.text },
+            )
         }
 }

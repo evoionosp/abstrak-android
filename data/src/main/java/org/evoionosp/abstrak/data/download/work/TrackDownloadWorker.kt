@@ -17,9 +17,11 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.flow.first
 import org.evoionosp.abstrak.data.R
 import org.evoionosp.abstrak.data.connectivity.OfflineModeState
+import org.evoionosp.abstrak.data.diagnostics.loggingUnexpectedFailures
 import org.evoionosp.abstrak.data.download.local.dao.TrackDownloadDao
 import org.evoionosp.abstrak.domain.download.repository.DownloadRepository
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
+import timber.log.Timber
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -41,7 +43,9 @@ class TrackDownloadWorker(
 ) : CoroutineWorker(appContext, params) {
     private var foregroundDenied = false
 
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = loggingUnexpectedFailures { download() }
+
+    private suspend fun download(): Result {
         val audiobookId = inputData.getString(KEY_BOOK) ?: return Result.failure()
         val trackIndexes = inputData.getIntArray(KEY_TRACKS)?.toList().orEmpty()
         if (trackIndexes.isEmpty()) return Result.failure()
@@ -71,6 +75,7 @@ class TrackDownloadWorker(
         try {
             setForeground(info)
         } catch (denied: IllegalStateException) {
+            Timber.d(denied, "Downloading without a foreground notification: the system didn't allow one")
             foregroundDenied = true
         }
     }

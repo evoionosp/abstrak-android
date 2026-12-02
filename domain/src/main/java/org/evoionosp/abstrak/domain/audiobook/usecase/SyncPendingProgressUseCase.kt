@@ -6,9 +6,9 @@ import kotlinx.coroutines.sync.withLock
 import org.evoionosp.abstrak.domain.audiobook.model.PendingProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.ProgressMerge
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
+import org.evoionosp.abstrak.domain.audiobook.repository.LastBookStore
 import org.evoionosp.abstrak.domain.audiobook.repository.PendingProgressStore
-import org.evoionosp.abstrak.domain.audiobook.sync.PulledProgress
-import org.evoionosp.abstrak.domain.audiobook.sync.PulledProgressEvents
+import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSendGate
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.session.AccountDataLock
@@ -33,9 +33,10 @@ class SyncPendingProgressUseCase
         private val pendingProgressStore: PendingProgressStore,
         private val audiobookRepository: AudiobookRepository,
         private val getValidSessionUseCase: GetValidSessionUseCase,
-        private val pulledProgressEvents: PulledProgressEvents,
         private val sessionOwnership: SessionOwnership,
         private val accountDataLock: AccountDataLock,
+        private val lastBookStore: LastBookStore,
+        private val sendGate: ProgressSendGate,
     ) {
         private val mutex = Mutex()
 
@@ -46,6 +47,8 @@ class SyncPendingProgressUseCase
             mutex.withLock {
                 // nothing queued: done, without waking the session up
                 if (queued(audiobookId).isEmpty()) return@withLock ProgressSyncResult.DONE
+                // the server out of reach, and its minute's try made: the queue waits
+                if (!sendGate.mayTry()) return@withLock ProgressSyncResult.RETRY
                 val session = getValidSessionUseCase() ?: return@withLock ProgressSyncResult.SIGNED_OUT
                 for (book in queued(audiobookId).map { it.audiobookId }) {
                     val result = deliveryLock.withLock { sync(session, book) }
@@ -80,18 +83,11 @@ class SyncPendingProgressUseCase
                     is DomainResult.Success -> result.data
                     is DomainResult.Failure -> return result.error.toSyncResult()
                 }
+            // the fetch kept the server's newer record as the device's
             if (server != null && !ProgressMerge.isDeviceNewer(pending.progress, server)) {
                 accountDataLock.withLock {
                     // a save made since owns the book now; the server's older place must not undo it
-                    if (pendingProgressStore.remove(pending)) {
-                        audiobookRepository.recordListeningProgress(
-                            libraryId = pending.libraryId,
-                            audiobookId = pending.audiobookId,
-                            positionSeconds = server.currentTimeSeconds,
-                            isFinished = server.isFinished,
-                        )
-                        pulledProgressEvents.publish(PulledProgress(pending.audiobookId, server))
-                    }
+                    if (pendingProgressStore.remove(pending)) lastBookStore.recordPlace(pending.audiobookId, server)
                 }
                 return ProgressSyncResult.DONE
             }
@@ -124,10 +120,10 @@ class SyncPendingProgressUseCase
 
                 is DomainResult.Failure -> {
                     if (result.error == CatalogError.NOT_FOUND) {
-                        // turned down for good (gone, or no longer the user's): neither queued nor shelved
+                        // turned down for good (gone, or no longer the user's): neither queued nor recorded
                         accountDataLock.withLock {
                             if (pendingProgressStore.remove(pending)) {
-                                audiobookRepository.dropFromContinueListening(pending.audiobookId)
+                                audiobookRepository.dropProgress(pending.audiobookId)
                             }
                         }
                         ProgressSyncResult.DONE

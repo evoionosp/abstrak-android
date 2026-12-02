@@ -76,7 +76,7 @@ fun ServerConnectionRoute(
                 }
 
                 ServerConnectionAction.PickClientCertificate -> {
-                    pickClientCertificate(uiState.clientCertificateAlias)
+                    pickClientCertificate(uiState?.clientCertificateAlias)
                 }
 
                 ServerConnectionAction.RemoveClientCertificate -> {
@@ -99,7 +99,7 @@ fun ServerConnectionRoute(
         HeaderDialogState.Add, is HeaderDialogState.Edit -> {
             HeaderEditorDialog(
                 initial = (dialog as? HeaderDialogState.Edit)?.header,
-                headers = uiState.headers,
+                headers = uiState?.headers.orEmpty(),
                 onDismiss = { headerDialog = HeaderDialogState.Hidden },
                 onSave = {
                     viewModel.saveHeader(it)
@@ -123,7 +123,7 @@ fun ServerConnectionRoute(
     }
     if (showUserAgentSheet) {
         UserAgentSheet(
-            current = uiState.userAgent,
+            current = uiState?.userAgent.orEmpty(),
             onSave = {
                 viewModel.setUserAgent(it)
                 showUserAgentSheet = false
@@ -139,7 +139,7 @@ fun ServerConnectionRoute(
 
 @Composable
 fun ServerConnectionScreen(
-    state: ConnectionSettingsUiState,
+    state: ConnectionSettingsUiState?,
     onBackClick: () -> Unit,
     onAction: (ServerConnectionAction) -> Unit,
     modifier: Modifier = Modifier,
@@ -154,24 +154,26 @@ fun ServerConnectionScreen(
         item {
             SettingsIntro(text = stringResource(R.string.server_connection_intro))
         }
-        item {
-            HeadersGroup(headers = state.headers, onAction = onAction)
-        }
-        item {
-            SecurityGroup(
-                bypassSsl = state.bypassSsl,
-                clientCertificateAlias = state.clientCertificateAlias,
-                onAction = onAction,
-            )
-        }
-        item {
-            ListGroup(title = stringResource(R.string.server_connection_user_agent)) {
-                NavigationListItem(
-                    headline = stringResource(R.string.server_connection_user_agent),
-                    supporting = state.userAgent,
-                    supportingMaxLines = 2,
-                    onClick = { onAction(ServerConnectionAction.EditUserAgent) },
+        state?.let { loaded ->
+            item {
+                HeadersGroup(headers = loaded.headers, onAction = onAction)
+            }
+            item {
+                SecurityGroup(
+                    bypassSsl = loaded.bypassSsl,
+                    clientCertificateAlias = loaded.clientCertificateAlias,
+                    onAction = onAction,
                 )
+            }
+            item {
+                ListGroup(title = stringResource(R.string.server_connection_user_agent)) {
+                    NavigationListItem(
+                        headline = stringResource(R.string.server_connection_user_agent),
+                        supporting = loaded.userAgent,
+                        supportingMaxLines = 2,
+                        onClick = { onAction(ServerConnectionAction.EditUserAgent) },
+                    )
+                }
             }
         }
     }

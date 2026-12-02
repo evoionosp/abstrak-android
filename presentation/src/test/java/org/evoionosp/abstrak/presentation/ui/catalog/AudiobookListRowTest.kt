@@ -1,12 +1,15 @@
 package org.evoionosp.abstrak.presentation.ui.catalog
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextLayoutResult
@@ -14,6 +17,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +46,30 @@ class AudiobookListRowTest {
             .assertHeightIsAtLeast(AudiobookListRowDefaults.Height + 16.dp + 1.dp)
     }
 
+    @Test
+    fun `a row shows its book's author under the title, started or not, never the time left`() {
+        // Search, Downloads and the Library's list draw their books as these rows
+        val started = book("dune", "Dune", "Frank Herbert").copy(progressSeconds = 600.0, minutesLeft = 50L)
+        val books = listOf(started, book("emma", "Emma", "Jane Austen"))
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAccessToken provides "test-token") {
+                Column {
+                    books.forEach { AudiobookListRow(audiobook = it, detail = "1h", onClick = {}) }
+                }
+            }
+        }
+        books.forEach { book ->
+            val read =
+                composeRule
+                    .onNode(hasClickAction() and hasText(book.title))
+                    .fetchSemanticsNode()
+                    .config[SemanticsProperties.Text]
+                    .map { it.text }
+            assertEquals(listOf(book.title, book.author, "1h"), read)
+        }
+        composeRule.onNodeWithText("50m left").assertDoesNotExist()
+    }
+
     private fun assertRowFitsContent() {
         val texts = listOf("Dune", "Frank Herbert", "1h")
         texts.forEach { text ->
@@ -65,19 +93,7 @@ class AudiobookListRowTest {
                 LocalDensity provides Density(LocalDensity.current.density, fontScale = fontScale),
             ) {
                 AudiobookListRow(
-                    audiobook =
-                        AudiobookUiModel(
-                            id = "dune",
-                            libraryId = "lib-1",
-                            title = "Dune",
-                            author = "Frank Herbert",
-                            authorNames = listOf("Frank Herbert"),
-                            coverUrl = "",
-                            durationInSeconds = 3_600L,
-                            durationLabel = "1h",
-                            progressSeconds = null,
-                            timeLeftLabel = null,
-                        ),
+                    audiobook = book("dune", "Dune", "Frank Herbert"),
                     detail = "1h",
                     onClick = {},
                 )
@@ -96,4 +112,20 @@ class AudiobookListRowTest {
             ?.invoke(results)
         return results.first()
     }
+
+    private fun book(
+        id: String,
+        title: String,
+        author: String,
+    ) = AudiobookUiModel(
+        id = id,
+        libraryId = "lib-1",
+        title = title,
+        author = author,
+        authorNames = listOf(author),
+        coverUrl = "",
+        durationInSeconds = 3_600L,
+        durationLabel = "1h",
+        progressSeconds = null,
+    )
 }

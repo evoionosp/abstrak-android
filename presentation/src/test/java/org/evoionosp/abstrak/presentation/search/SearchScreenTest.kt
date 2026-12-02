@@ -38,9 +38,9 @@ class SearchScreenTest {
 
     @Test
     fun `new results inserted above the first row are shown while at the top`() {
-        state = SearchUiState(results = results(30))
+        state = SearchUiState(results = SearchResults.Found(results(30)))
         showSearch()
-        state = SearchUiState(results = listOf(result("b", "Book B")) + results(30))
+        state = SearchUiState(results = SearchResults.Found(listOf(result("b", "Book B")) + results(30)))
         composeRule.waitForIdle()
         assertStartsInList("Book B")
         composeRule.onNodeWithText("Book 0").assertIsDisplayed()
@@ -48,11 +48,11 @@ class SearchScreenTest {
 
     @Test
     fun `results changes leave a scrolled list where it is`() {
-        state = SearchUiState(results = results(30))
+        state = SearchUiState(results = SearchResults.Found(results(30)))
         showSearch()
         scrollTo(10)
         composeRule.onNodeWithText("Book 0").assertDoesNotExist()
-        state = SearchUiState(results = listOf(result("x", "Book X")) + results(30))
+        state = SearchUiState(results = SearchResults.Found(listOf(result("x", "Book X")) + results(30)))
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Book 10").assertIsDisplayed()
         composeRule.onNodeWithText("Book X").assertDoesNotExist()
@@ -61,7 +61,7 @@ class SearchScreenTest {
 
     @Test
     fun `a new query starts the list at the top and keeps the field focused`() {
-        state = SearchUiState(results = results(30))
+        state = SearchUiState(results = SearchResults.Found(results(30)))
         showSearch()
         scrollTo(10)
         val field = composeRule.onNode(hasSetTextAction())
@@ -69,7 +69,7 @@ class SearchScreenTest {
         field.assertIsFocused()
         queryState.edit { replace(0, length, "other") }
         composeRule.waitForIdle()
-        state = SearchUiState(results = newResults(30))
+        state = SearchUiState(results = SearchResults.Found(newResults(30)))
         composeRule.waitForIdle()
         assertStartsInList("New Book 0")
         composeRule.onNode(hasSetTextAction()).assertIsFocused()
@@ -77,7 +77,7 @@ class SearchScreenTest {
 
     @Test
     fun `a saved scroll position survives a restore`() {
-        state = SearchUiState(results = results(30))
+        state = SearchUiState(results = SearchResults.Found(results(30)))
         showSearch()
         scrollTo(10)
         composeRule.onNodeWithText("Book 0").assertDoesNotExist()
@@ -91,7 +91,7 @@ class SearchScreenTest {
     fun `with an unknown search setting the placeholder stays neutral even for a known library`() {
         state =
             SearchUiState(
-                results = null,
+                results = SearchResults.Loading,
                 searchAllLibraries = null,
                 selectedLibraryName = "Audiobooks",
             )
@@ -117,7 +117,7 @@ class SearchScreenTest {
 
     @Test
     fun `the field takes focus only on the first composition`() {
-        state = SearchUiState(results = results(30))
+        state = SearchUiState(results = SearchResults.Found(results(30)))
         val emptyQueryState = TextFieldState(initialText = "")
         showSearchWith(emptyQueryState)
         composeRule.onNode(hasSetTextAction()).assertIsFocused()
@@ -134,6 +134,21 @@ class SearchScreenTest {
                 .onNodeWithContentDescription(composeRule.activity.getString(R.string.settings_icon_desc))
                 .getUnclippedBoundsInRoot()
         composeRule.onNode(hasSetTextAction()).assertHeightIsEqualTo(settings.bottom - settings.top)
+    }
+
+    @Test
+    fun `while the books and the query are read, neither the idle message nor no results shows`() {
+        state = SearchUiState(results = SearchResults.Loading, searchAllLibraries = true)
+        showSearch()
+        val activity = composeRule.activity
+        composeRule.onNodeWithText(activity.getString(R.string.search_idle_title)).assertDoesNotExist()
+        composeRule.onNodeWithText(activity.getString(R.string.search_no_results)).assertDoesNotExist()
+        state = SearchUiState(results = SearchResults.Idle, searchAllLibraries = true)
+        composeRule.onNodeWithText(activity.getString(R.string.search_idle_title)).assertExists()
+        composeRule.onNodeWithText(activity.getString(R.string.search_idle_hint_all)).assertExists()
+        state = SearchUiState(results = SearchResults.NoResults, searchAllLibraries = true)
+        composeRule.onNodeWithText(activity.getString(R.string.search_no_results)).assertExists()
+        composeRule.onNodeWithText(activity.getString(R.string.search_idle_title)).assertDoesNotExist()
     }
 
     private fun showSearch() {
@@ -185,7 +200,6 @@ class SearchScreenTest {
                 durationInSeconds = 3_600L,
                 durationLabel = "1h",
                 progressSeconds = null,
-                timeLeftLabel = null,
             ),
         libraryName = "Library",
     )

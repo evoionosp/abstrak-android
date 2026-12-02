@@ -111,20 +111,32 @@ class AppSettingsDataStoreTest {
                 assertEquals(30, defaults.skipForwardSeconds)
                 store.setSkipBackwardSeconds(5)
                 assertEquals(5, awaitItem().skipBackwardSeconds)
-                store.setSkipForwardSeconds(45)
-                assertEquals(45, awaitItem().skipForwardSeconds)
+                store.setSkipForwardSeconds(10)
+                assertEquals(10, awaitItem().skipForwardSeconds)
             }
         }
 
     @Test
     fun `a stored skip length that is no longer offered reads as the default`() =
         runTest {
-            store.setSkipBackwardSeconds(7)
+            store.setSkipBackwardSeconds(45)
             store.setSkipForwardSeconds(600)
             store.settings.test {
                 val settings = awaitItem()
                 assertEquals(AppSettings.DEFAULT_SKIP_BACKWARD_SECONDS, settings.skipBackwardSeconds)
                 assertEquals(AppSettings.DEFAULT_SKIP_FORWARD_SECONDS, settings.skipForwardSeconds)
+            }
+        }
+
+    @Test
+    fun `the buttons outside the app jump the skip lengths by default, and going by chapters instead round-trips`() =
+        runTest {
+            store.settings.test {
+                assertEquals(false, awaitItem().mediaButtonsSkipChapters)
+                store.setMediaButtonsSkipChapters(true)
+                assertEquals(true, awaitItem().mediaButtonsSkipChapters)
+                store.setMediaButtonsSkipChapters(false)
+                assertEquals(false, awaitItem().mediaButtonsSkipChapters)
             }
         }
 

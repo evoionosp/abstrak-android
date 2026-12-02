@@ -1,10 +1,22 @@
 package org.evoionosp.abstrak.presentation.ui.sync
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
+import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailability
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LibrarySyncStatusModelTest {
+    @Test
+    fun `a sync or a network not read yet draws no cloud, and a known one draws its status`() {
+        assertNull(librarySyncStatusModel(SyncIndicator.Unknown, CatalogAvailability(), NOW))
+        assertNull(librarySyncStatusModel(SyncIndicator.Known(SyncStatus.Idle), CatalogAvailability.Unknown, NOW))
+        assertEquals(
+            librarySyncStatusModel(SyncStatus.Idle, isOnline = false, NOW),
+            librarySyncStatusModel(SyncIndicator.Known(SyncStatus.Idle), CatalogAvailability(isOnline = false), NOW),
+        )
+    }
+
     @Test
     fun `a running sync shows as syncing`() {
         assertEquals(

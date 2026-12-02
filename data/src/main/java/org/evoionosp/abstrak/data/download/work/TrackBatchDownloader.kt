@@ -1,5 +1,4 @@
 package org.evoionosp.abstrak.data.download.work
-import android.util.Log
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Named
@@ -20,6 +19,7 @@ import org.evoionosp.abstrak.data.download.remote.DownloadOutcome
 import org.evoionosp.abstrak.data.download.remote.RemoteFileDownloader
 import org.evoionosp.abstrak.data.download.remote.ResumeValidators
 import org.evoionosp.abstrak.domain.download.model.DownloadStatus
+import timber.log.Timber
 
 data class BatchResult(
     val retryNeeded: Boolean,
@@ -66,6 +66,11 @@ class TrackBatchDownloader
                         onTrackStarted(position, trackIndexes.size)
                         val catalog = catalogTracks[trackIndex]
                         if (catalog == null) {
+                            Timber.i(
+                                "Download dropped: track %d of %s is no longer in the book",
+                                trackIndex,
+                                audiobookId,
+                            )
                             trackDownloadDao.deleteTrack(audiobookId, trackIndex)
                             return@forEachIndexed
                         }
@@ -104,6 +109,7 @@ class TrackBatchDownloader
                         try {
                             val accessToken =
                                 tokenProvider() ?: run {
+                                    Timber.i("Downloads of %s stopped: no one is signed in", audiobookId)
                                     trackDownloadDao.failActive(audiobookId, now())
                                     return@coroutineScope BatchResult(retryNeeded, aborted = true)
                                 }
@@ -148,6 +154,11 @@ class TrackBatchDownloader
                             when (outcome) {
                                 is DownloadOutcome.Success -> {
                                     if (isCorruptResume(outcome, storedTotal)) {
+                                        Timber.w(
+                                            "Track %d of %s failed: the resumed file isn't the size it had",
+                                            trackIndex,
+                                            audiobookId,
+                                        )
                                         fileStore.deleteTempFile(audiobookId, trackIndex)
                                         trackDownloadDao.markFailedAndClearBytes(audiobookId, trackIndex, now())
                                     } else {
@@ -163,9 +174,18 @@ class TrackBatchDownloader
                                 }
 
                                 is DownloadOutcome.Failed -> {
-                                    val retryable =
-                                        outcome.error == DownloadError.Network &&
-                                            runAttemptCount < MAX_RUN_ATTEMPTS
+                                    // the network and a full disk can come back; the storage one logged itself
+                                    val transient =
+                                        outcome.error == DownloadError.Network || outcome.error == DownloadError.Storage
+                                    if (!transient) {
+                                        Timber.w("Track %d of %s failed: %s", trackIndex, audiobookId, outcome.error)
+                                    }
+                                    val retryable = transient && runAttemptCount < MAX_RUN_ATTEMPTS
+                                    if (transient &&
+                                        !retryable
+                                    ) {
+                                        logGaveUp(audiobookId, trackIndex, runAttemptCount, outcome.error)
+                                    }
                                     if (settleFailure(audiobookId, trackIndex, tempFile, retryable)) {
                                         retryNeeded = true
                                     }
@@ -177,8 +197,16 @@ class TrackBatchDownloader
                         } catch (cancellation: CancellationException) {
                             throw cancellation
                         } catch (error: Exception) {
-                            Log.w(TAG, "Track $trackIndex of $audiobookId failed unexpectedly", error)
+                            Timber.e(error, "Track %d of %s failed unexpectedly", trackIndex, audiobookId)
                             val retryable = runAttemptCount < MAX_RUN_ATTEMPTS
+                            if (!retryable) {
+                                logGaveUp(
+                                    audiobookId,
+                                    trackIndex,
+                                    runAttemptCount,
+                                    error.javaClass.simpleName,
+                                )
+                            }
                             if (settleFailure(audiobookId, trackIndex, tempFile, retryable)) {
                                 retryNeeded = true
                             }
@@ -193,6 +221,21 @@ class TrackBatchDownloader
                     throw cancellation
                 }
             }
+
+        private fun logGaveUp(
+            audiobookId: String,
+            trackIndex: Int,
+            runAttemptCount: Int,
+            lastError: Any,
+        ) {
+            Timber.w(
+                "Track %d of %s failed after %d attempts: %s",
+                trackIndex,
+                audiobookId,
+                runAttemptCount + 1,
+                lastError,
+            )
+        }
 
         private fun isAlreadyComplete(row: TrackDownloadEntity?): Boolean {
             if (row?.status != DownloadStatus.COMPLETED.name) return false
@@ -235,7 +278,11 @@ class TrackBatchDownloader
                     localPath = finalFile.absolutePath,
                     updatedAtMillis = now(),
                 )
-            if (published == 0) dropIfOrphaned(audiobookId, trackIndex, finalFile)
+            if (published == 0) {
+                dropIfOrphaned(audiobookId, trackIndex, finalFile)
+            } else {
+                Timber.i("Download finished: track %d of %s", trackIndex, audiobookId)
+            }
         }
 
         private suspend fun recordWhileMine(
@@ -311,7 +358,6 @@ internal fun downloadUrl(remoteUrl: String): String {
 }
 
 private const val DOWNLOAD_SUFFIX = "/download"
-private const val TAG = "TrackBatchDownloader"
 private const val MAX_RUN_ATTEMPTS = 5
 
 internal fun inoFromUrl(remoteUrl: String): String? =

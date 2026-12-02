@@ -42,6 +42,7 @@ import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsUiState
 import org.evoionosp.abstrak.presentation.bookdetails.BookInfo
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakShapes
 import org.evoionosp.abstrak.presentation.designsystem.theme.extendedColors
+import org.evoionosp.abstrak.presentation.designsystem.theme.hyphenated
 import org.evoionosp.abstrak.presentation.ui.book.BookCover
 import org.evoionosp.abstrak.presentation.ui.book.BookProgressBar
 
@@ -78,7 +79,7 @@ internal fun BookHeadline(
     ) {
         Text(
             text = audiobook.title,
-            style = MaterialTheme.typography.headlineSmallEmphasized,
+            style = MaterialTheme.typography.headlineSmallEmphasized.hyphenated(),
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = textAlign,
             maxLines = 3,
@@ -88,7 +89,7 @@ internal fun BookHeadline(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.hyphenated(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = textAlign,
                 maxLines = 2,

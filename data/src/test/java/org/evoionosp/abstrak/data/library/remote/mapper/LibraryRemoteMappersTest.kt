@@ -6,7 +6,6 @@ import org.evoionosp.abstrak.data.library.remote.dto.LibraryItemDto
 import org.evoionosp.abstrak.data.library.remote.dto.LibraryItemMediaDto
 import org.evoionosp.abstrak.data.library.remote.dto.LibraryItemMetadataDto
 import org.evoionosp.abstrak.data.library.remote.dto.SeriesDto
-import org.evoionosp.abstrak.data.library.remote.dto.UserMediaProgressDto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -74,6 +73,16 @@ class LibraryRemoteMappersTest {
         )
         assertEquals("LOTR", entity.series)
         assertEquals(7265L, entity.durationInSeconds)
+    }
+
+    @Test
+    fun `a cover's address carries when the server last changed the book, so a changed book's cover is a new one`() {
+        val before = bookItem().copy(updatedAt = 1_000L).toEntity(baseUrl = "https://host", fallbackLibraryId = "lib1")!!
+        val after = bookItem().copy(updatedAt = 2_000L).toEntity(baseUrl = "https://host", fallbackLibraryId = "lib1")!!
+        assertEquals("https://host/api/items/item1/cover?width=400&format=webp&ts=1000", before.coverUrl)
+        assertEquals("https://host/api/items/item1/cover?width=400&format=webp&ts=2000", after.coverUrl)
+        val detail = bookItem().copy(updatedAt = 2_000L).toDetailEntity("https://host", "lib1", refreshedAtMillis = 0L)!!
+        assertEquals(after.coverUrl, detail.coverUrl)
     }
 
     @Test
@@ -170,6 +179,24 @@ class LibraryRemoteMappersTest {
         assertEquals("Frank Herbert", detail.author)
         assertEquals("Desert epic.", detail.description)
         assertEquals(123L, detail.refreshedAtMillis)
+    }
+
+    @Test
+    fun `the book and its details keep when the server last changed the item`() {
+        val item = bookItem().copy(updatedAt = 1_700_000_000_000L)
+        assertEquals(1_700_000_000_000L, item.toEntity(baseUrl = "https://host", fallbackLibraryId = "lib1")!!.updatedAtMillis)
+        assertEquals(
+            1_700_000_000_000L,
+            item.toDetailEntity(baseUrl = "https://host", fallbackLibraryId = "lib1", refreshedAtMillis = 0L)!!.updatedAtMillis,
+        )
+        assertNull(bookItem().toEntity(baseUrl = "https://host", fallbackLibraryId = "lib1")!!.updatedAtMillis)
+    }
+
+    @Test
+    fun `the book keeps when it was added to the library`() {
+        val item = bookItem().copy(addedAt = 1_600_000_000_000L)
+        assertEquals(1_600_000_000_000L, item.toEntity(baseUrl = "https://host", fallbackLibraryId = "lib1")!!.addedAtMillis)
+        assertNull(bookItem().toEntity(baseUrl = "https://host", fallbackLibraryId = "lib1")!!.addedAtMillis)
     }
 
     @Test
@@ -351,50 +378,6 @@ class LibraryRemoteMappersTest {
     }
 
     @Test
-    fun `item toContinueListeningEntity falls back to library and zero progress`() {
-        val entity =
-            bookItem(libraryId = null, progressLastUpdateMillis = null)
-                .toContinueListeningEntity(fallbackLibraryId = "lib1")!!
-        assertEquals("item1", entity.audiobookId)
-        assertEquals("lib1", entity.libraryId)
-        assertEquals(0L, entity.progressLastUpdateMillis)
-    }
-
-    @Test
-    fun `item toContinueListeningEntity maps the reported playback position`() {
-        val entity =
-            bookItem(userMediaProgress = UserMediaProgressDto(currentTime = 120.5))
-                .toContinueListeningEntity(fallbackLibraryId = "lib1")!!
-        assertEquals(120.5, entity.currentTimeSeconds!!, 0.001)
-    }
-
-    @Test
-    fun `item toContinueListeningEntity leaves position null without progress`() {
-        val entity =
-            bookItem(userMediaProgress = null)
-                .toContinueListeningEntity(fallbackLibraryId = "lib1")!!
-        assertNull(entity.currentTimeSeconds)
-    }
-
-    @Test
-    fun `item toContinueListeningEntity rejects blank ids and non-books`() {
-        assertNull(
-            bookItem().copy(id = null).toContinueListeningEntity(fallbackLibraryId = "lib1"),
-        )
-        assertNull(
-            bookItem()
-                .copy(mediaType = "podcast")
-                .toContinueListeningEntity(fallbackLibraryId = "lib1"),
-        )
-    }
-
-    @Test
-    fun `item toContinueListeningEntity skips ebooks`() {
-        val ebook = bookItem().copy(media = LibraryItemMediaDto(numTracks = 0, durationInSeconds = 0f))
-        assertNull(ebook.toContinueListeningEntity(fallbackLibraryId = "lib1"))
-    }
-
-    @Test
     fun `item toEntity counts the tracks of minified items`() {
         assertTrue(itemWith(LibraryItemMediaDto(numTracks = 3, durationInSeconds = 600f)).hasAudioEntity())
         assertFalse(itemWith(LibraryItemMediaDto(numTracks = 0, durationInSeconds = 0f)).hasAudioEntity())
@@ -428,8 +411,6 @@ class LibraryRemoteMappersTest {
             ),
         chapters: List<ChapterDto>? = null,
         tracks: List<AudioTrackDto>? = null,
-        progressLastUpdateMillis: Long? = 42L,
-        userMediaProgress: UserMediaProgressDto? = null,
     ): LibraryItemDto =
         LibraryItemDto(
             id = "item1",
@@ -442,7 +423,5 @@ class LibraryRemoteMappersTest {
                     tracks = tracks,
                     metadata = metadata,
                 ),
-            progressLastUpdateMillis = progressLastUpdateMillis,
-            userMediaProgress = userMediaProgress,
         )
 }

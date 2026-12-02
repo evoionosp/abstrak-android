@@ -33,6 +33,7 @@ import org.evoionosp.abstrak.presentation.bookdetails.components.BookHeroCover
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookInfoChips
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookPrimaryActions
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookProgressSummary
+import org.evoionosp.abstrak.presentation.bookdetails.components.missingDetails
 import org.evoionosp.abstrak.presentation.ui.book.BookCoverBackdrop
 
 private val PaneHorizontalPadding = 24.dp
@@ -132,5 +133,15 @@ private fun BookDetailsSidePane(
                 )
             }
         }
+        missingDetails(
+            state = state,
+            onRetry = { onAction(BookDetailsAction.Retry) },
+            modifier =
+                Modifier.fillMaxWidth().padding(
+                    start = PaneHorizontalPadding,
+                    end = PaneHorizontalPadding,
+                    top = 20.dp,
+                ),
+        )
     }
 }

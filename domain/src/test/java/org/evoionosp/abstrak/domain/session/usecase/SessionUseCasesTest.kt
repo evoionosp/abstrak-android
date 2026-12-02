@@ -5,17 +5,22 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.domain.audiobook.model.LastBook
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
+import org.evoionosp.abstrak.domain.audiobook.repository.LastBookStore
 import org.evoionosp.abstrak.domain.bookmark.sync.PendingBookmarksFlusher
 import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
 import org.evoionosp.abstrak.domain.session.LoginSession
+import org.evoionosp.abstrak.domain.session.LogoutStep
+import org.evoionosp.abstrak.domain.session.LogoutStepFailure
 import org.evoionosp.abstrak.domain.session.PlayerLogoutHandler
 import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
+import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
 import org.evoionosp.abstrak.domain.testing.FakePendingProgressStore
 import org.evoionosp.abstrak.domain.testing.FakeProgressSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
@@ -47,16 +52,49 @@ class SessionUseCasesTest {
         }
 
     @Test
-    fun `the same account signing back in after its session expired keeps its data`() =
+    fun `signing in as another account forgets the last one's last book`() =
+        runTest {
+            val store = FakeSessionStore(session)
+            val lastBook = FakeLastBookStore(lastBookOf(session))
+            store.clearSession()
+            testSaveSessionUseCase(store, lastBookStore = lastBook)(session.copy(userId = "someone-else", accessToken = "t2"))
+            assertNull(lastBook.lastBook)
+        }
+
+    @Test
+    fun `a logout forgets the last book`() =
+        runTest {
+            val lastBook = FakeLastBookStore(lastBookOf(session))
+            val result = logoutUseCase(FakeSessionStore(session), lastBook)()
+            assertTrue(result.isFullyClean)
+            assertNull(lastBook.lastBook)
+        }
+
+    @Test
+    fun `a logout that can't forget the last book says so, and keeps the data the account's`() =
+        runTest {
+            val store = FakeSessionStore(session)
+            val diskFull = IllegalStateException("disk full")
+            val lastBook = FakeLastBookStore(lastBookOf(session)).apply { clearFailsWith = diskFull }
+            val result = logoutUseCase(store, lastBook)()
+            assertEquals(listOf(LogoutStepFailure(LogoutStep.FORGET_LAST_BOOK, diskFull)), result.failures)
+            assertEquals(session.accountKey, store.dataOwner())
+        }
+
+    @Test
+    fun `the same account signing back in after its session expired keeps its data, its last book too`() =
         runTest {
             val store = FakeSessionStore(session)
             var cleared = 0
+            val lastBook = FakeLastBookStore(lastBookOf(session))
             store.clearSession()
             testSaveSessionUseCase(
                 store,
                 catalogCleaner = { cleared++ },
+                lastBookStore = lastBook,
             )(session.copy(accessToken = "fresh-token", refreshToken = "fresh-refresh"))
             assertEquals(0, cleared)
+            assertEquals(lastBookOf(session), lastBook.lastBook)
         }
 
     @Test
@@ -67,17 +105,22 @@ class SessionUseCasesTest {
             val someoneElse = session.copy(userId = "someone-else", accessToken = "t2")
             var failing = true
             var cleared = 0
+            val diskFull = IllegalStateException("disk full")
             val save =
                 testSaveSessionUseCase(store, catalogCleaner = {
-                    if (failing) throw IllegalStateException("disk full")
+                    if (failing) throw diskFull
                     cleared++
                 })
-            assertNull(save(someoneElse))
+            // what failed comes back with its cause, for the caller to log
+            assertEquals(
+                SaveSessionResult.AccountDataNotCleared(listOf(LogoutStepFailure(LogoutStep.CLEAR_CATALOG_CACHE, diskFull))),
+                save(someoneElse),
+            )
             assertNull(store.session.first())
             // the data is still the last account's, so it is removed before anyone else signs in
             assertEquals(session.accountKey, store.dataOwner())
             failing = false
-            assertEquals(someoneElse.accessToken, save(someoneElse)?.accessToken)
+            assertEquals(someoneElse.accessToken, (save(someoneElse) as SaveSessionResult.Saved).session.accessToken)
             assertEquals(1, cleared)
             assertEquals(someoneElse.accountKey, store.dataOwner())
         }
@@ -140,6 +183,7 @@ class SessionUseCasesTest {
                         CoverArtCache { },
                         LocalCatalogCleaner { throw IllegalStateException("disk full") },
                         AccountDataLock(),
+                        FakeLastBookStore(),
                     ),
             )()
             assertNull(store.session.first())
@@ -166,7 +210,10 @@ class SessionUseCasesTest {
                 }
             writing.await()
             val wipe =
-                launch { ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, LocalCatalogCleaner { events += "wipe" }, lock)() }
+                launch {
+                    val wipe = LocalCatalogCleaner { events += "wipe" }
+                    ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, wipe, lock, FakeLastBookStore())()
+                }
             advanceUntilIdle()
             assertEquals(emptyList<String>(), events)
             finish.complete(Unit)
@@ -179,8 +226,8 @@ class SessionUseCasesTest {
     fun `save and observe round-trip the stored session`() =
         runTest {
             val store = FakeSessionStore(null)
-            val stored = testSaveSessionUseCase(store)(session)
-            assertEquals(session, stored?.copy(signInId = ""))
+            val stored = (testSaveSessionUseCase(store)(session) as SaveSessionResult.Saved).session
+            assertEquals(session, stored.copy(signInId = ""))
             ObserveSessionUseCase(store)().test {
                 assertEquals(stored, awaitItem())
                 cancelAndIgnoreRemainingEvents()
@@ -193,9 +240,9 @@ class SessionUseCasesTest {
         runTest {
             val store = FakeSessionStore(null)
             val save = testSaveSessionUseCase(store)
-            val first = save(session)!!
+            val first = (save(session) as SaveSessionResult.Saved).session
             store.clearSession()
-            val second = save(session)!!
+            val second = (save(session) as SaveSessionResult.Saved).session
             assertTrue(first.signInId.isNotEmpty())
             assertNotEquals(first.signInKey, second.signInKey)
             assertEquals(first.accountKey, second.accountKey)
@@ -226,11 +273,17 @@ class SessionUseCasesTest {
             }
         }
 
-    private fun logoutUseCase(sessionStore: SessionStore) =
-        LogoutUserUseCase(
-            playerLogoutHandler = PlayerLogoutHandler { },
-            sessionStore = sessionStore,
-            pendingBookmarksFlusher = PendingBookmarksFlusher { },
-            clearAccountData = ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, LocalCatalogCleaner { }, AccountDataLock()),
-        )
+    private fun logoutUseCase(
+        sessionStore: SessionStore,
+        lastBookStore: LastBookStore = FakeLastBookStore(),
+    ) = LogoutUserUseCase(
+        playerLogoutHandler = PlayerLogoutHandler { },
+        sessionStore = sessionStore,
+        pendingBookmarksFlusher = PendingBookmarksFlusher { },
+        clearAccountData =
+            ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, LocalCatalogCleaner { }, AccountDataLock(), lastBookStore),
+    )
+
+    private fun lastBookOf(signedIn: LoginSession) =
+        LastBook(signedIn.accountKey, "lib-1", "book-1", PlaybackProgress(120.0, 300.0, isFinished = false, lastUpdateMillis = 5L))
 }

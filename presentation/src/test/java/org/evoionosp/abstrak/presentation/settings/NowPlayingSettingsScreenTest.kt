@@ -2,10 +2,13 @@ package org.evoionosp.abstrak.presentation.settings
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -13,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.evoionosp.abstrak.presentation.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,16 +51,17 @@ class NowPlayingSettingsScreenTest {
     }
 
     @Test
-    fun `each skip row shows its length, and its menu offers 5 to 45 seconds with it checked`() {
+    fun `each skip row shows its length, and its menu offers 5 to 30 seconds with it checked`() {
         show(NowPlayingSettingsUiState(skipBackwardSeconds = 15, skipForwardSeconds = 30))
         composeRule.onNode(hasContentDescription(seconds(15)), useUnmergedTree = true).assertExists()
         composeRule.onNode(hasContentDescription(seconds(30)), useUnmergedTree = true).assertExists()
         composeRule.onNodeWithText(string(R.string.preferences_now_playing_skip_backward)).performClick()
         composeRule.waitForIdle()
-        listOf(5, 10, 15, 30, 45).forEach { option ->
+        listOf(5, 10, 15, 30).forEach { option ->
             val item = menuItem(option)
             if (option == 15) item.assertIsSelected() else item.assertIsNotSelected()
         }
+        menuItem(45).assertDoesNotExist()
     }
 
     @Test
@@ -64,10 +69,10 @@ class NowPlayingSettingsScreenTest {
         show(NowPlayingSettingsUiState())
         composeRule.onNodeWithText(string(R.string.preferences_now_playing_skip_forward)).performClick()
         composeRule.waitForIdle()
-        menuItem(45).performClick()
+        menuItem(10).performClick()
         composeRule.waitForIdle()
-        assertEquals(listOf(NowPlayingSettingsAction.SkipForwardChange(45)), actions)
-        menuItem(45).assertDoesNotExist()
+        assertEquals(listOf(NowPlayingSettingsAction.SkipForwardChange(10)), actions)
+        menuItem(10).assertDoesNotExist()
     }
 
     @Test
@@ -85,7 +90,31 @@ class NowPlayingSettingsScreenTest {
         show(null)
         composeRule.onNodeWithText(string(R.string.now_playing_settings_skip)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.preferences_now_playing_skip_backward)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.preferences_media_buttons_skip_chapters)).assertDoesNotExist()
     }
+
+    @Test
+    fun `under the skip lengths, a switch, off by default, makes the buttons outside the app go by chapter`() {
+        show(NowPlayingSettingsUiState())
+        val forward = topOf(string(R.string.preferences_now_playing_skip_forward))
+        val chapters = topOf(string(R.string.preferences_media_buttons_skip_chapters))
+        assertTrue(chapters > forward)
+        composeRule.onNodeWithText(string(R.string.preferences_media_buttons_skip_chapters_desc)).assertExists()
+        skipChaptersSwitch().assertIsOff().performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(NowPlayingSettingsAction.SkipChaptersChange(true)), actions)
+    }
+
+    @Test
+    fun `with chapters chosen the switch is on, and turning it off goes back to the skip lengths`() {
+        show(NowPlayingSettingsUiState(mediaButtonsSkipChapters = true))
+        skipChaptersSwitch().assertIsOn().performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(NowPlayingSettingsAction.SkipChaptersChange(false)), actions)
+    }
+
+    private fun skipChaptersSwitch(): SemanticsNodeInteraction =
+        composeRule.onNode(hasText(string(R.string.preferences_media_buttons_skip_chapters)) and isToggleable())
 
     private fun show(state: NowPlayingSettingsUiState?) {
         composeRule.setContent {

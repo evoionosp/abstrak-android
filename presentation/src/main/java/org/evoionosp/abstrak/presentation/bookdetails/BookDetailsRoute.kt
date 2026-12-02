@@ -18,7 +18,7 @@ import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadTargetDialog
 import org.evoionosp.abstrak.presentation.ui.event.ObserveAsEvents
 
 @Composable
-internal fun BookDetailsRoute(
+fun BookDetailsRoute(
     onBackClick: () -> Unit,
     onOpenPlayer: () -> Unit,
     modifier: Modifier = Modifier,
@@ -50,6 +50,10 @@ internal fun BookDetailsRoute(
             when (action) {
                 BookDetailsAction.Play -> {
                     viewModel.playBook()
+                }
+
+                BookDetailsAction.Pause -> {
+                    viewModel.pause()
                 }
 
                 is BookDetailsAction.PlayChapter -> {
@@ -121,6 +125,7 @@ private fun BookDetailsDialogs(
             target = target,
             onConfirm = viewModel::confirmDelete,
             onDismiss = viewModel::dismissDelete,
+            isDeleting = uiState.isDeletingDownload,
         )
     }
     uiState.pendingPlayFrom?.let { target ->

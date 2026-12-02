@@ -15,6 +15,7 @@ import org.evoionosp.abstrak.domain.download.usecase.DeleteChapterDownloadResult
 import org.evoionosp.abstrak.domain.download.usecase.DeleteChapterDownloadUseCase
 import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterResult
 import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterUseCase
+import org.evoionosp.abstrak.presentation.ui.action.InFlightActions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -42,8 +43,8 @@ class ChapterDownloadsTest {
     @Test
     fun `a download or a cancel starts right away, and asks nothing`() =
         runTest(UnconfinedTestDispatcher()) {
-            assertNull(downloads.onAction(this, "lib", "book", ChapterDownloadAction.Download(0), book))
-            assertNull(downloads.onAction(this, "lib", "book", ChapterDownloadAction.Cancel(1), book))
+            assertNull(downloads.onAction(InFlightActions(this), "lib", "book", ChapterDownloadAction.Download(0), book))
+            assertNull(downloads.onAction(InFlightActions(this), "lib", "book", ChapterDownloadAction.Cancel(1), book))
             coVerify { download("lib", "book", 0, false) }
             coVerify { cancel("lib", "book", 1) }
         }
@@ -53,7 +54,7 @@ class ChapterDownloadsTest {
         runTest(UnconfinedTestDispatcher()) {
             assertEquals(
                 DeleteDownloadTarget.Chapter(1, "Two", 900L),
-                downloads.onAction(this, "lib", "book", ChapterDownloadAction.Delete(1), book),
+                downloads.onAction(InFlightActions(this), "lib", "book", ChapterDownloadAction.Delete(1), book),
             )
             coVerify(exactly = 0) { delete(any(), any(), any()) }
             downloads.delete("lib", "book", 1)
@@ -66,7 +67,7 @@ class ChapterDownloadsTest {
             val singleFile = listOf(AudiobookTrack(0, 0, 120, "Book", "https://example.com/book.m4b", "audio/mp4"))
             val target =
                 downloads.onAction(
-                    this,
+                    InFlightActions(this),
                     "lib",
                     "book",
                     ChapterDownloadAction.Delete(1),
@@ -78,6 +79,6 @@ class ChapterDownloadsTest {
     @Test
     fun `there's nothing to delete for a chapter the book doesn't have`() =
         runTest(UnconfinedTestDispatcher()) {
-            assertNull(downloads.onAction(this, "lib", "book", ChapterDownloadAction.Delete(5), book))
+            assertNull(downloads.onAction(InFlightActions(this), "lib", "book", ChapterDownloadAction.Delete(5), book))
         }
 }

@@ -19,6 +19,8 @@ class AudiobookEntityMappersTest {
                 coverUrl = "https://host/cover",
                 series = "Dune Saga",
                 durationInSeconds = 7265L,
+                updatedAtMillis = 1_700_000_000_000L,
+                addedAtMillis = 1_600_000_000_000L,
             ).toDomain()
         assertEquals("item1", audiobook.id)
         assertEquals("lib1", audiobook.libraryId)
@@ -27,6 +29,8 @@ class AudiobookEntityMappersTest {
         assertEquals("https://host/cover", audiobook.coverUrl)
         assertEquals("Dune Saga", audiobook.series)
         assertEquals(7265L, audiobook.durationInSeconds)
+        assertEquals(1_700_000_000_000L, audiobook.updatedAtMillis)
+        assertEquals(1_600_000_000_000L, audiobook.addedAtMillis)
     }
 
     @Test
@@ -49,6 +53,7 @@ class AudiobookEntityMappersTest {
                 publishedYear = "1965",
                 language = "English",
                 sizeBytes = 512_000_000L,
+                updatedAtMillis = 1_700_000_000_000L,
             ).toDomain(
                 chapters =
                     listOf(
@@ -78,6 +83,8 @@ class AudiobookEntityMappersTest {
         assertNull(detail.audiobook.series)
         assertEquals("Desert epic.", detail.description)
         assertEquals(99L, detail.refreshedAtMillis)
+        assertEquals(1_700_000_000_000L, detail.updatedAtMillis)
+        assertEquals(1_700_000_000_000L, detail.audiobook.updatedAtMillis)
         assertEquals("One", detail.chapters.single().title)
         assertEquals(100L, detail.chapters.single().endInSeconds)
         assertEquals("https://host/audio.mp3", detail.tracks.single().remoteUrl)

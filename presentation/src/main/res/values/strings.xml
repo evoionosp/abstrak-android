@@ -18,6 +18,7 @@
     <string name="auth_header_body">Connect your Audiobookshelf server and pick up your library to start listening to your favorite books.</string>
     <string name="auth_credentials_title">Login</string>
     <string name="auth_server_hint">Connect to your server first. Once it responds, your sign-in fields will appear below.</string>
+    <string name="auth_change_server">Change server</string>
     <string name="settings_title">Settings</string>
     <string name="preferences_title">Preferences</string>
     <string name="preferences_back">Back</string>
@@ -34,7 +35,7 @@
     <string name="app_icon_applies_in_background">Your home screen shows the new icon once you leave Abstrak.</string>
     <string name="preferences_now_playing">Now Playing</string>
     <string name="preferences_playback">Playback</string>
-    <string name="preferences_now_playing_summary">How far the skip buttons jump.</string>
+    <string name="preferences_now_playing_summary">Skip lengths, and the notification\'s skip buttons.</string>
     <string name="now_playing_settings_skip">Skip buttons</string>
     <string name="preferences_now_playing_book_progress">Show book progress bar</string>
     <string name="preferences_now_playing_book_progress_desc">Show how much of the whole book you\'ve listened to, below the cover.</string>
@@ -44,6 +45,8 @@
     <string name="preferences_now_playing_skip_backward_desc">How far back the rewind button jumps.</string>
     <string name="preferences_now_playing_skip_forward">Skip forward</string>
     <string name="preferences_now_playing_skip_forward_desc">How far ahead the forward button jumps.</string>
+    <string name="preferences_media_buttons_skip_chapters">Previous and next chapter</string>
+    <string name="preferences_media_buttons_skip_chapters_desc">The notification, headphones and car controls go to the previous or next chapter. When off, they jump back and ahead by the lengths above.</string>
     <string name="preferences_skip_seconds">%1$ds</string>
     <plurals name="preferences_skip_seconds_desc">
         <item quantity="one">%d second</item>
@@ -56,6 +59,16 @@
     <string name="preferences_about_version" translatable="false">Abstrak %1$s</string>
     <string name="preferences_about_copyright" translatable="false">© 2026 Shubh Patel. MIT License</string>
     <string name="preferences_about_copy_version">Copy version</string>
+    <string name="preferences_report_bug">Report a bug</string>
+    <string name="preferences_report_bug_summary">Describe a problem and share diagnostics.</string>
+    <string name="report_bug_intro">Something not working as it should? Describe what happened in a GitHub issue: what you did, what you expected, and what the app did instead.</string>
+    <string name="report_bug_diagnostics_intro">Attaching the diagnostics file helps find the cause. It contains the app version, your device and Android version, where the app was installed from, recent app events such as playback starting or a sync finishing, and recent errors and crashes. The file stays on your phone until you share it.</string>
+    <string name="report_bug_diagnostics_privacy">Your server address, username and passwords are never added to the file.</string>
+    <string name="report_bug_share">Share diagnostics</string>
+    <string name="report_bug_share_summary">Save the file, or attach it to your issue.</string>
+    <string name="report_bug_open_issue">Open an issue on GitHub</string>
+    <string name="report_bug_open_issue_summary">Opens your browser, with the app version, Android version and device filled in.</string>
+    <string name="report_bug_share_failed">Couldn\'t write the diagnostics file</string>
     <!-- What the app says after a long press copies a text, below Android 13 (from 13 on the system says so itself) -->
     <string name="copied">Copied</string>
     <string name="preferences_logout">Log out</string>
@@ -66,6 +79,8 @@
     <string name="logout_confirm_message">Logging out stops any playing book and deletes this account’s cached books, covers, and any downloaded books from this device.\nYour server address will be kept so you can sign back in quickly.</string>
     <string name="cancel">Cancel</string>
     <string name="settings_icon_desc">Open settings</string>
+    <!-- What TalkBack says for the sign-in screen's settings button, apart from the local network card's Open settings -->
+    <string name="auth_settings_icon_desc">Settings</string>
     <string name="profile_icon_desc">Profile</string>
     <string name="profile_title">Profile</string>
     <string name="profile_account">Account</string>
@@ -116,8 +131,6 @@
     <string name="home_recently_added_hint">Fresh arrivals from your selected library.</string>
     <string name="home_discover">Discover</string>
     <string name="home_discover_hint">A rotating shelf of titles worth exploring next.</string>
-    <string name="home_section_empty_title">No titles to show yet</string>
-    <string name="home_section_empty_body">Once your library is populated, this section will fill in automatically.</string>
     <string name="library_title">All Books</string>
     <string name="library_eyebrow">Browse library</string>
     <string name="authors_title">Authors</string>
@@ -146,9 +159,17 @@
     <string name="snackbar_warning">Warning</string>
     <string name="snackbar_error">Error</string>
     <string name="catalog_ebook_not_supported">Reading books isn\'t supported yet. Only audiobooks are supported for now.</string>
-    <string name="catalog_offline_not_downloaded">You\'re offline, and this book isn\'t downloaded. Connect to the internet to listen to it.</string>
-    <string name="catalog_offline_mode_not_downloaded">Offline mode is on, and this book isn\'t downloaded. Turn offline mode off to listen to it.</string>
     <string name="unknown_duration">Unknown duration</string>
+    <!-- A started book's time left, under its title on a card, under an hour: %1$s is the minutes, e.g. "45m left" -->
+    <plurals name="card_time_left_minutes">
+        <item quantity="one">%1$sm left</item>
+        <item quantity="other">%1$sm left</item>
+    </plurals>
+    <!-- A started book's time left, under its title on a card, an hour or more: %1$s is the hours, %2$s the minutes as two digits, e.g. "1h 05m left" -->
+    <plurals name="card_time_left_hours">
+        <item quantity="one">%1$sh %2$sm left</item>
+        <item quantity="other">%1$sh %2$sm left</item>
+    </plurals>
     <string name="home_greeting">Hi there</string>
     <string name="home_greeting_named">Hi, %1$s</string>
     <string name="library_sync_syncing">Syncing library…</string>
@@ -176,6 +197,14 @@
     <string name="home_no_libraries_hint">Add or enable an audiobook library on your Audiobookshelf server.</string>
     <string name="home_no_books">No audiobooks yet.</string>
     <string name="home_no_books_hint">This library is connected, but it does not have any audiobook items to show.</string>
+    <!-- What TalkBack says for the placeholders Home and the Library tab draw while the books load. -->
+    <string name="catalog_loading">Loading your library</string>
+    <!-- A library that has never synced, and can't sync now. The argument is the library's name. -->
+    <string name="catalog_not_synced_title">%1$s hasn\'t synced yet</string>
+    <string name="catalog_not_synced_offline">You\'re offline. Connect to the internet to sync this library.</string>
+    <string name="catalog_not_synced_offline_mode">Offline mode is on. Turn it off to sync this library.</string>
+    <string name="catalog_not_synced_failed">Its first sync didn\'t finish. Pull down to try again.</string>
+    <string name="catalog_choose_library">Choose another library</string>
     <string name="audiobook_detail_title">Book details</string>
     <string name="audiobook_detail_meta_title">At a glance</string>
     <string name="audiobook_detail_chapters_title">Chapters</string>
@@ -205,6 +234,18 @@
     <string name="book_details_marked_not_finished">Marked as not finished</string>
     <string name="book_details_load_failed">Couldn\'t load this book</string>
     <string name="book_details_load_failed_body">It isn\'t saved on this device yet, and the server couldn\'t be reached. Check your connection and try again.</string>
+    <string name="book_details_load_failed_offline_body">It isn\'t saved on this device yet, and will load once you\'re back online.</string>
+    <!-- What TalkBack says for the placeholders Book Details draws while a book's details load. -->
+    <string name="book_details_details_loading">Loading this book\'s details</string>
+    <string name="book_details_details_unavailable">This book\'s description and chapters couldn\'t load.</string>
+    <!-- In place of the description, offline, for a book whose details aren't on the device: they load by themselves once back online -->
+    <string name="book_details_details_offline">You\'re offline. This book\'s description and chapters will load once you\'re back online.</string>
+    <string name="book_details_details_offline_mode">Offline mode is on. This book\'s description and chapters will load once you turn it off.</string>
+    <!-- Under Play, offline: why Play and Download can't work now -->
+    <string name="book_details_offline_not_downloaded">You\'re offline, and this book isn\'t downloaded.</string>
+    <string name="book_details_offline_mode_not_downloaded">Offline mode is on, and this book isn\'t downloaded.</string>
+    <string name="book_details_offline_partly_downloaded">You\'re offline, and only part of this book is downloaded.</string>
+    <string name="book_details_offline_mode_partly_downloaded">Offline mode is on, and only part of this book is downloaded.</string>
     <string name="book_details_undo_not_saved">Couldn\'t undo that change.</string>
     <string name="book_details_change_not_saved">Couldn\'t save that change. The server turned it down.</string>
     <string name="book_details_progress_reset">Progress reset</string>
@@ -296,6 +337,8 @@
     <string name="error_server_url_required">Please enter a server URL.</string>
     <string name="error_invalid_base_url">Invalid base URL.</string>
     <string name="error_network">Network error. Please check your connection.</string>
+    <!-- The phone is online, but the server refused the connection or didn't answer in time -->
+    <string name="error_server_unreachable">Couldn\'t reach the server.</string>
     <string name="error_server_not_found">Couldn\'t find a server at this address. Check the URL and try again.</string>
     <string name="error_http">Server error. Please try again.</string>
     <string name="error_ping_failed">Ping failed. Please check the server URL.</string>
@@ -309,6 +352,13 @@
     <string name="error_previous_account_data_not_cleared">Couldn\'t remove the last account\'s data from this device, so you weren\'t signed in. Try again.</string>
     <string name="error_session_expired">Your session expired. Please log in again.</string>
     <string name="error_server_denied">The server turned that down. Try again in a moment, or sign in again if it keeps happening.</string>
+    <!-- Android 17 holds back the app's requests to a server on the local network until the user allows local network access -->
+    <string name="local_network_needed">Abstrak needs access to your local network to reach this server.</string>
+    <!-- Once Android won't ask again: Android's settings show local network access as Nearby devices, under the app's Permissions -->
+    <string name="local_network_settings_hint">Allow Nearby devices in the app\'s permissions.</string>
+    <string name="local_network_allow">Allow</string>
+    <string name="local_network_ask_again">Ask again</string>
+    <string name="local_network_open_settings">Open settings</string>
     <string name="startup_catalog_error_title">Couldn\'t load your library.</string>
     <string name="startup_catalog_error_body">You\'re still signed in, but Abstrak couldn\'t finish loading your catalog. Try again or log out and reconnect.</string>
     <string name="startup_catalog_offline_mode">Offline mode is on, so Abstrak won\'t reach your server.</string>
@@ -317,7 +367,6 @@
     <string name="now_playing_position_state">%1$s of %2$s</string>
     <string name="http_protocol">http://</string>
     <string name="https_protocol">https://</string>
-    <string name="edit">Edit</string>
     <string name="now_playing_sleep_sheet_title">Sleep timer</string>
     <string name="now_playing_sleep_end_of_chapter">End of chapter</string>
     <string name="now_playing_sleep_stop_at_end_of_chapter">Stop at the end of chapter</string>
@@ -371,6 +420,8 @@
     <string name="downloads_title">Downloads</string>
     <string name="downloads_empty_title">No downloads yet</string>
     <string name="downloads_empty_hint">Books you download for offline listening will appear here.</string>
+    <!-- Read by TalkBack while the downloads are read from the device -->
+    <string name="downloads_loading">Loading your downloads</string>
     <string name="downloads_status_downloading">Downloading</string>
     <string name="downloads_status_downloading_percent">Downloading %1$s</string>
     <string name="downloads_status_failed">Download failed</string>
@@ -400,6 +451,8 @@
     <string name="storage_space_downloads">Downloads</string>
     <string name="storage_space_cache">Cache</string>
     <string name="storage_space_free">Free</string>
+    <!-- Read by TalkBack while the storage figures are still being measured -->
+    <string name="storage_space_measuring">Measuring storage</string>
     <string name="storage_downloads_group">Downloads</string>
     <string name="storage_wifi_only">Download over Wi-Fi only</string>
     <string name="storage_wifi_only_desc">New downloads wait for Wi-Fi. Downloads already on your device are not affected.</string>
@@ -415,6 +468,12 @@
     <string name="player_error_not_found">This book is no longer on the server.</string>
     <string name="player_error_unknown">Couldn\'t play this book.</string>
     <string name="player_stopped_server">Playback stopped: couldn\'t load the audio from the server.</string>
+    <!-- The book plays on from what it has loaded, but loading more of it keeps failing -->
+    <string name="player_stream_trouble">Couldn\'t reach the server to load more of this book.</string>
     <string name="player_stopped_unknown">Playback stopped: couldn\'t play this part of the book.</string>
     <string name="player_moved_to_server_progress">Picked up at %1$s, where you left off on another device.</string>
+    <string name="player_jumped_to_server_place">Moved to %1$s, where you listened on another device.</string>
+    <string name="player_server_place_behind">You listened up to %1$s on another device.</string>
+    <!-- The action on the message above: takes the book back to that place -->
+    <string name="player_go_to_server_place">Go there</string>
 </resources>

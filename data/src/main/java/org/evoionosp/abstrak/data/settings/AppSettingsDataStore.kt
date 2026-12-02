@@ -1,5 +1,7 @@
 package org.evoionosp.abstrak.data.settings
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -11,15 +13,32 @@ import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import org.evoionosp.abstrak.data.diagnostics.causeClasses
 import org.evoionosp.abstrak.domain.settings.AppIcon
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
+import timber.log.Timber
 
-private val Context.appSettingsDataStore by preferencesDataStore(name = "app_settings")
+private val Context.appSettingsDataStore by preferencesDataStore(
+    name = "app_settings",
+    corruptionHandler = resetCorruptSettings(),
+)
 
-class AppSettingsDataStore(
-    private val context: Context,
+/**
+ * A settings file that can't be read any more is logged and replaced by the defaults. Left as it is, every read would
+ * fail and every change would throw, until the app's data was cleared.
+ */
+internal fun resetCorruptSettings(): ReplaceFileCorruptionHandler<Preferences> =
+    ReplaceFileCorruptionHandler { corruption ->
+        Timber.w("The app settings file can't be read (%s): the defaults replace it", corruption.causeClasses())
+        emptyPreferences()
+    }
+
+class AppSettingsDataStore internal constructor(
+    private val dataStore: DataStore<Preferences>,
 ) : AppSettingsStore {
+    constructor(context: Context) : this(context.appSettingsDataStore)
+
     private object Keys {
         val themePreference = stringPreferencesKey("theme_preference")
         val useDynamicColor = booleanPreferencesKey("use_dynamic_color")
@@ -37,12 +56,14 @@ class AppSettingsDataStore(
         val useWavySeekBar = booleanPreferencesKey("wavy_seek_bar")
         val skipBackwardSeconds = intPreferencesKey("skip_backward_seconds")
         val skipForwardSeconds = intPreferencesKey("skip_forward_seconds")
+        val mediaButtonsSkipChapters = booleanPreferencesKey("media_buttons_skip_chapters")
     }
 
     override val settings: Flow<AppSettings> =
-        context.appSettingsDataStore.data
+        dataStore.data
             .catch { exception ->
                 if (exception is IOException) {
+                    Timber.w(exception, "Reading the app settings failed; the defaults apply")
                     emit(emptyPreferences())
                 } else {
                     throw exception
@@ -50,25 +71,25 @@ class AppSettingsDataStore(
             }.map(::toAppSettings)
 
     override suspend fun setThemePreference(themePreference: String) {
-        context.appSettingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[Keys.themePreference] = themePreference
         }
     }
 
     override suspend fun setDynamicColor(enabled: Boolean) {
-        context.appSettingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[Keys.useDynamicColor] = enabled
         }
     }
 
     override suspend fun setCoverTheme(enabled: Boolean) {
-        context.appSettingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[Keys.useCoverTheme] = enabled
         }
     }
 
     override suspend fun setMoonlessNight(enabled: Boolean) {
-        context.appSettingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[Keys.useMoonlessNight] = enabled
         }
     }
@@ -79,74 +100,80 @@ class AppSettingsDataStore(
                 AppSettings.MIN_SLEEP_TIMER_MINUTES,
                 AppSettings.MAX_SLEEP_TIMER_MINUTES,
             )
-        context.appSettingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[Keys.sleepTimerMinutes] = coerced
         }
     }
 
     override suspend fun setSearchAllLibraries(enabled: Boolean) {
-        context.appSettingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[Keys.searchAllLibraries] = enabled
         }
     }
 
     override suspend fun setDownloadWifiOnly(enabled: Boolean) {
-        context.appSettingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[Keys.downloadWifiOnly] = enabled
         }
     }
 
     override suspend fun setAutoDeleteFinishedDownloads(enabled: Boolean) {
-        context.appSettingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[Keys.autoDeleteFinishedDownloads] = enabled
         }
     }
 
     override suspend fun setOfflineMode(enabled: Boolean) {
-        context.appSettingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[Keys.useOfflineMode] = enabled
         }
     }
 
     override suspend fun setAppIcon(icon: AppIcon) {
-        context.appSettingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[Keys.appIcon] = icon.name
         }
     }
 
     override suspend fun setColorPalette(palette: String) {
-        context.appSettingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[Keys.colorPalette] = palette
         }
     }
 
     override suspend fun setContrastLevel(level: String) {
-        context.appSettingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[Keys.contrastLevel] = level
         }
     }
 
     override suspend fun setShowNowPlayingBookProgress(enabled: Boolean) {
-        context.appSettingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[Keys.showNowPlayingBookProgress] = enabled
         }
     }
 
     override suspend fun setUseWavySeekBar(enabled: Boolean) {
-        context.appSettingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[Keys.useWavySeekBar] = enabled
         }
     }
 
     override suspend fun setSkipBackwardSeconds(seconds: Int) {
-        context.appSettingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[Keys.skipBackwardSeconds] = seconds
         }
     }
 
     override suspend fun setSkipForwardSeconds(seconds: Int) {
-        context.appSettingsDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             preferences[Keys.skipForwardSeconds] = seconds
+        }
+    }
+
+    override suspend fun setMediaButtonsSkipChapters(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[Keys.mediaButtonsSkipChapters] = enabled
         }
     }
 
@@ -183,5 +210,6 @@ class AppSettingsDataStore(
                     preferences[Keys.skipForwardSeconds],
                     AppSettings.DEFAULT_SKIP_FORWARD_SECONDS,
                 ),
+            mediaButtonsSkipChapters = preferences[Keys.mediaButtonsSkipChapters] ?: false,
         )
 }

@@ -2,6 +2,7 @@ package org.evoionosp.abstrak.data.auth
 import android.util.Base64
 import org.json.JSONException
 import org.json.JSONObject
+import timber.log.Timber
 
 internal object JwtExpiry {
     private const val JWT_PART_COUNT = 3
@@ -16,10 +17,16 @@ internal object JwtExpiry {
             val payload = Base64.decode(parts[PAYLOAD_INDEX], BASE64_FLAGS)
             val claims = JSONObject(String(payload, Charsets.UTF_8))
             if (claims.has(EXPIRY_CLAIM)) claims.getLong(EXPIRY_CLAIM) else null
-        } catch (_: IllegalArgumentException) {
-            null
-        } catch (_: JSONException) {
-            null
+        } catch (exception: IllegalArgumentException) {
+            unreadable(exception)
+        } catch (exception: JSONException) {
+            unreadable(exception)
         }
+    }
+
+    /** Only the exception's kind: its message could quote the token's claims. */
+    private fun unreadable(exception: Exception): Long? {
+        Timber.d("The token's expiry can't be read: %s", exception.javaClass.simpleName)
+        return null
     }
 }

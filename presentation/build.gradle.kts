@@ -85,6 +85,7 @@ dependencies {
     implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.hilt.android)
     implementation(libs.coil.compose)
+    implementation(libs.timber)
     implementation(libs.androidx.compose.ui.text.google.fonts)
     ksp(libs.hilt.compiler)
     testImplementation(libs.bundles.unitTest)
@@ -93,6 +94,7 @@ dependencies {
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(libs.androidx.junit)
+    testImplementation(libs.okhttp.mockwebserver)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 

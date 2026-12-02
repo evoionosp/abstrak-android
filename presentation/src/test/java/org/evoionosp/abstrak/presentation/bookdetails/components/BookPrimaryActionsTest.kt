@@ -33,6 +33,7 @@ import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsAction
 import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsUiState
+import org.evoionosp.abstrak.presentation.bookdetails.DetailsState
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakTheme
 import org.evoionosp.abstrak.presentation.designsystem.theme.ThemePreference
 import org.junit.Assert.assertEquals
@@ -203,6 +204,24 @@ class BookPrimaryActionsTest {
     }
 
     @Test
+    fun `while a change of place saves, and a moment after, its buttons wait`() {
+        show(STARTED.copy(isChangingPlace = true))
+        listOf(PHONE_411, PHONE_360).forEach { width ->
+            at(width)
+            buttonNode(markFinished).assertIsNotEnabled()
+            buttonNode(resetProgress).assertIsNotEnabled()
+        }
+    }
+
+    @Test
+    fun `a book just marked finished keeps Mark not finished waiting while that saves`() {
+        show(FINISHED.copy(isChangingPlace = true))
+        buttonNode(markNotFinished).assertIsNotEnabled()
+        buttonNode(markNotFinished).performClick()
+        assertEquals(emptyList<BookDetailsAction>(), actions)
+    }
+
+    @Test
     fun `a finished book's Mark not finished spans the card, whole at any text size`() {
         show(FINISHED)
         listOf(PHONE_320, PHONE_411, LANDSCAPE_PANE).forEach { width ->
@@ -218,6 +237,7 @@ class BookPrimaryActionsTest {
     private companion object {
         val STARTED =
             BookDetailsUiState(
+                details = DetailsState.LOADED,
                 audiobook = Audiobook("book-1", "lib-1", "Aesop's Fables", "Aesop", "", null, 300L),
                 progressSeconds = 150.0,
                 totalSeconds = 300.0,

@@ -110,6 +110,8 @@ android {
         abortOnError = true
         warningsAsErrors = false
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
+        // Timber's check: an android.util.Log call in any module fails the build
+        error += "LogNotTimber"
         checkDependencies = true
         sarifReport = true
         htmlReport = true
@@ -139,6 +141,7 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.hilt.android)
     implementation(libs.coil.compose)
+    implementation(libs.timber)
     implementation(libs.okhttp)
     ksp(libs.hilt.compiler)
     implementation(libs.androidx.media3.exoplayer)
@@ -148,6 +151,9 @@ dependencies {
     testImplementation(libs.bundles.unitTest)
     testImplementation(libs.bundles.androidUnitTest)
     testImplementation(testFixtures(project(":domain")))
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.androidx.room.runtime)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

@@ -1,7 +1,9 @@
 package org.evoionosp.abstrak.presentation.auth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +25,9 @@ import org.evoionosp.abstrak.presentation.designsystem.component.button.Segmente
 import org.evoionosp.abstrak.presentation.designsystem.component.card.TonalCard
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakShapes
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakSpacing
+import org.evoionosp.abstrak.presentation.ui.form.formButtons
+import org.evoionosp.abstrak.presentation.ui.form.formField
+import org.evoionosp.abstrak.presentation.ui.form.formInView
 
 @Composable
 fun ConnectToServerCard(
@@ -38,7 +43,7 @@ fun ConnectToServerCard(
         onAction(AuthAction.CheckServer)
     }
     TonalCard(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().formInView(keyboard = WindowInsets.ime),
         shadowElevation = 3.dp,
         contentPadding = PaddingValues(AbstrakSpacing.content),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -59,7 +64,7 @@ fun ConnectToServerCard(
         OutlinedTextField(
             value = state.baseUrl,
             onValueChange = { onAction(AuthAction.UrlChange(it)) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().formField(),
             label = { Text(stringResource(R.string.server_url_label)) },
             placeholder = { Text(stringResource(R.string.server_url_placeholder)) },
             isError = state.showInvalidBaseUrl,
@@ -86,7 +91,7 @@ fun ConnectToServerCard(
             isLoading = state.isChecking,
             onClick = submit,
             enabled = state.isConnectEnabled,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().formButtons(),
         )
     }
 }

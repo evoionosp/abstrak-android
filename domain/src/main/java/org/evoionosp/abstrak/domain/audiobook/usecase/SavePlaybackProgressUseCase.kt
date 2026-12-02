@@ -8,7 +8,9 @@ import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
 import org.evoionosp.abstrak.domain.audiobook.playback.ProgressReadOrder
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
+import org.evoionosp.abstrak.domain.audiobook.repository.LastBookStore
 import org.evoionosp.abstrak.domain.audiobook.repository.PendingProgressStore
+import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSendGate
 import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSyncScheduler
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
@@ -30,6 +32,8 @@ class SavePlaybackProgressUseCase
         private val calculator: PlaybackPositionCalculator,
         private val sessionOwnership: SessionOwnership,
         private val accountDataLock: AccountDataLock,
+        private val lastBookStore: LastBookStore,
+        private val sendGate: ProgressSendGate,
     ) {
         private val mutex = Mutex()
 
@@ -100,27 +104,33 @@ class SavePlaybackProgressUseCase
                         accountDataLock.withLock {
                             // signed out, or someone else signed in, while this save waited: it's no one's now
                             if (!sessionOwnership.isCurrent(accessToken)) return@withLock null
-                            audiobookRepository.recordListeningProgress(
-                                libraryId = libraryId,
-                                audiobookId = audiobookId,
-                                positionSeconds = absoluteSeconds,
-                                isFinished = isFinished,
-                            )
                             val queuedBefore = pendingProgressStore.get(audiobookId) != null
                             // Device first: queued before it's sent, so an interrupted send still goes out later.
+                            // Queued before it's recorded, so a read of the server's records can't drop the record.
                             pendingProgressStore.put(libraryId, audiobookId, progress)
+                            audiobookRepository.recordProgress(audiobookId, progress)
+                            lastBookStore.recordPlace(audiobookId, progress)
                             queuedBefore
                         } ?: return@delivering ProgressSaveResult.NOT_SAVED
-                    if (alreadyQueued) {
-                        null
-                    } else {
-                        send(
-                            baseUrl,
-                            accessToken,
-                            queued,
-                            unfinishFirst =
-                                unfinishFirst && !isFinished && absoluteSeconds > 0.0,
-                        )
+                    when {
+                        alreadyQueued -> {
+                            null
+                        }
+
+                        // the server out of reach, and its minute's try made: queued, for when it can be reached
+                        !sendGate.mayTry() -> {
+                            progressSyncScheduler.schedule()
+                            ProgressSaveResult.QUEUED
+                        }
+
+                        else -> {
+                            send(
+                                baseUrl,
+                                accessToken,
+                                queued,
+                                unfinishFirst = unfinishFirst && !isFinished && absoluteSeconds > 0.0,
+                            )
+                        }
                     }
                 }
             if (sent != null) return sent
@@ -149,11 +159,11 @@ class SavePlaybackProgressUseCase
                     ProgressSaveResult.SAVED
                 }
 
-                // Turned down for good (gone, or not the user's): off the shelf too, unless a newer save took the row.
+                // Turned down for good (gone, or not the user's): no record kept, unless a newer save took the row.
                 (result as DomainResult.Failure).error == CatalogError.NOT_FOUND -> {
                     accountDataLock.withLock {
                         if (pendingProgressStore.remove(queued)) {
-                            audiobookRepository.dropFromContinueListening(queued.audiobookId)
+                            audiobookRepository.dropProgress(queued.audiobookId)
                         }
                     }
                     ProgressSaveResult.NOT_SAVED

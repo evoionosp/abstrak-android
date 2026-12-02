@@ -4,7 +4,6 @@ import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookChapterEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookDetailEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookTrackEntity
-import org.evoionosp.abstrak.data.audiobook.local.entity.ContinueListeningEntity
 import org.evoionosp.abstrak.data.library.local.entity.LibraryEntity
 import org.evoionosp.abstrak.data.library.remote.dto.LibraryDto
 import org.evoionosp.abstrak.data.library.remote.dto.LibraryItemDto
@@ -38,7 +37,9 @@ internal fun LibraryItemDto.toEntity(
     val titleValue = metadata?.title.orEmpty().ifBlank { "Untitled" }
     val authorValue = metadata?.displayAuthorName().orEmpty().ifBlank { Audiobook.UNKNOWN_AUTHOR }
     val normalizedBaseUrl = UrlUtils.normalizeBaseUrl(baseUrl)
-    val coverUrl = "${normalizedBaseUrl}api/items/$idValue/cover?width=400&format=webp"
+    // keyed on when the server last changed the book, as Audiobookshelf's web client keys it: new cover, new address
+    val coverUrl =
+        "${normalizedBaseUrl}api/items/$idValue/cover?width=400&format=webp" + updatedAt?.let { "&ts=$it" }.orEmpty()
     return AudiobookEntity(
         id = idValue,
         libraryId = libraryId ?: fallbackLibraryId,
@@ -48,6 +49,8 @@ internal fun LibraryItemDto.toEntity(
         series = metadata?.seriesName ?: metadata?.series?.firstOrNull()?.name,
         durationInSeconds = media?.durationInSeconds?.toLong(),
         hasAudio = hasAudio(),
+        updatedAtMillis = updatedAt,
+        addedAtMillis = addedAt,
     )
 }
 
@@ -108,6 +111,7 @@ internal fun LibraryItemDto.toDetailEntity(
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() },
         sizeBytes = (media?.size ?: size)?.takeIf { it > 0L },
+        updatedAtMillis = updatedAt,
     )
 }
 
@@ -175,19 +179,6 @@ internal fun LibraryItemDto.toTrackEntities(
                 mimeType = track.mimeType,
             )
         }.sortedBy { it.trackIndex }
-}
-
-internal fun LibraryItemDto.toContinueListeningEntity(fallbackLibraryId: String): ContinueListeningEntity? {
-    val idValue = id.orEmpty()
-    if (idValue.isBlank()) return null
-    if (mediaType.orEmpty().lowercase(Locale.US) != "book") return null
-    if (!hasAudio()) return null
-    return ContinueListeningEntity(
-        audiobookId = idValue,
-        libraryId = libraryId ?: fallbackLibraryId,
-        progressLastUpdateMillis = progressLastUpdateMillis ?: 0L,
-        currentTimeSeconds = userMediaProgress?.currentTime,
-    )
 }
 
 /** Falls back to turning the last-name-first form round, which reads right only for a single author. */

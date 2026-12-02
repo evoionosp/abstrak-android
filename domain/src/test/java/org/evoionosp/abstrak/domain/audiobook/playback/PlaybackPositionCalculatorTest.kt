@@ -4,7 +4,6 @@ import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookTrack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -118,41 +117,6 @@ class PlaybackPositionCalculatorTest {
         assertEquals(
             IntRange.EMPTY,
             calculator.chaptersPlayedThrough(4.5, 5.5, 1_000, 1f, listOf(chapter("One", 5), chapter("Two", 100))),
-        )
-    }
-
-    @Test
-    fun `nextChapterStart returns the first chapter beyond the position`() {
-        val chapters = listOf(chapter("One", 0), chapter("Two", 100), chapter("Three", 200))
-        assertEquals(
-            200.0,
-            calculator.nextChapterStart(positionSeconds = 150.0, chapters = chapters),
-        )
-    }
-
-    @Test
-    fun `nextChapterStart returns null past the last chapter`() {
-        val chapters = listOf(chapter("One", 0), chapter("Two", 100))
-        assertNull(calculator.nextChapterStart(positionSeconds = 150.0, chapters = chapters))
-    }
-
-    @Test
-    fun `previousChapterTarget restarts the current chapter when well into it`() {
-        val chapters = listOf(chapter("One", 0), chapter("Two", 100), chapter("Three", 200))
-        assertEquals(
-            100.0,
-            calculator.previousChapterTarget(positionSeconds = 130.0, chapters = chapters),
-            0.001,
-        )
-    }
-
-    @Test
-    fun `previousChapterTarget jumps to the previous chapter near the start`() {
-        val chapters = listOf(chapter("One", 0), chapter("Two", 100), chapter("Three", 200))
-        assertEquals(
-            100.0,
-            calculator.previousChapterTarget(positionSeconds = 205.0, chapters = chapters),
-            0.001,
         )
     }
 

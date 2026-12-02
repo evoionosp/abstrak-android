@@ -21,12 +21,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -37,6 +39,9 @@ import org.evoionosp.abstrak.presentation.ui.format.msToDurationLabel
 
 internal const val SEEK_LATCH_TIMEOUT_MS = 5_000L
 internal const val SEEK_LATCH_TOLERANCE_FRACTION = 0.04f
+
+/** How far the times reach past the seek bar's ends, into the player's margins but clear of the screen's edges. */
+internal val TimeLabelOutset = 8.dp
 
 internal fun progressFraction(
     positionMs: Long,
@@ -154,7 +159,7 @@ internal fun PlayerSeekBar(
             )
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.outset(TimeLabelOutset).fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -173,3 +178,16 @@ internal fun PlayerSeekBar(
         }
     }
 }
+
+/** Lays out [by] wider than the space given on each side, reaching that far past both ends of it. */
+private fun Modifier.outset(by: Dp): Modifier =
+    layout { measurable, constraints ->
+        if (!constraints.hasBoundedWidth) {
+            val placeable = measurable.measure(constraints)
+            return@layout layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+        }
+        val extra = by.roundToPx()
+        val width = constraints.maxWidth + 2 * extra
+        val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+        layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(-extra, 0) }
+    }

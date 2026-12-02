@@ -2,9 +2,11 @@ package org.evoionosp.abstrak.playback
 
 import android.content.Context
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
@@ -19,13 +21,18 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import java.time.Duration
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
@@ -33,25 +40,32 @@ import org.evoionosp.abstrak.domain.audiobook.model.AudiobookTrack
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
 import org.evoionosp.abstrak.domain.audiobook.playback.ProgressReadOrder
-import org.evoionosp.abstrak.domain.audiobook.sync.PulledProgress
-import org.evoionosp.abstrak.domain.audiobook.sync.PulledProgressEvents
+import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveBookProgressUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.PlaybackPreparation
 import org.evoionosp.abstrak.domain.audiobook.usecase.PreparePlaybackUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ProgressSaveResult
 import org.evoionosp.abstrak.domain.audiobook.usecase.ResolveResumePositionUseCase
+import org.evoionosp.abstrak.domain.audiobook.usecase.RestoreLastBookUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.SavePlaybackProgressUseCase
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
 import org.evoionosp.abstrak.domain.download.usecase.DeleteFinishedChapterDownloadsResult
 import org.evoionosp.abstrak.domain.download.usecase.DeleteFinishedChapterDownloadsUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ResolveLocalTracksUseCase
+import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
+import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
+import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
+import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
+import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -66,23 +80,32 @@ import org.robolectric.annotation.Config
 class PlaybackConnectionControllerTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val player = BookPlayer()
+    private val navigator = ChapterNavigator(PlaybackPositionCalculator())
+
+    /** The service hands the session its player wrapped, as here. */
+    private val sessionPlayer = SessionPlayer(player, navigator)
     private lateinit var session: MediaSession
     private lateinit var controller: MediaController
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val saveProgress = mockk<SavePlaybackProgressUseCase>()
-    private val pulledProgress = PulledProgressEvents()
+    private val resolveResume = mockk<ResolveResumePositionUseCase>()
+    private val lastBook = FakeLastBookStore()
+    private val catalog = FakeAudiobookRepository()
+    private val streamHealth = StreamHealth(scope)
     private var nowMs = 1_000_000L
     private lateinit var connection: PlaybackConnection
+    private val notices = mutableListOf<PlaybackNotice>()
 
     @Before
     fun setUp() {
-        session = MediaSession.Builder(context, player).setId("abstrak-test").build()
+        session = MediaSession.Builder(context, sessionPlayer).setId("abstrak-test").build()
         val connecting = MediaController.Builder(context, session.token).buildAsync()
         idleUntil { connecting.isDone }
         controller = connecting.get()
         coEvery { saveProgress(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns
             ProgressSaveResult.SAVED
         connection = connection()
+        scope.launch { connection.notices.collect { notices += it } }
         connection.playAudiobook(book)
         idleUntil { connection.playbackState.value.let { it.audiobook != null && !it.isPreparing } }
         // listened long enough for the book's saves to count
@@ -134,21 +157,562 @@ class PlaybackConnectionControllerTest {
     }
 
     @Test
-    fun `moving a paused book to pulled progress saves nothing back, nor does stopping there`() {
+    fun `a headset's next jumps the skip forward length and saves once`() {
+        val fromMs = player.currentPosition
+        // what Media3 calls for a headset's or car's next button, and the notification's
+        sessionPlayer.seekToNext()
+        idle()
+        assertEquals(0, player.currentMediaItemIndex)
+        assertTrue(player.currentPosition in fromMs + 30_000L..fromMs + 31_000L)
+        val landed = (fromMs + 30_000L) / 1_000.0
+        coVerify(exactly = 1) {
+            saveProgress(any(), any(), "lib-1", "book-1", match { it in landed..landed + 1.0 }, any(), any(), any())
+        }
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a paused book moves to a newer place another device saved, which a refresh brings, and saves nothing back`() {
         connection.pause()
         idle()
         clearMocks(saveProgress, answers = false)
-        val pulled = PlaybackProgress(250.0, durationSeconds = 300.0, isFinished = false, lastUpdateMillis = nowMs + 1)
-        pulledProgress.publish(PulledProgress("book-1", pulled))
+        // the catalog's refresh kept the server's newer record as the device's
+        catalog.deviceProgress.value = mapOf("book-1" to PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs + 1))
         idle()
         assertEquals(2, player.currentMediaItemIndex)
+        assertTrue(PlaybackNotice.MovedToServerProgress(250.0) in notices)
         connection.stopPlayback()
         idle()
         coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 
+    @Test
+    fun `a paused book stays where it is when its own save comes back, dated by the server`() {
+        connection.pause()
+        idle()
+        val saved = slot<Double>()
+        coVerify { saveProgress(any(), any(), "lib-1", "book-1", capture(saved), any(), any(), any()) }
+        // a book's first record on the server takes the server's own time
+        catalog.deviceProgress.value =
+            mapOf("book-1" to PlaybackProgress(saved.captured, 300.0, false, lastUpdateMillis = nowMs + 5_000L))
+        idle()
+        assertEquals(0, player.currentMediaItemIndex)
+        assertTrue(notices.none { it is PlaybackNotice.MovedToServerProgress })
+    }
+
+    @Test
+    fun `a playing book stays where it is when a refresh brings another device's newer place`() {
+        catalog.deviceProgress.value = mapOf("book-1" to PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs + 1))
+        idle()
+        assertTrue(player.isPlaying)
+        assertEquals(0, player.currentMediaItemIndex)
+    }
+
+    @Test
+    fun `Play after a pause of over a minute waits for the server, and plays from another device's newer place`() {
+        pausedLong()
+        coEvery { resolveResume.fromServer(any(), any(), any()) } returns
+            PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L)
+        connection.play()
+        idleUntil { player.isPlaying }
+        assertEquals(2, player.currentMediaItemIndex)
+        assertTrue(PlaybackNotice.MovedToServerProgress(250.0) in notices)
+    }
+
+    @Test
+    fun `Play after a short pause plays at once, without asking the server`() {
+        connection.pause()
+        idle()
+        idleFor(Duration.ofSeconds(30))
+        clearMocks(resolveResume, answers = false)
+        connection.play()
+        idle()
+        assertTrue(player.isPlaying)
+        coVerify(exactly = 0) { resolveResume.fromServer(any(), any(), any()) }
+    }
+
+    @Test
+    fun `Play after a long pause shows the wait for the server, and plays once it's over though the server is silent`() {
+        pausedLong()
+        val answer = CompletableDeferred<PlaybackProgress?>()
+        coEvery { resolveResume.fromServer(any(), any(), any()) } coAnswers { answer.await() }
+        connection.play()
+        idle()
+        assertTrue(connection.playbackState.value.isBuffering)
+        assertFalse(player.playWhenReady)
+        pause(ResolveResumePositionUseCase.SERVER_WAIT_MILLIS + 100L)
+        assertTrue(player.isPlaying)
+        assertFalse(connection.playbackState.value.isBuffering)
+        // its answer after the wait counts as a late place: playing, the book jumps ahead to it
+        answer.complete(PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L))
+        idle()
+        assertEquals(2, player.currentMediaItemIndex)
+        assertTrue(PlaybackNotice.JumpedAheadToServerPlace(250.0) in notices)
+    }
+
+    @Test
+    fun `with the server out of reach, Play after a long pause doesn't wait for it`() {
+        pausedLong()
+        every { resolveResume.serverWaitMillis() } returns 0L
+        coEvery { resolveResume.fromServer(any(), any(), any()) } coAnswers { CompletableDeferred<PlaybackProgress?>().await() }
+        connection.play()
+        idle()
+        assertTrue(player.isPlaying)
+    }
+
+    @Test
+    fun `a pause while Play waits for the server ends the wait, and the book stays paused where it is`() {
+        pausedLong()
+        val answer = CompletableDeferred<PlaybackProgress?>()
+        coEvery { resolveResume.fromServer(any(), any(), any()) } coAnswers { answer.await() }
+        connection.play()
+        idle()
+        connection.pause()
+        answer.complete(PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L))
+        pause(ResolveResumePositionUseCase.SERVER_WAIT_MILLIS + 100L)
+        assertFalse(player.playWhenReady)
+        assertEquals(0, player.currentMediaItemIndex)
+        assertFalse(connection.playbackState.value.isBuffering)
+    }
+
+    @Test
+    fun `a seek while Play waits for the server ends the wait, and the book plays from the place picked`() {
+        pausedLong()
+        val answer = CompletableDeferred<PlaybackProgress?>()
+        coEvery { resolveResume.fromServer(any(), any(), any()) } coAnswers { answer.await() }
+        connection.play()
+        idle()
+        connection.seekToBookSeconds(150.0)
+        idle()
+        assertTrue(player.isPlaying)
+        assertEquals(1, player.currentMediaItemIndex)
+        answer.complete(PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L))
+        pause(ResolveResumePositionUseCase.SERVER_WAIT_MILLIS + 100L)
+        assertEquals(1, player.currentMediaItemIndex)
+    }
+
+    @Test
+    fun `a play from outside the app after a long pause asks the server without waiting, and jumps ahead to its place`() {
+        pausedLong()
+        coEvery { resolveResume.fromServer(any(), any(), any()) } returns
+            PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L)
+        // the notification's or a headset's play, as it reaches the session's player
+        player.play()
+        idleUntil { player.currentMediaItemIndex == 2 }
+        assertTrue(player.isPlaying)
+        assertTrue(PlaybackNotice.JumpedAheadToServerPlace(250.0) in notices)
+    }
+
+    /** The book paused a minute and more ago, long enough for another device to have moved it on. */
+    private fun pausedLong() {
+        connection.pause()
+        idle()
+        idleFor(Duration.ofSeconds(61))
+        clearMocks(saveProgress, answers = false)
+    }
+
+    @Test
+    fun `two fast next chapter taps in the app move one chapter, and a tap once it settled moves on`() {
+        connection.skipToNextChapter()
+        connection.skipToNextChapter()
+        idle()
+        assertPlace(track = 1, positionMs = 0L)
+        pause(600)
+        connection.skipToNextChapter()
+        idle()
+        assertPlace(track = 2, positionMs = 0L)
+    }
+
+    @Test
+    fun `a quick double previous chapter in the app only restarts the chapter`() {
+        connection.seekToBookSeconds(150.0)
+        idle()
+        connection.skipToPreviousChapter()
+        connection.skipToPreviousChapter()
+        idle()
+        assertPlace(track = 1, positionMs = 0L)
+    }
+
+    @Test
+    fun `two fast next presses on the notification, going by chapters, move one chapter`() {
+        sessionPlayer.skip = SessionSkip(skipsChapters = true)
+        val notification = connect()
+        notification.seekToNext()
+        notification.seekToNext()
+        idle()
+        assertPlace(track = 1, positionMs = 0L)
+        // the app saves the jump from outside it once
+        coVerify(exactly = 1) { saveProgress(any(), any(), "lib-1", "book-1", match { it in 100.0..101.0 }, any(), any(), any()) }
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        notification.release()
+    }
+
+    @Test
+    fun `going by chapters, previous on the lock screen in a one-file book restarts the chapter, never the book`() {
+        playOneFileBook()
+        connection.seekToBookSeconds(450.0)
+        idle()
+        clearMocks(saveProgress, answers = false)
+        sessionPlayer.skip = SessionSkip(skipsChapters = true)
+        val lockScreen = connect()
+        lockScreen.seekToPrevious()
+        idle()
+        assertPlace(track = 0, positionMs = 300_000L)
+        coVerify(exactly = 1) { saveProgress(any(), any(), "lib-1", "book-2", match { it in 300.0..301.0 }, any(), any(), any()) }
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), match { it < 1.0 }, any(), any(), any()) }
+        lockScreen.release()
+    }
+
+    @Test
+    fun `three fast skips forward in the app move three lengths, into the next file`() {
+        connection.seekToBookSeconds(70.0)
+        idle()
+        repeat(3) { connection.seekForward() }
+        idle()
+        assertPlace(track = 1, positionMs = 60_000L)
+    }
+
+    @Test
+    fun `three fast skips forward from the notification move three lengths, into the next file`() {
+        connection.seekToBookSeconds(70.0)
+        idle()
+        val notification = connect()
+        repeat(3) { notification.seekForward() }
+        idle()
+        assertPlace(track = 1, positionMs = 60_000L)
+        notification.release()
+    }
+
+    @Test
+    fun `a skip back from a file's start goes back into the file before`() {
+        connection.seekToBookSeconds(105.0)
+        idle()
+        connection.seekBackward()
+        idle()
+        assertPlace(track = 0, positionMs = 90_000L)
+    }
+
+    @Test
+    fun `previous two and a half minutes into a chapter restarts it, and ten seconds in too`() {
+        playOneFileBook()
+        connection.seekToBookSeconds(450.0)
+        idle()
+        connection.skipToPreviousChapter()
+        idle()
+        assertPlace(track = 0, positionMs = 300_000L)
+        connection.seekToBookSeconds(310.0)
+        pause(600)
+        connection.skipToPreviousChapter()
+        idle()
+        assertPlace(track = 0, positionMs = 300_000L)
+    }
+
+    @Test
+    fun `previous within a chapter's first three seconds goes to the chapter before`() {
+        playOneFileBook()
+        connection.seekToBookSeconds(601.0)
+        idle()
+        connection.skipToPreviousChapter()
+        idle()
+        assertPlace(track = 0, positionMs = 300_000L)
+    }
+
+    @Test
+    fun `a second previous once the restart settled, still in the chapter's first three seconds, goes back one`() {
+        playOneFileBook()
+        connection.seekToBookSeconds(450.0)
+        idle()
+        connection.skipToPreviousChapter()
+        pause(600)
+        connection.skipToPreviousChapter()
+        idle()
+        assertPlace(track = 0, positionMs = 0L)
+    }
+
+    @Test
+    fun `with the server taking 45 seconds, play starts from the device's place within a second and a half`() {
+        deviceHasOneFileBookAt(450.0)
+        serverAnswers(after = Duration.ofSeconds(45), place = null)
+        connection.playAudiobook(oneFileBook)
+        pause(1_400)
+        assertTrue(connection.playbackState.value.isPreparing)
+        pause(200)
+        idleUntil { connection.playbackState.value.let { it.audiobook == oneFileBook && it.isPlaying && !it.isPreparing } }
+        assertPlace(track = 0, positionMs = 450_000L)
+    }
+
+    @Test
+    fun `with the server out of reach, play starts from the device's place at once, and its late place still counts`() {
+        every { resolveResume.serverWaitMillis() } returns 0L
+        deviceHasOneFileBookAt(450.0)
+        serverAnswers(after = Duration.ofSeconds(5), place = serverPlaceAt(600.0, newer = true))
+        player.trackDurationUs = 900_000_000L
+        val tappedAt = SystemClock.uptimeMillis()
+        connection.playAudiobook(oneFileBook)
+        idleUntil { connection.playbackState.value.let { it.audiobook == oneFileBook && it.isPlaying && !it.isPreparing } }
+        assertTrue(SystemClock.uptimeMillis() - tappedAt < ResolveResumePositionUseCase.SERVER_WAIT_MILLIS)
+        assertPlace(track = 0, positionMs = 450_000L)
+        idleFor(Duration.ofSeconds(5))
+        assertTrue("at ${player.currentPosition} ms", player.currentPosition in 600_000L..602_000L)
+        assertEquals(listOf(PlaybackNotice.JumpedAheadToServerPlace(600.0)), notices)
+    }
+
+    @Test
+    fun `a newer place the server gives late, ahead of the book playing, makes it jump there and say so`() {
+        deviceHasOneFileBookAt(450.0)
+        serverAnswers(after = Duration.ofSeconds(5), place = serverPlaceAt(600.0, newer = true))
+        startOneFileBook()
+        idleFor(Duration.ofSeconds(5))
+        // it plays on from there
+        assertTrue("at ${player.currentPosition} ms", player.currentPosition in 600_000L..602_000L)
+        assertEquals(listOf(PlaybackNotice.JumpedAheadToServerPlace(600.0)), notices)
+        assertTrue(player.isPlaying)
+    }
+
+    @Test
+    fun `a newer place the server gives late, behind the book playing, leaves it playing and offers to go back`() {
+        deviceHasOneFileBookAt(450.0)
+        serverAnswers(after = Duration.ofSeconds(5), place = serverPlaceAt(300.0, newer = true))
+        startOneFileBook()
+        idleFor(Duration.ofSeconds(5))
+        assertTrue(player.currentPosition in 450_000L..460_000L)
+        assertTrue(player.isPlaying)
+        assertEquals(listOf(PlaybackNotice.ServerPlaceBehind("book-2", 300.0)), notices)
+        // what the snackbar's Go there does
+        connection.seekToBookSeconds(300.0, expectedAudiobookId = "book-2")
+        idle()
+        assertPlace(track = 0, positionMs = 300_000L)
+    }
+
+    @Test
+    fun `a newer place the server gives late moves a paused book there`() {
+        deviceHasOneFileBookAt(450.0)
+        serverAnswers(after = Duration.ofSeconds(5), place = serverPlaceAt(300.0, newer = true))
+        startOneFileBook()
+        connection.pause()
+        idleFor(Duration.ofSeconds(5))
+        assertPlace(track = 0, positionMs = 300_000L)
+        assertEquals(listOf(PlaybackNotice.MovedToServerProgress(300.0)), notices)
+    }
+
+    @Test
+    fun `an older place the server gives late leaves the book where it is, before the phone's first save and after`() {
+        deviceHasOneFileBookAt(450.0)
+        serverAnswers(after = Duration.ofSeconds(5), place = serverPlaceAt(600.0, newer = false))
+        startOneFileBook()
+        idleFor(Duration.ofSeconds(5))
+        assertTrue(player.currentPosition in 450_000L..460_000L)
+        serverAnswers(after = Duration.ofSeconds(20), place = serverPlaceAt(600.0, newer = false))
+        startOneFileBook()
+        idleFor(Duration.ofSeconds(20))
+        assertTrue(player.currentPosition in 450_000L..480_000L)
+        assertTrue(notices.isEmpty())
+    }
+
+    @Test
+    fun `a newer place the server gives after the phone's first save still makes a book playing jump ahead, and saves it`() {
+        deviceHasOneFileBookAt(450.0)
+        serverAnswers(after = Duration.ofSeconds(20), place = serverPlaceAt(600.0, newer = true))
+        startOneFileBook()
+        idleFor(Duration.ofSeconds(20))
+        assertTrue("at ${player.currentPosition} ms", player.currentPosition in 600_000L..602_000L)
+        assertEquals(listOf(PlaybackNotice.JumpedAheadToServerPlace(600.0)), notices)
+        // the phone's own save replaced it on the server: it's saved again from here
+        coVerify { saveProgress(any(), any(), "lib-1", "book-2", match { it in 600.0..601.0 }, any(), any(), any()) }
+    }
+
+    @Test
+    fun `a newer place behind, given after the phone's first save, is still offered, and Go there goes back`() {
+        deviceHasOneFileBookAt(450.0)
+        serverAnswers(after = Duration.ofSeconds(20), place = serverPlaceAt(300.0, newer = true))
+        startOneFileBook()
+        idleFor(Duration.ofSeconds(20))
+        assertTrue("at ${player.currentPosition} ms", player.currentPosition in 465_000L..475_000L)
+        assertEquals(listOf(PlaybackNotice.ServerPlaceBehind("book-2", 300.0)), notices)
+        connection.seekToBookSeconds(300.0, expectedAudiobookId = "book-2")
+        idle()
+        assertPlace(track = 0, positionMs = 300_000L)
+    }
+
+    @Test
+    fun `a paused book that a late place moves after the phone's own saves saves where it moved`() {
+        deviceHasOneFileBookAt(450.0)
+        serverAnswers(after = Duration.ofSeconds(20), place = serverPlaceAt(600.0, newer = true))
+        startOneFileBook()
+        idleFor(Duration.ofSeconds(16))
+        connection.pause()
+        idleFor(Duration.ofSeconds(4))
+        assertPlace(track = 0, positionMs = 600_000L)
+        assertEquals(listOf(PlaybackNotice.MovedToServerProgress(600.0)), notices)
+        coVerify { saveProgress(any(), any(), "lib-1", "book-2", match { it in 600.0..600.5 }, any(), any(), any()) }
+    }
+
+    @Test
+    fun `the phone's own save coming back from the server never moves the book or says anything`() {
+        deviceHasOneFileBookAt(450.0)
+        val ownSave = recordOwnSaves()
+        coEvery { resolveResume.fromServer(any(), any(), "book-2") } coAnswers {
+            delay(20_000L)
+            ownSave()
+        }
+        startOneFileBook()
+        idleFor(Duration.ofSeconds(20))
+        assertTrue("at ${player.currentPosition} ms", player.currentPosition in 465_000L..475_000L)
+        assertTrue(notices.isEmpty())
+    }
+
+    @Test
+    fun `the phone's own save coming back with the server's time on it never moves the book either`() {
+        deviceHasOneFileBookAt(450.0)
+        val ownSave = recordOwnSaves()
+        coEvery { resolveResume.fromServer(any(), any(), "book-2") } coAnswers {
+            delay(20_000L)
+            // a book's first record, or a read before the server wrote the save's lastUpdate
+            ownSave()?.let { it.copy(lastUpdateMillis = it.lastUpdateMillis + 250L) }
+        }
+        startOneFileBook()
+        idleFor(Duration.ofSeconds(20))
+        assertTrue("at ${player.currentPosition} ms", player.currentPosition in 465_000L..475_000L)
+        assertTrue(notices.isEmpty())
+    }
+
+    @Test
+    fun `a seek, a skip or another book ends the wait for the server's late place`() {
+        deviceHasOneFileBookAt(450.0)
+        serverAnswers(after = Duration.ofSeconds(5), place = serverPlaceAt(600.0, newer = true))
+        startOneFileBook()
+        connection.seekToBookSeconds(100.0, expectedAudiobookId = "book-2")
+        idleFor(Duration.ofSeconds(5))
+        assertTrue(player.currentPosition in 100_000L..110_000L)
+        startOneFileBook()
+        connection.seekForward()
+        idleFor(Duration.ofSeconds(5))
+        assertTrue(player.currentPosition in 480_000L..490_000L)
+        startOneFileBook()
+        connection.playAudiobook(book)
+        idleFor(Duration.ofSeconds(5))
+        assertEquals(book, connection.playbackState.value.audiobook)
+        assertTrue(notices.isEmpty())
+    }
+
+    /** What the phone last saved of the one-file book, as it sent it. */
+    private fun recordOwnSaves(): () -> PlaybackProgress? {
+        var last: PlaybackProgress? = null
+        coEvery { saveProgress(any(), any(), any(), "book-2", any(), any(), any(), any(), any(), any()) } answers {
+            last = PlaybackProgress(arg(4), arg(5), isFinished = false, lastUpdateMillis = arg(6))
+            ProgressSaveResult.SAVED
+        }
+        return { last }
+    }
+
+    @Test
+    fun `a book whose stream fails before it played says the server couldn't be reached to play it`() {
+        notices.clear()
+        player.prepareFails = streamTimedOut()
+        deviceHasOneFileBookAt(450.0)
+        connection.playAudiobook(oneFileBook)
+        idleUntil { notices.isNotEmpty() }
+        assertEquals(listOf(PlaybackNotice.CouldNotPlay(PlaybackFailure.SERVER)), notices)
+        assertFalse(connection.playbackState.value.isPlaying)
+    }
+
+    @Test
+    fun `a book whose stream fails once it played says playback stopped`() {
+        notices.clear()
+        player.fail(streamTimedOut())
+        idleUntil { notices.isNotEmpty() }
+        assertEquals(listOf(PlaybackNotice.Stopped(PlaybackFailure.SERVER)), notices)
+    }
+
+    @Test
+    fun `loads that keep failing while the book plays on from what it has say so once, while it plays`() {
+        notices.clear()
+        streamHealth.onLoadFailed(loadStartedAtMillis = SystemClock.elapsedRealtime())
+        idleFor(Duration.ofSeconds(9))
+        assertTrue(notices.isEmpty())
+        idleFor(Duration.ofSeconds(2))
+        assertEquals(listOf(PlaybackNotice.StreamTrouble), notices)
+        streamHealth.onLoadFailed(loadStartedAtMillis = SystemClock.elapsedRealtime())
+        idleFor(Duration.ofSeconds(15))
+        assertEquals(listOf(PlaybackNotice.StreamTrouble), notices)
+    }
+
+    private fun streamTimedOut() = PlaybackException("Timed out", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
+
+    @Test
+    fun `loading a book doesn't wait for the last one's place to reach the server`() {
+        coEvery { saveProgress(any(), any(), any(), "book-1", any(), any(), any(), any(), any(), any()) } coAnswers {
+            awaitCancellation()
+        }
+        deviceHasOneFileBookAt(450.0)
+        connection.playAudiobook(oneFileBook)
+        idleUntil { connection.playbackState.value.let { it.audiobook == oneFileBook && it.isPlaying && !it.isPreparing } }
+        assertPlace(track = 0, positionMs = 450_000L)
+        coVerify(exactly = 1) { saveProgress(any(), any(), "lib-1", "book-1", any(), any(), any(), any()) }
+    }
+
+    private fun deviceHasOneFileBookAt(seconds: Double) {
+        coEvery { resolveResume.onDevice(match { it.id == "book-2" }) } returns
+            PlaybackProgress(seconds, 900.0, isFinished = false, lastUpdateMillis = DEVICE_PLACE_UPDATED_AT)
+    }
+
+    private fun serverAnswers(
+        after: Duration,
+        place: PlaybackProgress?,
+    ) {
+        coEvery { resolveResume.fromServer(any(), any(), "book-2") } coAnswers {
+            delay(after.toMillis())
+            place
+        }
+    }
+
+    private fun serverPlaceAt(
+        seconds: Double,
+        newer: Boolean,
+    ) = PlaybackProgress(
+        seconds,
+        900.0,
+        isFinished = false,
+        lastUpdateMillis = if (newer) DEVICE_PLACE_UPDATED_AT + 1 else DEVICE_PLACE_UPDATED_AT - 1,
+    )
+
+    /** Plays the one-file book from the device's place, the server's answer still on its way. */
+    private fun startOneFileBook() {
+        player.trackDurationUs = 900_000_000L
+        connection.playAudiobook(oneFileBook)
+        pause(ResolveResumePositionUseCase.SERVER_WAIT_MILLIS + 100)
+        idleUntil { connection.playbackState.value.let { it.audiobook == oneFileBook && it.isPlaying && !it.isPreparing } }
+        notices.clear()
+    }
+
+    private fun playOneFileBook() {
+        player.trackDurationUs = 900_000_000L
+        connection.playAudiobook(oneFileBook)
+        idleUntil { connection.playbackState.value.let { it.audiobook == oneFileBook && !it.isPreparing } }
+        // listened long enough for its saves to count
+        idleFor(Duration.ofSeconds(16))
+    }
+
+    private fun connect(): MediaController {
+        val connecting = MediaController.Builder(context, session.token).buildAsync()
+        idleUntil { connecting.isDone }
+        return connecting.get()
+    }
+
+    /** The book plays on after a jump, so its place is checked to within a moment. */
+    private fun assertPlace(
+        track: Int,
+        positionMs: Long,
+    ) {
+        assertEquals(track, player.currentMediaItemIndex)
+        assertTrue("at ${player.currentPosition} ms", player.currentPosition in positionMs..positionMs + 500L)
+    }
+
     /** Lets a few ms pass: the controller trusts the session's position only when it's newer than its own last play or pause. */
     private fun idle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+
+    /** Lets less than a second pass on the main thread's clock, as between two taps. */
+    private fun pause(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
 
     /** Lets [time] pass on the main thread's clock (and the connection's), running what falls due. */
     private fun idleFor(time: Duration) {
@@ -171,9 +735,14 @@ class PlaybackConnectionControllerTest {
         val signedIn = LoginSession("access-1", "refresh-1", "user-1", "demo", "https://example.com")
         coEvery { getValidSession() } returns signedIn
         val prepare = mockk<PreparePlaybackUseCase>()
-        coEvery { prepare(any(), any(), any(), any()) } returns PlaybackPreparation.Ready(detail)
-        val resolveResume = mockk<ResolveResumePositionUseCase>()
-        coEvery { resolveResume(any(), any(), any()) } returns 0.0
+        coEvery { prepare(any(), any(), any(), "book-1") } returns PlaybackPreparation.Ready(detail)
+        coEvery { prepare(any(), any(), any(), "book-2") } answers {
+            player.trackDurationUs = 900_000_000L
+            PlaybackPreparation.Ready(oneFileDetail)
+        }
+        coEvery { resolveResume.onDevice(any()) } returns PlaybackProgress(0.0, null, isFinished = false)
+        coEvery { resolveResume.fromServer(any(), any(), any()) } returns null
+        every { resolveResume.serverWaitMillis() } returns ResolveResumePositionUseCase.SERVER_WAIT_MILLIS
         val observeSession = mockk<ObserveSessionUseCase>()
         every { observeSession() } returns MutableStateFlow(signedIn)
         val settings = mockk<AppSettingsStore>()
@@ -203,13 +772,41 @@ class PlaybackConnectionControllerTest {
             deleteFinishedChapterDownloads = deleteFinished,
             resolveLocalTracks = resolveLocalTracks,
             observeBookDownloads = observeDownloads,
-            pulledProgressEvents = pulledProgress,
+            observeBookProgress = ObserveBookProgressUseCase(catalog),
             connectivityObserver = connectivity,
             progressReadOrder = ProgressReadOrder(),
+            restoreLastBook = RestoreLastBookUseCase(lastBook, FakeSessionStore(signedIn), catalog),
+            lastBookStore = lastBook,
+            chapterNavigator = navigator,
+            coverArtCache = CoverArtCache { },
+            localNetworkAccess = FakeLocalNetworkAccess(),
+            streamHealth = streamHealth,
         )
     }
 
     private val book = Audiobook("book-1", "lib-1", "The Book", "Author", "", null, durationInSeconds = 300)
+
+    private companion object {
+        /** When the device last had the one-file book where it is. */
+        const val DEVICE_PLACE_UPDATED_AT = 900_000L
+    }
+
+    /** One 900 s file with three chapters in it, as many audiobooks come. */
+    private val oneFileBook = Audiobook("book-2", "lib-1", "One File", "Author", "", null, durationInSeconds = 900)
+
+    private val oneFileDetail =
+        AudiobookDetail(
+            audiobook = oneFileBook,
+            description = null,
+            chapters =
+                listOf(
+                    AudiobookChapter("Part One", 0, 300),
+                    AudiobookChapter("Part Two", 300, 600),
+                    AudiobookChapter("Part Three", 600, null),
+                ),
+            tracks = listOf(AudiobookTrack(0, 0L, 900L, "Whole book", "https://example.com/book.m4b", "audio/mp4")),
+            refreshedAtMillis = 0L,
+        )
 
     private val detail =
         AudiobookDetail(
@@ -225,8 +822,11 @@ class PlaybackConnectionControllerTest {
             refreshedAtMillis = 0L,
         )
 
-    /** The service's player: 100 s tracks it plays, pauses and seeks in, reporting to the session as any player does. */
-    private class BookPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
+    /** The service's player: tracks it plays, pauses and seeks in, reporting to the session as any player does. */
+    internal class BookPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
+        /** How long each track it's given is. */
+        var trackDurationUs = TRACK_DURATION_US
+
         private var state =
             State
                 .Builder()
@@ -255,7 +855,7 @@ class PlaybackConnectionControllerTest {
                     MediaItemData
                         .Builder(it.mediaId)
                         .setMediaItem(it)
-                        .setDurationUs(TRACK_DURATION_US)
+                        .setDurationUs(trackDurationUs)
                         .build()
                 },
             )
@@ -263,10 +863,32 @@ class PlaybackConnectionControllerTest {
             setContentPositionMs(startPositionMs.takeIf { it != C.TIME_UNSET } ?: 0L)
         }
 
-        override fun handlePrepare() = change { setPlaybackState(Player.STATE_READY) }
+        /** The error its prepare ends in, as a stream the server never sends; none: it's ready at once. */
+        var prepareFails: PlaybackException? = null
+
+        override fun handlePrepare() =
+            change {
+                val error = prepareFails
+                if (error == null) setPlaybackState(Player.STATE_READY) else setPlaybackState(Player.STATE_IDLE).setPlayerError(error)
+            }
+
+        /** Stops on [error], as a stream that keeps failing once the book has played does. */
+        fun fail(error: PlaybackException) {
+            state =
+                state
+                    .buildUpon()
+                    .setPlaybackState(Player.STATE_IDLE)
+                    .setPlayerError(error)
+                    .build()
+            invalidateState()
+        }
 
         override fun handleSetPlayWhenReady(playWhenReady: Boolean) =
-            change { setPlayWhenReady(playWhenReady, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) }
+            change {
+                // from where it is now, so it moves on while it plays
+                setContentPositionMs(state.contentPositionMsSupplier.get())
+                setPlayWhenReady(playWhenReady, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            }
 
         override fun handleSeek(
             mediaItemIndex: Int,

@@ -34,6 +34,14 @@ internal suspend fun SessionStore.currentAccessToken(): String = session.first()
 internal fun authorizationHeaders(accessToken: String): Map<String, String> =
     mapOf(AUTHORIZATION_HEADER to "Bearer $accessToken")
 
+/** [upstream] with the session's access token on every request. */
+@OptIn(UnstableApi::class)
+internal fun SessionStore.authorized(upstream: DataSource.Factory): DataSource.Factory =
+    ResolvingDataSource.Factory(upstream) { dataSpec ->
+        val token = runBlocking { currentAccessToken() }
+        dataSpec.withRequestHeaders(authorizationHeaders(token))
+    }
+
 @Module
 @InstallIn(ServiceComponent::class)
 object PlaybackModule {
@@ -44,16 +52,11 @@ object PlaybackModule {
         @ApplicationContext context: Context,
         sessionStore: SessionStore,
         httpClients: ManagedOkHttpClients,
-    ): DataSource.Factory {
-        val upstreamFactory =
-            OkHttpDataSource.Factory(httpClients.apiCallFactory)
-        val authorizedHttp =
-            ResolvingDataSource.Factory(upstreamFactory) { dataSpec ->
-                val token = runBlocking { sessionStore.currentAccessToken() }
-                dataSpec.withRequestHeaders(authorizationHeaders(token))
-            }
-        return DefaultDataSource.Factory(context, authorizedHttp)
-    }
+    ): DataSource.Factory =
+        DefaultDataSource.Factory(
+            context,
+            sessionStore.authorized(OkHttpDataSource.Factory(httpClients.streamCallFactory)),
+        )
 
     @OptIn(UnstableApi::class)
     @Provides
@@ -61,10 +64,13 @@ object PlaybackModule {
     fun provideExoPlayer(
         @ApplicationContext context: Context,
         dataSourceFactory: DataSource.Factory,
+        streamHealth: StreamHealth,
     ): ExoPlayer =
         ExoPlayer
             .Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(dataSourceFactory).setLoadErrorHandlingPolicy(StreamLoadPolicy(streamHealth)),
+            )
             // Speech pauses rather than ducks for another app's sound or a call, and resumes after a short one.
             .setAudioAttributes(
                 AudioAttributes
@@ -94,6 +100,10 @@ internal object PlaybackConnectionBindings {
     @Provides
     @Singleton
     fun providePlayerLogoutHandler(impl: PlaybackConnectionLogoutHandler): PlayerLogoutHandler = impl
+
+    @Provides
+    @Singleton
+    fun provideLastBookRestore(connection: PlaybackConnection): LastBookRestore = connection
 
     @Provides
     @Singleton
