@@ -303,6 +303,309 @@ class PlaybackConnectionControllerTest {
         assertTrue(PlaybackNotice.JumpedAheadToServerPlace(250.0) in notices)
     }
 
+    @Test
+    fun `a skip back from outside the app after a long pause starts from another device's newer place, and saves only that`() {
+        pausedLong()
+        // another device listened on to 250 s while this one was paused
+        coEvery { resolveResume.fromServer(any(), any(), any()) } returns
+            PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L)
+        // the lock screen's or a headset's skip back, as it reaches the session's player
+        sessionPlayer.seekBack()
+        idleUntil { player.currentMediaItemIndex == 2 }
+        idle()
+        assertPlace(track = 2, positionMs = 35_000L)
+        // the paused book moved: it says so, as a late place does
+        assertEquals(listOf(PlaybackNotice.MovedToServerProgress(250.0)), notices)
+        coVerify(exactly = 1) { saveProgress(any(), any(), "lib-1", "book-1", match { it in 235.0..236.0 }, any(), any(), any()) }
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a skip back in the app after a long pause starts from another device's newer place, and saves only that`() {
+        pausedLong()
+        coEvery { resolveResume.fromServer(any(), any(), any()) } returns
+            PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L)
+        connection.seekBackward()
+        idleUntil { player.currentMediaItemIndex == 2 }
+        idle()
+        assertPlace(track = 2, positionMs = 35_000L)
+        assertEquals(listOf(PlaybackNotice.MovedToServerProgress(250.0)), notices)
+        coVerify(exactly = 1) { saveProgress(any(), any(), "lib-1", "book-1", match { it in 235.0..236.0 }, any(), any(), any()) }
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a skip after a long pause saves where it landed when no other device moved the book on`() {
+        pausedLong()
+        val landedMs = player.currentPosition - 15_000L
+        // the server has nothing newer than the place this phone paused at
+        coEvery { resolveResume.fromServer(any(), any(), any()) } returns null
+        sessionPlayer.seekBack()
+        idle()
+        idle()
+        assertPlace(track = 0, positionMs = landedMs)
+        assertTrue(notices.isEmpty())
+        val landed = landedMs / 1_000.0
+        coVerify(exactly = 1) { saveProgress(any(), any(), "lib-1", "book-1", match { it in landed..landed + 1.0 }, any(), any(), any()) }
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a place picked after a long pause stays where it was picked, and saves at once`() {
+        pausedLong()
+        coEvery { resolveResume.fromServer(any(), any(), any()) } returns
+            PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L)
+        // a chapter from the list, a bookmark
+        connection.seekToBookSeconds(150.0)
+        idle()
+        idle()
+        assertPlace(track = 1, positionMs = 50_000L)
+        coVerify(exactly = 1) { saveProgress(any(), any(), "lib-1", "book-1", match { it in 150.0..151.0 }, any(), any(), any()) }
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `Play right after a skip after a long pause waits for the same answer, and plays from the skip made again`() {
+        pausedLong()
+        clearMocks(resolveResume, answers = false)
+        val answer = CompletableDeferred<PlaybackProgress?>()
+        coEvery { resolveResume.fromServer(any(), any(), any()) } coAnswers { answer.await() }
+        sessionPlayer.seekBack()
+        idle()
+        connection.play()
+        idle()
+        assertTrue(connection.playbackState.value.isBuffering)
+        assertFalse(player.playWhenReady)
+        answer.complete(PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L))
+        idleUntil { player.isPlaying }
+        assertEquals(2, player.currentMediaItemIndex)
+        assertTrue("at ${player.currentPosition} ms", player.currentPosition in 35_000L..36_000L)
+        assertEquals(listOf(PlaybackNotice.MovedToServerProgress(250.0)), notices)
+        coVerify(exactly = 1) { resolveResume.fromServer(any(), any(), any()) }
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), match { it < 200.0 }, any(), any(), any()) }
+    }
+
+    @Test
+    fun `a play from outside the app right after such a skip asks nothing more, and the answer moves the book as it plays`() {
+        pausedLong()
+        clearMocks(resolveResume, answers = false)
+        val answer = CompletableDeferred<PlaybackProgress?>()
+        coEvery { resolveResume.fromServer(any(), any(), any()) } coAnswers { answer.await() }
+        sessionPlayer.seekBack()
+        idle()
+        // the lock screen's Play, a moment later
+        player.play()
+        idle()
+        answer.complete(PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L))
+        idleUntil { player.currentMediaItemIndex == 2 }
+        assertTrue(player.isPlaying)
+        // playing, it jumped ahead: it says so, as a late place does
+        assertEquals(listOf(PlaybackNotice.JumpedAheadToServerPlace(250.0)), notices)
+        coVerify(exactly = 1) { resolveResume.fromServer(any(), any(), any()) }
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), match { it < 200.0 }, any(), any(), any()) }
+    }
+
+    @Test
+    fun `a skip back while Play waits for the server after a long pause waits for that answer, and plays from the skip made again`() {
+        pausedLong()
+        val answer = serverAnswersLater()
+        connection.play()
+        idle()
+        connection.seekBackward()
+        idle()
+        // Play's wait goes on, for the skip's place
+        assertTrue(connection.playbackState.value.isBuffering)
+        assertFalse(player.playWhenReady)
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        answer.complete(PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L))
+        idleUntil { player.isPlaying }
+        assertEquals(2, player.currentMediaItemIndex)
+        assertTrue("at ${player.currentPosition} ms", player.currentPosition in 35_000L..36_000L)
+        assertEquals(listOf(PlaybackNotice.MovedToServerProgress(250.0)), notices)
+        coVerify(exactly = 1) { resolveResume.fromServer(any(), any(), any()) }
+        coVerify(exactly = 1) { saveProgress(any(), any(), "lib-1", "book-1", match { it in 235.0..236.0 }, any(), any(), any()) }
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a skip back from outside the app right after a play from there after a long pause waits for the play's answer`() {
+        pausedLong()
+        val answer = serverAnswersLater()
+        // the lock screen's Play, then its skip back, before the server answered the play
+        player.play()
+        idle()
+        sessionPlayer.seekBack()
+        idle()
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        answer.complete(PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L))
+        idleUntil { player.currentMediaItemIndex == 2 }
+        assertTrue(player.isPlaying)
+        assertTrue("at ${player.currentPosition} ms", player.currentPosition in 35_000L..36_000L)
+        assertEquals(listOf(PlaybackNotice.JumpedAheadToServerPlace(250.0)), notices)
+        coVerify(exactly = 1) { resolveResume.fromServer(any(), any(), any()) }
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), match { it < 200.0 }, any(), any(), any()) }
+    }
+
+    @Test
+    fun `when Play's wait runs out before a skip's answer, the book plays from where the skip landed until the answer jumps it ahead`() {
+        pausedLong()
+        val answer = serverAnswersLater()
+        connection.seekBackward()
+        idle()
+        connection.play()
+        pause(ResolveResumePositionUseCase.SERVER_WAIT_MILLIS + 100L)
+        assertTrue(player.isPlaying)
+        assertEquals(0, player.currentMediaItemIndex)
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        answer.complete(PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L))
+        idleUntil { player.currentMediaItemIndex == 2 }
+        assertTrue(player.isPlaying)
+        assertTrue("at ${player.currentPosition} ms", player.currentPosition in 35_000L..37_000L)
+        assertEquals(listOf(PlaybackNotice.JumpedAheadToServerPlace(250.0)), notices)
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), match { it < 200.0 }, any(), any(), any()) }
+    }
+
+    @Test
+    fun `a skip after a long pause, the book playing, stays ahead of another device's newer place behind it, and offers to go back`() {
+        pausedLong()
+        val answer = serverAnswersLater()
+        player.play()
+        idle()
+        connection.seekForward()
+        idle()
+        // another device went back to the book's start since the pause
+        answer.complete(PlaybackProgress(5.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L))
+        idle()
+        assertEquals(0, player.currentMediaItemIndex)
+        assertTrue("at ${player.currentPosition} ms", player.currentPosition in 46_000L..47_000L)
+        assertEquals(listOf(PlaybackNotice.ServerPlaceBehind("book-1", 5.0)), notices)
+        coVerify(exactly = 1) { saveProgress(any(), any(), "lib-1", "book-1", match { it in 46.0..47.0 }, any(), any(), any()) }
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `skips pressed while a skip after a long pause waits for the server add up, made again from another device's newer place`() {
+        pausedLong()
+        val answer = serverAnswersLater()
+        connection.seekForward()
+        idle()
+        connection.seekForward()
+        idle()
+        answer.complete(PlaybackProgress(150.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L))
+        idle()
+        idle()
+        // 150 s and the two skips, to within the milliseconds each seek rounds off
+        assertEquals(2, player.currentMediaItemIndex)
+        assertTrue("at ${player.currentPosition} ms", player.currentPosition in 9_990L..10_010L)
+        assertEquals(listOf(PlaybackNotice.MovedToServerProgress(150.0)), notices)
+        coVerify(exactly = 1) { resolveResume.fromServer(any(), any(), any()) }
+        coVerify(exactly = 1) { saveProgress(any(), any(), "lib-1", "book-1", match { it in 209.99..210.01 }, any(), any(), any()) }
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a pause while Play waits for a skip's answer keeps the book paused, and the answer still makes the skip again`() {
+        pausedLong()
+        val answer = serverAnswersLater()
+        connection.play()
+        idle()
+        connection.seekBackward()
+        idle()
+        connection.pause()
+        idle()
+        assertFalse(connection.playbackState.value.isBuffering)
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        answer.complete(PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L))
+        pause(ResolveResumePositionUseCase.SERVER_WAIT_MILLIS + 100L)
+        assertFalse(player.playWhenReady)
+        assertPlace(track = 2, positionMs = 35_000L)
+        assertEquals(listOf(PlaybackNotice.MovedToServerProgress(250.0)), notices)
+        coVerify(exactly = 1) { saveProgress(any(), any(), "lib-1", "book-1", match { it in 235.0..236.0 }, any(), any(), any()) }
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a chapter picked while a skip after a long pause waits for the server saves at once, and the answer moves nothing`() {
+        pausedLong()
+        val answer = serverAnswersLater()
+        sessionPlayer.seekBack()
+        idle()
+        connection.seekToBookSeconds(150.0)
+        idle()
+        answer.complete(PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L))
+        idle()
+        assertPlace(track = 1, positionMs = 50_000L)
+        assertTrue(notices.isEmpty())
+        coVerify(exactly = 1) { saveProgress(any(), any(), "lib-1", "book-1", match { it in 150.0..151.0 }, any(), any(), any()) }
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a place picked from outside the app while a skip from there waits for the server saves at once, and the answer moves nothing`() {
+        pausedLong()
+        val answer = serverAnswersLater()
+        sessionPlayer.seekBack()
+        idle()
+        // a car's seek bar, a moment after its skip back: a seek that isn't the skip's landing
+        sessionPlayer.seekTo(1, 50_000L)
+        idle()
+        answer.complete(PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L))
+        idle()
+        assertPlace(track = 1, positionMs = 50_000L)
+        assertTrue(notices.isEmpty())
+        coVerify(exactly = 1) { saveProgress(any(), any(), "lib-1", "book-1", match { it in 150.0..151.0 }, any(), any(), any()) }
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a stop while a skip after a long pause waits for the server drops the skip, and the answer moves nothing`() {
+        pausedLong()
+        val answer = serverAnswersLater()
+        sessionPlayer.seekBack()
+        idle()
+        connection.stopPlayback()
+        answer.complete(PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L))
+        idle()
+        assertEquals(null, connection.playbackState.value.audiobook)
+        assertTrue(notices.isEmpty())
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `another book tapped as a skip after a long pause hears from the server never saves the skip's stale place`() {
+        pausedLong()
+        coEvery { resolveResume.fromServer(any(), any(), "book-1") } returns
+            PlaybackProgress(250.0, 300.0, false, lastUpdateMillis = nowMs - 1_000L)
+        connection.seekBackward()
+        // in the same moment: the answer comes as the other book starts loading
+        connection.playAudiobook(oneFileBook)
+        idleUntil { connection.playbackState.value.let { it.audiobook == oneFileBook && !it.isPreparing } }
+        idle()
+        coVerify(exactly = 0) { saveProgress(any(), any(), "lib-1", "book-1", any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `with the server out of reach, a skip after a long pause saves where it landed at once, without asking`() {
+        pausedLong()
+        clearMocks(resolveResume, answers = false)
+        every { resolveResume.serverWaitMillis() } returns 0L
+        val landedMs = player.currentPosition - 15_000L
+        connection.seekBackward()
+        idle()
+        assertPlace(track = 0, positionMs = landedMs)
+        val landed = landedMs / 1_000.0
+        coVerify(exactly = 1) { saveProgress(any(), any(), "lib-1", "book-1", match { it in landed..landed + 1.0 }, any(), any(), any()) }
+        coVerify(exactly = 0) { resolveResume.fromServer(any(), any(), any()) }
+    }
+
+    /** The server answers where the book is only once the test completes the answer. */
+    private fun serverAnswersLater(): CompletableDeferred<PlaybackProgress?> {
+        clearMocks(resolveResume, answers = false)
+        val answer = CompletableDeferred<PlaybackProgress?>()
+        coEvery { resolveResume.fromServer(any(), any(), any()) } coAnswers { answer.await() }
+        return answer
+    }
+
     /** The book paused a minute and more ago, long enough for another device to have moved it on. */
     private fun pausedLong() {
         connection.pause()

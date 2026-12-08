@@ -51,6 +51,28 @@ class ChapterNavigatorTest {
     }
 
     @Test
+    fun `a seek landing where a skip went a moment ago is that skip's, though it already landed`() {
+        navigator.use(book)
+        val to = navigator.skip(40.0, -15.0)
+        // SessionPlayer says its skip landed as it seeks, before the controller hears of the seek
+        navigator.landed(to)
+        nowMs += 100
+        assertTrue(navigator.isSkipLanding(25.0))
+    }
+
+    @Test
+    fun `a landing elsewhere, long after the skip, or after a chapter jump isn't a skip's`() {
+        navigator.use(book)
+        navigator.skip(40.0, -15.0)
+        assertFalse(navigator.isSkipLanding(120.0))
+        nowMs += 2_000
+        assertFalse(navigator.isSkipLanding(25.0))
+        navigator.use(book.copy(audiobookId = "book-2"))
+        navigator.nextChapter(10.0)
+        assertFalse(navigator.isSkipLanding(50.0))
+    }
+
+    @Test
     fun `a landing somewhere else doesn't settle the jump`() {
         navigator.use(book)
         navigator.nextChapter(10.0)

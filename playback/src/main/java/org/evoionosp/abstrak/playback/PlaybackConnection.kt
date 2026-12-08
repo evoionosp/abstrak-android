@@ -20,6 +20,7 @@ import javax.inject.Singleton
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -216,7 +217,31 @@ class PlaybackConnection
         /** When the loaded book last stopped playing: after a long pause another device may have moved on. */
         private var pausedAtMs: Long? = null
 
-        /** Play's wait for the server's place after a long pause; a pause or a seek ends it. */
+        /** A seek skip made after a long pause, landed but not saved until the server has answered. */
+        private var staleSkip: StaleSkip? = null
+
+        /** A seek skip [from] a place the book paused at, dated as then, saved once [answer] comes: [settled] then. */
+        private class StaleSkip(
+            val from: PlaybackProgress,
+            val answer: Deferred<PlaybackProgress?>,
+            val settled: Job,
+        )
+
+        /** The server's place, asked for by a play after a long pause, while its answer is still to come. */
+        private var longPauseAsk: LongPauseAsk? = null
+
+        /**
+         * The server's [answer] to a play after a long pause, asked as the book was at [startedFrom]. A seek skip made
+         * before it comes takes it over, as its [skip] ([skipFromStalePlace]).
+         */
+        private class LongPauseAsk(
+            val startedFrom: PlaybackProgress,
+            val answer: Deferred<PlaybackProgress?>,
+        ) {
+            var skip: StaleSkip? = null
+        }
+
+        /** Play's wait for the server's place after a long pause; a pause or a place picked ends it. */
         private var resumeWait: Job? = null
 
         /** True while Play waits for the server's place: the player shows it as buffering. */
@@ -279,6 +304,8 @@ class PlaybackConnection
             val controller = mediaController ?: return
             if (audiobookId != currentAudiobookId || currentTracks.isEmpty() || resuming) return
             if (_playbackState.value.isPreparing || controller.playWhenReady || controller.isPlaying) return
+            // the server's answer to a skip after a long pause settles the place
+            if (staleSkip != null) return
             val here = placeHere(controller)
             val late = LateServerPlace.of(here, record, ownSaves.toList(), isPlaying = false, here.currentTimeSeconds)
             if (late !is LateServerPlace.Move) return
@@ -334,13 +361,15 @@ class PlaybackConnection
         /**
          * The server's place for the book loaded from [startedFrom], the device's, when it comes after the start. It
          * counts while the book is where it started or has played on from there, however slow the server is: a seek, a
-         * skip or another book ends it ([lateServerPlace] is cancelled).
+         * skip or another book ends it ([lateServerPlace] is cancelled). Asked by a play after a long pause
+         * ([longPause]), a seek skip takes it over instead.
          */
         private fun followLateServerPlace(
             audiobookId: String,
             startedFrom: PlaybackProgress,
             serverPlace: Deferred<PlaybackProgress?>,
             askedAtMs: Long = clock.nowMs(),
+            longPause: LongPauseAsk? = null,
         ) {
             lateServerPlace?.cancel()
             lateServerPlace =
@@ -348,7 +377,8 @@ class PlaybackConnection
                     try {
                         serverPlace.await()?.let { applyLateServerPlace(audiobookId, startedFrom, it, askedAtMs) }
                     } finally {
-                        serverPlace.cancel()
+                        // a skip that took the answer over settles the place with it
+                        if (longPause?.skip == null) serverPlace.cancel()
                     }
                 }
         }
@@ -850,6 +880,7 @@ class PlaybackConnection
             resuming = false
             resumedFrom = null
             lateServerPlace?.cancel()
+            longPauseAsk = null
             currentAudiobookId = audiobook.id
             currentLibraryId = audiobook.libraryId
             currentChapters = chapters
@@ -863,6 +894,7 @@ class PlaybackConnection
             streamHealth.onBookLoaded()
             ownSaves.clear()
             pausedAtMs = null
+            dropStaleSkip()
             endResumeWait(thenPlay = false)
             followLoadedRecord(audiobook.id)
             ownSeekLandings.clear()
@@ -1093,6 +1125,8 @@ class PlaybackConnection
             if (controller.currentMediaItemIndex == C.INDEX_UNSET) return null
             if (!force && secondsPlayedSinceLoad < ProgressSyncPolicy.INTERVAL_SECONDS) return null
             if (atPulledPlace) return null
+            // a skip from a place that may be stale is saved once the server has answered
+            if (staleSkip != null) return null
             val absoluteSeconds = currentAbsoluteSeconds(controller)
             val takenAtMs = clock.nowMs()
             markPositionUpdated(takenAtMs)
@@ -1140,7 +1174,11 @@ class PlaybackConnection
             val controller = mediaController ?: return
             if (controller.playbackState != Player.STATE_IDLE) {
                 if (resumeWait?.isActive == true) return
-                if (pausedLongAgo()) resumeAfterLongPause(controller) else playHere(controller)
+                when {
+                    staleSkip != null -> resumeAfterStaleSkip(controller)
+                    pausedLongAgo() -> resumeAfterLongPause(controller)
+                    else -> playHere(controller)
+                }
                 return
             }
             // After an error the player is idle: try again, from the device if its track has downloaded since.
@@ -1174,13 +1212,16 @@ class PlaybackConnection
          * Play after a long pause: another device may have moved the book on, so the server is asked first, as a load
          * asks it, for at most [ResolveResumePositionUseCase.serverWaitMillis] (not at all while it's out of reach),
          * the wait showing as buffering. Its newer place moves the book before it plays; one that comes after the wait
-         * counts as a late place.
+         * counts as a late place. A seek skip made before it comes takes the answer over ([skipFromStalePlace]), and
+         * the book plays once the skip's place is settled.
          */
         private fun resumeAfterLongPause(controller: Player) {
             val audiobookId = currentAudiobookId ?: return playHere(controller)
             val startedFrom = placeHere(controller)
             val askedAtMs = clock.nowMs()
             val serverPlace = askServerPlace(audiobookId) ?: return playHere(controller)
+            val ask = LongPauseAsk(startedFrom, serverPlace)
+            longPauseAsk = ask
             pausedAtMs = null
             waitingForServer = true
             updateState()
@@ -1192,8 +1233,12 @@ class PlaybackConnection
                             withTimeoutOrNull(resolveResumePosition.serverWaitMillis()) {
                                 ServerAnswer(serverPlace.await())
                             }
-                        if (answer == null) {
-                            followLateServerPlace(audiobookId, startedFrom, serverPlace, askedAtMs)
+                        val skip = ask.skip
+                        if (skip != null) {
+                            // an answer in time settles the skip's place before the book plays
+                            if (answer != null) skip.settled.join()
+                        } else if (answer == null) {
+                            followLateServerPlace(audiobookId, startedFrom, serverPlace, askedAtMs, ask)
                             handedOn = true
                         } else {
                             answer.place?.let { applyLateServerPlace(audiobookId, startedFrom, it, askedAtMs) }
@@ -1201,7 +1246,29 @@ class PlaybackConnection
                         waitingForServer = false
                         playHere(controller)
                     } finally {
-                        if (!handedOn) serverPlace.cancel()
+                        if (!handedOn && ask.skip == null) serverPlace.cancel()
+                        waitingForServer = false
+                        updateState()
+                    }
+                }
+        }
+
+        /**
+         * Play while a skip after a long pause waits for the server: Play waits for that answer, as after any long pause,
+         * for at most [ResolveResumePositionUseCase.serverWaitMillis], the wait showing as buffering.
+         */
+        private fun resumeAfterStaleSkip(controller: Player) {
+            val skip = staleSkip ?: return playHere(controller)
+            pausedAtMs = null
+            waitingForServer = true
+            updateState()
+            resumeWait =
+                connectionScope.launch {
+                    try {
+                        withTimeoutOrNull(resolveResumePosition.serverWaitMillis()) { skip.settled.join() }
+                        waitingForServer = false
+                        playHere(controller)
+                    } finally {
                         waitingForServer = false
                         updateState()
                     }
@@ -1212,6 +1279,7 @@ class PlaybackConnection
         private fun endResumeWait(thenPlay: Boolean) {
             val wait = resumeWait?.takeIf { it.isActive } ?: return
             resumeWait = null
+            longPauseAsk = null
             wait.cancel()
             waitingForServer = false
             updateState()
@@ -1224,7 +1292,10 @@ class PlaybackConnection
             val audiobookId = currentAudiobookId ?: return
             if (_playbackState.value.isPreparing || resuming) return
             val startedFrom = placeHere(controller)
-            askServerPlace(audiobookId)?.let { followLateServerPlace(audiobookId, startedFrom, it) }
+            val serverPlace = askServerPlace(audiobookId) ?: return
+            val ask = LongPauseAsk(startedFrom, serverPlace)
+            longPauseAsk = ask
+            followLateServerPlace(audiobookId, startedFrom, serverPlace, longPause = ask)
         }
 
         private suspend fun playCurrentTrackFromDevice(controller: Player) {
@@ -1307,11 +1378,13 @@ class PlaybackConnection
             resumedFrom = null
             lateServerPlace?.cancel()
             lateServerPlace = null
+            longPauseAsk = null
             ownSaves.clear()
             recordJob?.cancel()
             recordJob = null
             endResumeWait(thenPlay = false)
             pausedAtMs = null
+            dropStaleSkip()
             ownSeekLandings.clear()
             finishedChapters.clear()
             secondsSinceServerSave = 0
@@ -1365,22 +1438,172 @@ class PlaybackConnection
             return true
         }
 
-        /** A seek the listener asked for: a new place that isn't listening, saved once. */
+        /**
+         * A seek the listener asked for: a new place that isn't listening, saved once. A seek skip [skippedFrom] a place
+         * the book paused at long ago is saved once the server has answered ([skipFromStalePlace]); a place picked ends
+         * such a wait.
+         */
         private inline fun seekAndSave(
             controller: Player,
             landsAt: Pair<Int, Long>,
             landsAtSeconds: Double? = null,
+            skippedFrom: PlaybackProgress? = null,
             seek: () -> Unit,
         ) {
             seekHere(landsAt, seek)
             atPulledPlace = false
-            // the listener chose a place: the server's answer, if it's still to come, doesn't move it
-            lateServerPlace?.cancel()
+            val waits = saveWaitsForServer(skippedFrom)
             restartListeningSample(landsAtSeconds ?: currentAbsoluteSeconds(controller))
+            if (waits) return
             markPositionUpdated()
             restartPause()
             saveCurrentProgressAsync()
             endResumeWait(thenPlay = true)
+        }
+
+        /**
+         * Whether the save of a seek the listener asked for waits for the server: it does for a seek skip [skippedFrom]
+         * a place the book paused at long ago ([skipFromStalePlace]). Otherwise the server's answer still to come, if
+         * any, moves nothing, and a skip's wait for it ends.
+         */
+        private fun saveWaitsForServer(skippedFrom: PlaybackProgress?): Boolean {
+            // decided first, so a skip can take the answer over before the late place lets it go
+            val waits = skippedFrom != null && skipFromStalePlace(skippedFrom)
+            lateServerPlace?.cancel()
+            longPauseAsk = null
+            if (!waits) dropStaleSkip()
+            return waits
+        }
+
+        /**
+         * A seek skip [from] a place the book paused at long ago, where another device may have moved it on since: the
+         * skip has landed, and is saved once the server has answered, made again from its newer place if it has one
+         * ([settleStaleSkip]). One made before the server answered a play after the pause, Play's or one from outside
+         * the app, takes that answer over, from where the book was when it was asked. Returns whether its save waits:
+         * not after a short pause, nor while the server can't be asked or is out of reach, when it saves at once.
+         */
+        private fun skipFromStalePlace(from: PlaybackProgress): Boolean {
+            if (staleSkip != null) return true
+            if (resuming || resolveResumePosition.serverWaitMillis() == 0L) return false
+            val audiobookId = currentAudiobookId ?: return false
+            longPauseAsk?.takeIf { it.answer.isActive }?.let { asked ->
+                asked.skip = holdForAnswer(audiobookId, asked.startedFrom, asked.answer)
+                return true
+            }
+            if (!pausedLongAgo()) return false
+            val serverPlace = askServerPlace(audiobookId) ?: return false
+            holdForAnswer(audiobookId, from, serverPlace)
+            return true
+        }
+
+        /** Holds the skip [from] that place, with nothing saved, until the server's [answer] settles it. */
+        private fun holdForAnswer(
+            audiobookId: String,
+            from: PlaybackProgress,
+            answer: Deferred<PlaybackProgress?>,
+        ): StaleSkip {
+            val settled =
+                connectionScope.launch(start = CoroutineStart.LAZY) {
+                    try {
+                        // an answer called off elsewhere, not this wait, is none: the skip saves where it is
+                        answer.join()
+                        val server = if (answer.isCancelled) null else answer.await()
+                        // another book on its way drops the skip as it loads; if it can't play, the skip settles here
+                        _playbackState.first { !it.isPreparing }
+                        settleStaleSkip(audiobookId, from, server)
+                    } finally {
+                        answer.cancel()
+                    }
+                }
+            val skip = StaleSkip(from, answer, settled)
+            staleSkip = skip
+            settled.start()
+            return skip
+        }
+
+        /**
+         * The server's answer to a seek skip [from] a place the book paused at long ago. A newer place from another
+         * device, by the rule of a late place ([LateServerPlace]), has the skip made again from there, as if pressed
+         * there, and says so as a late place does; anything else leaves it where it landed. Either way the place is
+         * saved now.
+         */
+        private fun settleStaleSkip(
+            audiobookId: String,
+            from: PlaybackProgress,
+            server: PlaybackProgress?,
+        ) {
+            if (staleSkip?.from !== from) return
+            staleSkip = null
+            val controller = mediaController ?: return
+            if (audiobookId != currentAudiobookId || resuming) return
+            val pausedAt = from.currentTimeSeconds
+            val skipped = currentAbsoluteSeconds(controller) - pausedAt
+            val late = LateServerPlace.of(from, server, ownSaves.toList(), controller.isPlaying, pausedAt)
+            when (late) {
+                is LateServerPlace.Move -> {
+                    skipAgain(controller, audiobookId, late.seconds + skipped)
+                    momentaryNotices.tryEmit(PlaybackNotice.MovedToServerProgress(late.seconds))
+                }
+
+                is LateServerPlace.JumpAhead -> {
+                    skipAgain(controller, audiobookId, late.seconds + skipped)
+                    momentaryNotices.tryEmit(PlaybackNotice.JumpedAheadToServerPlace(late.seconds))
+                }
+
+                is LateServerPlace.OfferBehind -> {
+                    Timber.i("Book %s stays ahead of the server's place, %d s", audiobookId, late.seconds.toLong())
+                    momentaryNotices.tryEmit(PlaybackNotice.ServerPlaceBehind(audiobookId, late.seconds))
+                }
+
+                LateServerPlace.Ignore -> {
+                    Unit
+                }
+            }
+            markPositionUpdated()
+            restartPause()
+            saveCurrentProgressAsync()
+        }
+
+        /** Moves the loaded book to [seconds]: a skip made again from another device's newer place. */
+        private fun skipAgain(
+            controller: Player,
+            audiobookId: String,
+            seconds: Double,
+        ) {
+            val to = seconds.coerceIn(0.0, currentTotalDurationSeconds.takeIf { it > 0 } ?: Double.MAX_VALUE)
+            val position = calculator.resolveSeekPosition(to, currentTracks)
+            seekHere(position.trackIndex to position.offsetMs) {
+                controller.seekTo(position.trackIndex, position.offsetMs)
+            }
+            restartListeningSample(to)
+            _playbackState.update { it.copy(currentBookPositionSeconds = to) }
+            Timber.i("Book %s skipped again from another device's newer place, to %d s", audiobookId, to.toLong())
+        }
+
+        /** A place picked, another book or a stop ends a skip's wait for the server: its answer moves nothing. */
+        private fun dropStaleSkip() {
+            staleSkip?.settled?.cancel()
+            staleSkip = null
+        }
+
+        /**
+         * Where a seek from outside the app went from, dated as that place is, when it's a seek skip ([SessionPlayer]'s
+         * skip back or forward); null for a place picked there.
+         */
+        private fun skippedFrom(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+        ): PlaybackProgress? {
+            val tracks = currentTracks.takeIf { it.isNotEmpty() } ?: return null
+            val landedAt = calculator.absolutePosition(newPosition.mediaItemIndex, newPosition.positionMs, tracks)
+            if (!chapterNavigator.isSkipLanding(landedAt)) return null
+            val from = calculator.absolutePosition(oldPosition.mediaItemIndex, oldPosition.positionMs, tracks)
+            return PlaybackProgress(
+                currentTimeSeconds = from,
+                durationSeconds = currentTotalDurationSeconds.takeIf { it > 0 },
+                isFinished = false,
+                lastUpdateMillis = positionUpdatedAtMs,
+            )
         }
 
         /** A seek isn't listening: the next sample measures from where it landed, so it can't finish a chapter. */
@@ -1480,9 +1703,10 @@ class PlaybackConnection
                 }
                 return
             }
-            val target = chapterNavigator.skip(currentAbsoluteSeconds(controller), seconds)
+            val from = placeHere(controller)
+            val target = chapterNavigator.skip(from.currentTimeSeconds, seconds)
             val at = calculator.resolveSeekPosition(target, currentTracks)
-            seekAndSave(controller, at.trackIndex to at.offsetMs, landsAtSeconds = target) {
+            seekAndSave(controller, at.trackIndex to at.offsetMs, landsAtSeconds = target, skippedFrom = from) {
                 controller.seekTo(at.trackIndex, at.offsetMs)
             }
         }
@@ -1665,7 +1889,8 @@ class PlaybackConnection
                 }
                 val pausedLong = pausedLongAgo()
                 pausedAtMs = null
-                if (!playingHere && pausedLong) askAfterLongPause()
+                // a skip after the long pause already asked: its answer settles the place
+                if (!playingHere && pausedLong && staleSkip == null) askAfterLongPause()
             }
 
             // so is a seek from outside the app's own controls (the app's own save themselves)
@@ -1677,8 +1902,9 @@ class PlaybackConnection
                 if (reason != Player.DISCONTINUITY_REASON_SEEK || seekingHere) return
                 if (confirmsOwnSeek(newPosition)) return
                 atPulledPlace = false
-                lateServerPlace?.cancel()
+                val waits = saveWaitsForServer(skippedFrom(oldPosition, newPosition))
                 mediaController?.let { restartListeningSample(currentAbsoluteSeconds(it)) }
+                if (waits) return
                 markPositionUpdated()
                 restartPause()
                 saveCurrentProgressAsync()

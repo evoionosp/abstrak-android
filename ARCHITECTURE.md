@@ -243,7 +243,10 @@ the disk (the storage page's) draws as a placeholder in its final layout until i
    moves to a newer place, and a book playing jumps ahead to it, or stays and offers to go back. The
    phone's own saves coming back from the server don't count. The last book's save isn't waited for: it's
    queued, and sent in the background. Play after a pause of more than a minute asks the server the same
-   way, as another device may have moved the book on meanwhile.
+   way, as another device may have moved the book on meanwhile. So does a skip back or forward after such a
+   pause, even one made while Play still waits for the answer: it lands at once, and is saved once the
+   server has answered, made again from another device's newer place if there is one, which it says, so a
+   rewind on a phone left paused doesn't take every device back.
 3. It hands the media items to `PlaybackService` through the `MediaController`. ExoPlayer reads
    downloaded files from disk and streams the rest on a client of its own, with audio focus, a pause when
    headphones disconnect, and a network wake lock while streaming. A stream that fails before the book played

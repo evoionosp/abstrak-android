@@ -662,9 +662,18 @@ These invariants must hold:
   (1.5 s), and not at all while the server is out of reach (`ServerReachability`). The server's wins
   when it's newer by `ProgressMerge`. A load never waits for the last book's save to reach the server:
   that save is queued at once and sent in the background. Play after a pause of more than a minute
-  (`LONG_PAUSE_MILLIS`) asks the server too, with the same wait, shown as buffering, which a pause or a seek
-  ends; a shorter pause plays at once, and a play from outside the app after a long pause asks without
-  waiting. An answer after the wait counts as a late place.
+  (`LONG_PAUSE_MILLIS`) asks the server too, with the same wait, shown as buffering, which a pause, a place
+  picked or a chapter skip ends; a shorter pause plays at once, and a play from outside the app after a long
+  pause asks without waiting. An answer after the wait counts as a late place.
+- A seek skip after a long pause, the app's or one from outside it (`SessionPlayer`'s, which
+  `ChapterNavigator.isSkipLanding` tells from a place picked there), lands at once, but its save waits for the server
+  (`skipFromStalePlace`); one made before the server answered a play after the pause, Play's or one from outside the
+  app, waits for that same answer, from where the book was when the play asked. When another device moved the book on
+  since the pause, by the rule of a late place, the skip is made again from that newer place, as if pressed there, and
+  says so as a late place does, and that's the place saved; otherwise the place it landed on is. Meanwhile no save goes
+  out, a refresh doesn't move the book, and Play waits for that same answer, as after any long pause; a stop or another
+  book drops the skip. A place picked (a chapter, a bookmark, the seek bar) and a chapter skip save at once, and so
+  does a skip offline or while the server is out of reach.
 - A stream that fails before the book has played since it loaded isn't tried again (`StreamLoadPolicy`, by
   `StreamHealth.hasPlayed`): the player stops and says it couldn't reach the server to play the book, and the
   timeout marks the server out of reach. Once the book has played, Media3 tries again as usual while buffered audio
@@ -672,7 +681,8 @@ These invariants must hold:
   `PlaybackNotice.StreamTrouble`), as news of the moment.
 - The server's place that comes after the book started (`LateServerPlace`) counts when it's newer than
   the place the book started from (a tie is the device's own record), however slow the server was, until
-  the listener seeks, skips or switches books: paused, the book moves there; playing and ahead, it jumps
+  the listener seeks, skips or switches books (after a long pause, a seek skip waits for it instead, as
+  above): paused, the book moves there; playing and ahead, it jumps
   there and says so; playing and behind, it stays, and a snackbar offers to go there. The phone's own
   saves coming back never count: Audiobookshelf keeps a save's position and `lastUpdate` as sent (a
   book's first record takes the server's time), so a record with the position or the `lastUpdate` of a

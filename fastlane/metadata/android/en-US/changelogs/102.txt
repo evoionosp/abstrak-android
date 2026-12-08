@@ -2,7 +2,7 @@ What's new in 0.1.2:
 
 • Works with servers on your home network on Android 17, and with plain HTTP
 • Your last book stays ready after the app closes
-• Picks up where you listened on another device, on any screen
+• Picks up where you listened on another device, on any screen and after a skip
 • Book Details opens at once, offline too
 • The notification, headphones and car skip by your skip lengths, or by chapter
 • Steadier on a slow or unreachable server, with covers from your phone

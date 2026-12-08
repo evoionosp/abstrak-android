@@ -40,6 +40,9 @@ class ChapterNavigator internal constructor(
 
     /** Where the last chapter jump or seek skip is going, and since when, until it lands. */
     private var pending: Pair<Double, Long>? = null
+
+    /** Where the last seek skip went, and when it was asked for: a seek landing there is that skip's. */
+    private var lastSkip: Pair<Double, Long>? = null
     private val _hasChapters = MutableStateFlow(false)
 
     /** Whether the book has chapters to go by. */
@@ -51,6 +54,7 @@ class ChapterNavigator internal constructor(
         if (book.audiobookId != this.book?.audiobookId) {
             lastJump = null
             pending = null
+            lastSkip = null
         }
         this.book = book
         _hasChapters.value = book.chapters.isNotEmpty()
@@ -60,6 +64,7 @@ class ChapterNavigator internal constructor(
         book = null
         lastJump = null
         pending = null
+        lastSkip = null
         _hasChapters.value = false
     }
 
@@ -95,7 +100,15 @@ class ChapterNavigator internal constructor(
         val totalSeconds = book?.totalSeconds?.takeIf { it > 0 } ?: Double.MAX_VALUE
         val to = (start(fromSeconds, nowMs) + deltaSeconds).coerceIn(0.0, totalSeconds)
         pending = to to nowMs
+        lastSkip = to to nowMs
         return to
+    }
+
+    /** Whether a seek that landed at [seconds] is the seek skip asked for a moment ago, rather than a place picked. */
+    internal fun isSkipLanding(seconds: Double): Boolean {
+        val (to, askedAtMs) = lastSkip ?: return false
+        val lately = uptimeMs() - askedAtMs < ChapterSkipPolicy.UNCONFIRMED_JUMP_MILLIS
+        return lately && abs(to - seconds) <= SAME_PLACE_SECONDS
     }
 
     /** The player is at [seconds] after a seek: a jump or skip going there has landed. */
