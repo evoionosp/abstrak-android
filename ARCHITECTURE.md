@@ -428,4 +428,5 @@ The local database is the source of truth for everything the screens show.
 | A component two features use | `:presentation` `ui` (knows domain types) or `designsystem` (doesn't) |
 | A theme token or generic component | `:presentation` `designsystem` |
 | App-wide startup work or DI that needs every module | `:app` |
+| A multi-device end-to-end scenario | `e2e/` (its own Gradle build, outside CI): a class in `scenarios` using the household's phones, PC and server |
 | Android Auto, Android Automotive OS or Wear OS code | Never `:presentation`. The browse tree and session callbacks belong with the playback core or in a dedicated module; propose the layout in an issue first |

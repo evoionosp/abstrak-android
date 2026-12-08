@@ -69,6 +69,7 @@ Run these from the repository root.
 | Release APKs, both flavors | `./gradlew assembleRelease` (debug-signed unless `keystore.properties` exists) |
 | Release bundle for Google Play | `./gradlew bundlePlayRelease` |
 | Instrumented tests | `./gradlew connectedDebugAndroidTest` (needs a device or emulator) |
+| Multi-device scenarios | `./gradlew assemblePlayDebug && ./gradlew -p e2e test` (three emulators, the server, Docker, and the listener's password in `E2E_PASSWORD`; one class: `--tests '*OfflineScenarios*'`; settings in `MultiDeviceConfig`) |
 
 `:app`'s unit tests and lint run per flavor, so name them as above: `testDebugUnitTest` on its own
 skips `:app`, and `:app:lintDebug` doesn't exist.
@@ -868,6 +869,12 @@ Nothing leaves the device unless the user shares it: no crash upload, no analyti
   `:app` 30, and 82 overall (`settings.gradle.kts`). Never lower a floor or exclude code to make CI
   pass; add tests instead.
 - Instrumented tests run only when dispatched by hand (`instrumentation.yml`).
+- The multi-device scenarios (`e2e/`, a Gradle build of its own, outside CI) play a listener's day across three
+  phones, the Audiobookshelf web client in a browser and the server: handoffs, offline listening, the PC. They run by
+  hand. A scenario fails on a BUG finding; annoyances and notes go in its report, with every device's, the browser's
+  and the server's events on one timeline (`e2e/build/reports/multidevice/`). On an emulator whose network Android
+  doesn't validate (no route to its connectivity check), the scenarios turn the check off (`captive_portal_mode` 0),
+  or the app's WorkManager jobs would never run.
 
 ## 12. Versions and releases
 
