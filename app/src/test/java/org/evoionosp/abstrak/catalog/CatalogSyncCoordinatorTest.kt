@@ -25,6 +25,9 @@ class CatalogSyncCoordinatorTest {
             override val lifecycle = LifecycleRegistry.createUnsafe(this)
         }
 
+    /** How long ago the process started: a moment ago, as when the listener opens the app. */
+    private var processAgeMs = 1_000L
+
     @Test
     fun `the sync hears each time the app comes back to the foreground, not its first start`() =
         runTest {
@@ -47,6 +50,31 @@ class CatalogSyncCoordinatorTest {
         }
 
     @Test
+    fun `a process Android started in the background hears the app's first time in the foreground as a return`() =
+        runTest {
+            app.lifecycle.currentState = Lifecycle.State.CREATED
+            val comebacks = comebacksHeard()
+            // started to send queued progress, and the listener opens the app hours later
+            processAgeMs = 3 * 60 * 60 * 1_000L
+            app.lifecycle.currentState = Lifecycle.State.RESUMED
+            assertEquals(1, comebacks.size)
+            app.lifecycle.currentState = Lifecycle.State.CREATED
+            app.lifecycle.currentState = Lifecycle.State.RESUMED
+            assertEquals(2, comebacks.size)
+        }
+
+    @Test
+    fun `a process Android started in the background and opened within moments counts it as the app's start`() =
+        runTest {
+            app.lifecycle.currentState = Lifecycle.State.CREATED
+            val comebacks = comebacksHeard()
+            // the start's own refresh, a few seconds old, covers it
+            processAgeMs = 5_000L
+            app.lifecycle.currentState = Lifecycle.State.RESUMED
+            assertEquals(0, comebacks.size)
+        }
+
+    @Test
     fun `started with the app already on screen, the sync hears only later returns`() =
         runTest {
             app.lifecycle.currentState = Lifecycle.State.RESUMED
@@ -62,7 +90,7 @@ class CatalogSyncCoordinatorTest {
         val backInForeground = slot<Flow<Unit>>()
         val sync = mockk<ObserveAndSyncCatalogUseCase>()
         every { sync(capture(backInForeground)) } returns emptyFlow()
-        CatalogSyncCoordinator(backgroundScope, sync).start(app.lifecycle)
+        CatalogSyncCoordinator(backgroundScope, sync).start(app.lifecycle) { processAgeMs }
         runCurrent()
         val comebacks = mutableListOf<Unit>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { backInForeground.captured.collect { comebacks += it } }

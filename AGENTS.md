@@ -622,9 +622,11 @@ These invariants must hold:
   (`ObserveAndSyncCatalogUseCase`, at each sign-in and each time the device comes online). Offline, it
   says it hasn't synced yet, with the library switcher.
 - Coming back to the app refreshes too, whatever screen it comes back on: `CatalogSyncCoordinator` passes the process
-  lifecycle's returns to the foreground (not the app's first start) to `ObserveAndSyncCatalogUseCase`, so every book's
-  progress is read and a paused book follows other devices' listening before the listener acts. Home's and the Library
-  tab's own foreground refresh joins it, and is what takes an expired session to the sign-in.
+  lifecycle's returns to the foreground to `ObserveAndSyncCatalogUseCase`, so every book's progress is read and a paused
+  book follows other devices' listening before the listener acts. The app's own start, its first time in the foreground
+  within 10 s of the process starting, isn't a return: the start's refresh covers it. A process Android started in the
+  background (to send queued progress, for a download or a headset's Play) comes to the foreground later, as a return.
+  Home's and the Library tab's own foreground refresh joins it, and is what takes an expired session to the sign-in.
 - Keep catalog sync separate from media downloads.
 
 ### Downloads
