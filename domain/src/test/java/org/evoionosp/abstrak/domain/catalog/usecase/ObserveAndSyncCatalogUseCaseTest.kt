@@ -1,4 +1,5 @@
 package org.evoionosp.abstrak.domain.catalog.usecase
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -150,6 +151,40 @@ class ObserveAndSyncCatalogUseCaseTest {
             localNetwork.recheck()
             advanceUntilIdle()
             assertEquals(2, graph.audiobooks.progressRefreshes)
+        }
+
+    @Test
+    fun `coming back to the app refreshes every book's progress, and leaves a library synced within the day alone`() =
+        runTest {
+            val comebacks = MutableSharedFlow<Unit>()
+            val graph = graph(initiallyConnected = true, syncStatus = SyncStatus.Success(lastSyncedAtMillis = NOW - 60_000))
+            backgroundScope.launch(collectImmediately()) { graph.useCase(comebacks).collect {} }
+            advanceUntilIdle()
+            assertEquals(1, graph.audiobooks.progressRefreshes)
+            comebacks.emit(Unit)
+            advanceUntilIdle()
+            assertEquals(2, graph.audiobooks.progressRefreshes)
+            comebacks.emit(Unit)
+            advanceUntilIdle()
+            assertEquals(3, graph.audiobooks.progressRefreshes)
+            assertEquals(0, graph.libraries.refreshCallCount)
+        }
+
+    @Test
+    fun `coming back to the app offline or signed out refreshes nothing`() =
+        runTest {
+            val comebacks = MutableSharedFlow<Unit>()
+            val graph = graph(initiallyConnected = false)
+            backgroundScope.launch(collectImmediately()) { graph.useCase(comebacks).collect {} }
+            advanceUntilIdle()
+            comebacks.emit(Unit)
+            advanceUntilIdle()
+            assertEquals(0, graph.audiobooks.progressRefreshes)
+            graph.sessions.clearSession()
+            graph.connectivity.setConnected(true)
+            comebacks.emit(Unit)
+            advanceUntilIdle()
+            assertEquals(0, graph.audiobooks.progressRefreshes)
         }
 
     private fun TestScope.collectImmediately() = UnconfinedTestDispatcher(testScheduler)

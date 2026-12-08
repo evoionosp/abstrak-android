@@ -620,6 +620,10 @@ These invariants must hold:
 - A library that never synced shows as loading while its first sync runs in the background
   (`ObserveAndSyncCatalogUseCase`, at each sign-in and each time the device comes online). Offline, it
   says it hasn't synced yet, with the library switcher.
+- Coming back to the app refreshes too, whatever screen it comes back on: `CatalogSyncCoordinator` passes the process
+  lifecycle's returns to the foreground (not the app's first start) to `ObserveAndSyncCatalogUseCase`, so every book's
+  progress is read and a paused book follows other devices' listening before the listener acts. Home's and the Library
+  tab's own foreground refresh joins it, and is what takes an expired session to the sign-in.
 - Keep catalog sync separate from media downloads.
 
 ### Downloads
