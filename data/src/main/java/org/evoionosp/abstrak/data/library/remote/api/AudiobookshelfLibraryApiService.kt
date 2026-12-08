@@ -4,8 +4,10 @@ import org.evoionosp.abstrak.data.bookmark.remote.dto.BookmarkRequestDto
 import org.evoionosp.abstrak.data.bookmark.remote.dto.MeBookmarksDto
 import org.evoionosp.abstrak.data.library.remote.dto.LibrariesResponseDto
 import org.evoionosp.abstrak.data.library.remote.dto.LibraryItemsResponseDto
+import org.evoionosp.abstrak.data.library.remote.dto.MeProgressDto
 import org.evoionosp.abstrak.data.library.remote.dto.MediaProgressDto
 import org.evoionosp.abstrak.data.library.remote.dto.UpdateProgressRequestDto
+import org.evoionosp.abstrak.data.network.LibrarySyncCall
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -22,6 +24,7 @@ interface AudiobookshelfLibraryApiService {
         @Header("Authorization") authorization: String,
     ): LibrariesResponseDto
 
+    @LibrarySyncCall
     @GET("api/libraries/{libraryId}/items")
     suspend fun libraryItems(
         @Header("Authorization") authorization: String,
@@ -39,17 +42,16 @@ interface AudiobookshelfLibraryApiService {
         @Query("expanded") expanded: Int = 1,
     ): org.evoionosp.abstrak.data.library.remote.dto.LibraryItemDto
 
-    @GET("api/me/items-in-progress")
-    suspend fun itemsInProgress(
-        @Header("Authorization") authorization: String,
-        @Query("limit") limit: Int = 50,
-    ): LibraryItemsResponseDto
-
     @GET("api/me/progress/{itemId}")
     suspend fun mediaProgress(
         @Header("Authorization") authorization: String,
         @Path("itemId") itemId: String,
     ): MediaProgressDto
+
+    @GET("api/me")
+    suspend fun meProgress(
+        @Header("Authorization") authorization: String,
+    ): MeProgressDto
 
     @GET("api/me")
     suspend fun meBookmarks(

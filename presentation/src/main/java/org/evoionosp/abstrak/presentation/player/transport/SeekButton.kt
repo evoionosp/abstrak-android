@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.designsystem.component.text.ProvideDefaultFontScale
 
 internal enum class SeekDirection {
     BACKWARD,
@@ -67,11 +68,15 @@ internal fun SeekButton(
                 .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = seconds.toString(),
-            style = labelStyle,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.clearAndSetSemantics {},
-        )
+        // the seconds stand in for an icon, so they keep their size at every text size, as the button does
+        ProvideDefaultFontScale {
+            Text(
+                text = seconds.toString(),
+                style = labelStyle,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+        }
     }
 }

@@ -1,9 +1,7 @@
 package org.evoionosp.abstrak.presentation.ui.download
 
 import javax.inject.Inject
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookTrack
 import org.evoionosp.abstrak.domain.download.DownloadScopeCalculator
@@ -13,6 +11,7 @@ import org.evoionosp.abstrak.domain.download.usecase.CancelChapterDownloadUseCas
 import org.evoionosp.abstrak.domain.download.usecase.DeleteChapterDownloadUseCase
 import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
+import org.evoionosp.abstrak.presentation.ui.action.InFlightActions
 
 sealed interface DeleteDownloadTarget {
     val name: String
@@ -58,17 +57,21 @@ class ChapterDownloads
             totalSeconds: Double,
         ): List<DownloadUiState> = chapterDownloadUiStates(chapters, tracks, downloads, totalSeconds, scopeCalculator)
 
-        /** A delete only returns its target, for the screen to confirm before calling [delete]. */
+        /**
+         * A delete only returns its target, for the screen to confirm before calling [delete]. A download or cancel
+         * runs through [actions], so the chapter's button ignores taps while it runs and as it turns into the other.
+         */
         fun onAction(
-            scope: CoroutineScope,
+            actions: InFlightActions<Any>,
             libraryId: String,
             audiobookId: String,
             action: ChapterDownloadAction,
             book: ChapterDownloadBook,
         ): DeleteDownloadTarget.Chapter? {
+            val key = ChapterKey(audiobookId, action.index)
             when (action) {
                 is ChapterDownloadAction.Download -> {
-                    scope.launch {
+                    actions.launch(key, InFlightActions.SETTLE_MILLIS) {
                         downloadChapter(
                             libraryId = libraryId,
                             audiobookId = audiobookId,
@@ -78,7 +81,7 @@ class ChapterDownloads
                 }
 
                 is ChapterDownloadAction.Cancel -> {
-                    scope.launch {
+                    actions.launch(key, InFlightActions.SETTLE_MILLIS) {
                         cancelChapterDownload(
                             libraryId = libraryId,
                             audiobookId = audiobookId,
@@ -121,6 +124,11 @@ class ChapterDownloads
         ) {
             deleteChapterDownload(libraryId = libraryId, audiobookId = audiobookId, chapterIndex = chapterIndex)
         }
+
+        private data class ChapterKey(
+            val audiobookId: String,
+            val index: Int,
+        )
     }
 
 internal val ACTIVE_DOWNLOAD_STATUSES = setOf(DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING)

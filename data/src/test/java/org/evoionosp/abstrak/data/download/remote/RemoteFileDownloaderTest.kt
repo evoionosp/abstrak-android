@@ -1,5 +1,7 @@
 package org.evoionosp.abstrak.data.download.remote
+import android.util.Log
 import java.io.File
+import java.io.IOException
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -13,6 +15,7 @@ import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
+import org.evoionosp.abstrak.data.test.CapturingTree
 import org.evoionosp.abstrak.data.test.MockWebServerRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,6 +26,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import timber.log.Timber
 
 class RemoteFileDownloaderTest {
     @get:Rule
@@ -58,6 +62,30 @@ class RemoteFileDownloaderTest {
             )
             assertEquals(body, destFile.readText())
             assertEquals(body.length.toLong() to body.length.toLong(), progress.last())
+        }
+
+    @Test
+    fun `a file that can't be written is a storage failure, logged as a warning, not the network`() =
+        runBlocking {
+            server.enqueuePlainText(200, "audio-bytes")
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                val notAFolder = tempDir.newFile("downloads")
+                val outcome =
+                    downloader.download(
+                        url = server.baseUrl() + "file",
+                        destFile = File(notAFolder, "track_0.part"),
+                        accessToken = "tok",
+                        onProgress = { _, _ -> },
+                    )
+                assertEquals(DownloadOutcome.Failed(DownloadError.Storage), outcome)
+                val warning = logged.entries.single()
+                assertEquals(Log.WARN, warning.priority)
+                assertEquals("A download couldn't be written to storage", warning.message.lines().first())
+                assertTrue(warning.throwable is IOException)
+            } finally {
+                Timber.uproot(logged)
+            }
         }
 
     @Test

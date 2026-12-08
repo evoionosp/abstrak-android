@@ -8,6 +8,9 @@ enum class LogoutStep {
     CLEAR_COVER_ART_CACHE,
     CLEAR_CATALOG_CACHE,
 
+    /** Forgetting the last book, which the app would bring back after it restarts. */
+    FORGET_LAST_BOOK,
+
     /** Forgetting whose the local data was ([SessionStore.dataOwner]), once it's all gone. */
     FORGET_DATA_OWNER,
 }

@@ -18,7 +18,11 @@ class ConnectionSettingsViewModel
     constructor(
         private val store: ConnectionSettingsStore,
     ) : ViewModel() {
-        val uiState: StateFlow<ConnectionSettingsUiState> =
+        /**
+         * Null until the stored settings are read, so no default flashes before them: read as the view model is made,
+         * from the store's copy in memory, so the page's first frame already has them.
+         */
+        val uiState: StateFlow<ConnectionSettingsUiState?> =
             store.settings
                 .map { settings ->
                     ConnectionSettingsUiState(
@@ -29,8 +33,8 @@ class ConnectionSettingsViewModel
                     )
                 }.stateIn(
                     scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(5_000),
-                    initialValue = ConnectionSettingsUiState(),
+                    started = SharingStarted.Eagerly,
+                    initialValue = null,
                 )
 
         fun saveHeader(header: ServerRequestHeader) {

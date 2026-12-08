@@ -8,44 +8,33 @@ import org.junit.Test
 
 class UiModelsTest {
     @Test
-    fun `time left shows hours and minutes`() {
-        assertEquals("5h 30m left", timeLeftLabel(durationInSeconds = 36_000L, progressSeconds = 16_200.0))
+    fun `the minutes left are rounded to the nearest minute`() {
+        assertEquals(330L, minutesLeft(durationInSeconds = 36_000L, progressSeconds = 16_200.0))
+        assertEquals(45L, minutesLeft(durationInSeconds = 3_600L, progressSeconds = 900.0))
+        assertEquals(119L, minutesLeft(durationInSeconds = 7_265L, progressSeconds = 120.5))
     }
 
     @Test
-    fun `time left pads minutes under an hour boundary`() {
-        assertEquals("5h 00m left", timeLeftLabel(durationInSeconds = 36_000L, progressSeconds = 18_000.0))
+    fun `a book nearly done has a minute left, not none`() {
+        assertEquals(1L, minutesLeft(durationInSeconds = 3_600L, progressSeconds = 3_580.0))
     }
 
     @Test
-    fun `time left shows minutes only under an hour`() {
-        assertEquals("45m left", timeLeftLabel(durationInSeconds = 3_600L, progressSeconds = 900.0))
+    fun `no minutes left without a length, a place, or time left`() {
+        assertNull(minutesLeft(durationInSeconds = null, progressSeconds = 120.0))
+        assertNull(minutesLeft(durationInSeconds = 3_600L, progressSeconds = null))
+        assertNull(minutesLeft(durationInSeconds = 3_600L, progressSeconds = 3_600.0))
+        assertNull(minutesLeft(durationInSeconds = 3_600L, progressSeconds = 9_999.0))
     }
 
     @Test
-    fun `time left rounds to the nearest minute with a one minute floor`() {
-        assertEquals("1h 59m left", timeLeftLabel(durationInSeconds = 7_265L, progressSeconds = 120.5))
-        assertEquals("1m left", timeLeftLabel(durationInSeconds = 3_600L, progressSeconds = 3_580.0))
+    fun `toUiModel carries the minutes left when progress is known`() {
+        assertEquals(330L, audiobook(progressSeconds = 16_200.0).toUiModel().minutesLeft)
     }
 
     @Test
-    fun `time left is null without duration progress or remaining time`() {
-        assertNull(timeLeftLabel(durationInSeconds = null, progressSeconds = 120.0))
-        assertNull(timeLeftLabel(durationInSeconds = 3_600L, progressSeconds = null))
-        assertNull(timeLeftLabel(durationInSeconds = 3_600L, progressSeconds = 3_600.0))
-        assertNull(timeLeftLabel(durationInSeconds = 3_600L, progressSeconds = 9_999.0))
-    }
-
-    @Test
-    fun `toUiModel carries the time left label when progress is known`() {
-        val uiModel = audiobook(progressSeconds = 16_200.0).toUiModel()
-        assertEquals("5h 30m left", uiModel.timeLeftLabel)
-    }
-
-    @Test
-    fun `toUiModel leaves the time left label null without progress`() {
-        val uiModel = audiobook(progressSeconds = null).toUiModel()
-        assertNull(uiModel.timeLeftLabel)
+    fun `toUiModel leaves the minutes left null without progress`() {
+        assertNull(audiobook(progressSeconds = null).toUiModel().minutesLeft)
     }
 
     @Test

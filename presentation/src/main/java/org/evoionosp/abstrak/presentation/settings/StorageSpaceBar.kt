@@ -82,6 +82,7 @@ internal data class StorageSpaceBarColors(
     val downloads: Color,
     val cache: Color,
     val free: Color,
+    val placeholder: Color,
 )
 
 internal object StorageSpaceBarDefaults {
@@ -90,10 +91,15 @@ internal object StorageSpaceBarDefaults {
     val CornerRadius = 4.dp
     val MinSegmentWidth = 8.dp
 
+    /** Typical figures, which the placeholders take the size of until the real ones are measured. */
+    const val SAMPLE_BYTES = 500_000_000L
+    const val SAMPLE_FREE_BYTES = 50_000_000_000L
+
     @Composable
     fun colors(
         downloads: Color = MaterialTheme.colorScheme.primary,
         cache: Color = MaterialTheme.colorScheme.tertiary,
         free: Color = MaterialTheme.colorScheme.secondaryFixed,
-    ): StorageSpaceBarColors = StorageSpaceBarColors(downloads, cache, free)
+        placeholder: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    ): StorageSpaceBarColors = StorageSpaceBarColors(downloads, cache, free, placeholder)
 }

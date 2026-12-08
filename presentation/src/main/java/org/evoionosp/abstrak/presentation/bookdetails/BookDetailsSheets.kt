@@ -38,6 +38,9 @@ internal fun BookDetailsSheets(
                 onChapterClick = { onAction(BookDetailsAction.PlayChapter(it)) },
                 onDownloadAction = { onAction(BookDetailsAction.ChapterDownload(it)) },
                 onDismiss = dismiss,
+                notice = offlineNotice(state),
+                canPlay = state.canPlay,
+                canDownload = state.canDownload,
             )
         }
 
@@ -49,6 +52,9 @@ internal fun BookDetailsSheets(
                 onDelete = { onAction(BookDetailsAction.DeleteBookmark(it)) },
                 onDismiss = dismiss,
                 snackbarHostState = bookmarkSnackbar,
+                // what's partly downloaded still plays from its bookmarks, as Play plays it
+                notice = offlineNotice(state).takeIf { !state.canPlay },
+                canPlay = state.canPlay,
             )
         }
     }

@@ -35,7 +35,7 @@ fun ProfileSheetRoute(
 
 @Composable
 fun ProfileSheet(
-    state: ProfileUiState,
+    state: ProfileUiState?,
     onDismiss: () -> Unit,
     onOpenProfile: () -> Unit,
     onOpenPreferences: () -> Unit,
@@ -43,14 +43,16 @@ fun ProfileSheet(
 ) {
     AbstrakBottomSheet(onDismiss = onDismiss, title = null, modifier = modifier) {
         ListGroup(title = null) {
-            NavigationListItem(
-                headline = state.username,
-                supporting = state.serverUrl,
-                supportingMaxLines = 1,
-                onClick = onOpenProfile,
-                leading = { SheetRowIcon(Icons.Rounded.Person) },
-            )
-            GroupDivider()
+            if (state != null) {
+                NavigationListItem(
+                    headline = state.username,
+                    supporting = state.serverUrl,
+                    supportingMaxLines = 1,
+                    onClick = onOpenProfile,
+                    leading = { SheetRowIcon(Icons.Rounded.Person) },
+                )
+                GroupDivider()
+            }
             NavigationListItem(
                 headline = stringResource(R.string.preferences_title),
                 onClick = onOpenPreferences,

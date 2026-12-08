@@ -1,9 +1,9 @@
 package org.evoionosp.abstrak.domain.audiobook.usecase
 import app.cash.turbine.test
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
-import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.testAudiobook
 import org.evoionosp.abstrak.domain.testing.testDetail
@@ -15,25 +15,20 @@ class AudiobookObserveUseCasesTest {
     fun `observe use cases emit the repository state`() =
         runTest {
             val repository = FakeAudiobookRepository()
-            val books = listOf(testAudiobook(), testAudiobook(id = "book-2"))
-            repository.setAudiobooks("lib-1", books)
-            repository.continueListening = listOf(testAudiobook(id = "book-3"))
+            val place = PlaybackProgress(120.0, 300.0, isFinished = false, lastUpdateMillis = 5L)
+            repository.deviceProgress.value = mapOf("book-3" to place)
             repository.setDetail("lib-1", "book-1", testDetail())
-            repository.syncStatus = SyncStatus.Success(lastSyncedAtMillis = 42L)
-            ObserveHomeAudiobooksUseCase(repository)("lib-1").test {
-                assertEquals(books, awaitItem())
-                cancelAndIgnoreRemainingEvents()
-            }
-            ObserveContinueListeningUseCase(repository)("lib-1").test {
-                assertEquals(listOf(testAudiobook(id = "book-3")), awaitItem())
+            ObserveBookProgressUseCase(repository)("book-3").test {
+                assertEquals(place, awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }
             ObserveAudiobookDetailUseCase(repository)("lib-1", "book-1").test {
                 assertEquals(testDetail(), awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }
-            ObserveLibrarySyncStatusUseCase(repository)("lib-1").test {
-                assertEquals(SyncStatus.Success(42L), awaitItem())
+            repository.setAudiobooks("lib-1", listOf(testAudiobook(), testAudiobook(id = "book-2")))
+            ObserveAudiobookUseCase(repository)("lib-1", "book-2").test {
+                assertEquals(testAudiobook(id = "book-2"), awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -44,15 +39,16 @@ class AudiobookObserveUseCasesTest {
             val repository =
                 FakeAudiobookRepository(
                     refreshDetailResult = DomainResult.Failure(CatalogError.NOT_FOUND),
-                    refreshContinueResult = DomainResult.Success(Unit),
+                    refreshProgressResult = DomainResult.Failure(CatalogError.NETWORK),
                 )
             assertEquals(
                 DomainResult.Failure(CatalogError.NOT_FOUND),
                 RefreshAudiobookDetailUseCase(repository)("https://example.com", "token", "lib-1", "book-1"),
             )
             assertEquals(
-                DomainResult.Success(Unit),
-                RefreshContinueListeningUseCase(repository)("https://example.com", "token", "lib-1"),
+                DomainResult.Failure(CatalogError.NETWORK),
+                RefreshProgressUseCase(repository)("https://example.com", "token"),
             )
+            assertEquals(1, repository.progressRefreshes)
         }
 }

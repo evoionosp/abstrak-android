@@ -10,16 +10,24 @@ import javax.inject.Named
 import javax.inject.Singleton
 import org.evoionosp.abstrak.data.audiobook.local.dao.AudiobookDao
 import org.evoionosp.abstrak.data.audiobook.local.dao.AudiobookDetailDao
-import org.evoionosp.abstrak.data.audiobook.local.dao.ContinueListeningDao
+import org.evoionosp.abstrak.data.audiobook.local.dao.BookProgressDao
 import org.evoionosp.abstrak.data.audiobook.local.dao.PendingProgressDao
 import org.evoionosp.abstrak.data.bookmark.local.BookmarkDao
 import org.evoionosp.abstrak.data.connectivity.AndroidConnectivityObserver
+import org.evoionosp.abstrak.data.connectivity.AndroidDeviceNetworks
+import org.evoionosp.abstrak.data.connectivity.LocalNetworkGate
 import org.evoionosp.abstrak.data.connectivity.OfflineAwareConnectivityObserver
 import org.evoionosp.abstrak.data.download.local.dao.TrackDownloadDao
 import org.evoionosp.abstrak.data.library.local.dao.LibraryDao
 import org.evoionosp.abstrak.data.library.local.dao.LibrarySyncStateDao
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
+import org.evoionosp.abstrak.data.network.ServerReachabilityTracker
+import org.evoionosp.abstrak.data.network.SystemHostResolver
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
+import org.evoionosp.abstrak.domain.server.ServerReachability
+import org.evoionosp.abstrak.domain.server.localnetwork.DeviceNetworks
+import org.evoionosp.abstrak.domain.server.localnetwork.HostResolver
+import org.evoionosp.abstrak.domain.server.localnetwork.LocalNetworkAccess
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -32,6 +40,18 @@ abstract class ConnectivityModule {
     @Singleton
     @Named(OfflineAwareConnectivityObserver.DEVICE_NETWORK)
     abstract fun bindDeviceNetworkObserver(impl: AndroidConnectivityObserver): ConnectivityObserver
+
+    @Binds
+    abstract fun bindServerReachability(impl: ServerReachabilityTracker): ServerReachability
+
+    @Binds
+    abstract fun bindLocalNetworkAccess(impl: LocalNetworkGate): LocalNetworkAccess
+
+    @Binds
+    abstract fun bindDeviceNetworks(impl: AndroidDeviceNetworks): DeviceNetworks
+
+    @Binds
+    abstract fun bindHostResolver(impl: SystemHostResolver): HostResolver
 }
 
 @Module
@@ -53,7 +73,7 @@ object LocalDataModule {
     fun provideAudiobookDetailDao(database: AbstrakDatabase): AudiobookDetailDao = database.audiobookDetailDao()
 
     @Provides
-    fun provideContinueListeningDao(database: AbstrakDatabase): ContinueListeningDao = database.continueListeningDao()
+    fun provideBookProgressDao(database: AbstrakDatabase): BookProgressDao = database.bookProgressDao()
 
     @Provides
     fun providePendingProgressDao(database: AbstrakDatabase): PendingProgressDao = database.pendingProgressDao()

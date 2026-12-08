@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -27,12 +28,14 @@ import org.evoionosp.abstrak.presentation.settings.NowPlayingSettingsRoute
 import org.evoionosp.abstrak.presentation.settings.PreferencesRoute
 import org.evoionosp.abstrak.presentation.settings.ProfileRoute
 import org.evoionosp.abstrak.presentation.settings.ProfileSheetRoute
+import org.evoionosp.abstrak.presentation.settings.ReportBugRoute
 import org.evoionosp.abstrak.presentation.settings.ServerConnectionRoute
 import org.evoionosp.abstrak.presentation.settings.SettingsUiState
 import org.evoionosp.abstrak.presentation.settings.StorageDownloadsRoute
-import org.evoionosp.abstrak.presentation.splash.CatalogBootstrapErrorScreen
+import org.evoionosp.abstrak.presentation.splash.CatalogBootstrapErrorRoute
 import org.evoionosp.abstrak.presentation.splash.SplashUiState
-import org.evoionosp.abstrak.presentation.splash.StartupDestination
+import org.evoionosp.abstrak.presentation.splash.StartupAction
+import org.evoionosp.abstrak.presentation.splash.StartupState
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 
 @Composable
@@ -65,80 +68,77 @@ internal fun AbstrakNavHost(
         composable(route = AppRoute.Auth.route) {
             AuthRoute(
                 modifier = Modifier,
-                onOpenSettings = { navController.navigate(AppRoute.Preferences.route) },
-                onOpenServerConnection = { navController.navigate(AppRoute.ServerConnection.route) },
+                onOpenSettings = dropUnlessResumed { navController.navigate(AppRoute.Preferences.route) },
+                onOpenServerConnection = dropUnlessResumed { navController.navigate(AppRoute.ServerConnection.route) },
             )
         }
         composable(route = AppRoute.Home.route) {
-            val startupDestination =
-                splashState.startupDestination as? StartupDestination.Home
-                    ?: return@composable
+            if (splashState.startup !is StartupState.Ready) return@composable
             HomeRoute(
                 onOpenProfile = { showProfileSheet = true },
                 onSessionExpired = { navController.navigateToAuthRoot() },
                 bottomBarPadding = contentPadding.calculateBottomPadding(),
-                onOpenAudiobook = onOpenAudiobook,
+                onOpenAudiobook = onOpenAudiobook.dropUnlessResumed(),
                 onOpenPlayer = onOpenPlayer,
                 modifier = Modifier,
             )
         }
         composable(route = AppRoute.Library.route) {
-            val startupDestination =
-                splashState.startupDestination as? StartupDestination.Home
-                    ?: return@composable
+            if (splashState.startup !is StartupState.Ready) return@composable
             LibraryRoute(
                 onOpenProfile = { showProfileSheet = true },
                 onSessionExpired = { navController.navigateToAuthRoot() },
                 bottomBarPadding = contentPadding.calculateBottomPadding(),
-                onOpenAudiobook = onOpenAudiobook,
+                onOpenAudiobook = onOpenAudiobook.dropUnlessResumed(),
                 modifier = Modifier,
             )
         }
         composable(route = AppRoute.Downloads.route) {
-            if (splashState.startupDestination !is StartupDestination.Home) return@composable
+            if (splashState.startup !is StartupState.Ready) return@composable
             DownloadsRoute(
-                onOpenStorageSettings = { navController.navigate(AppRoute.StorageDownloads.route) },
-                onOpenAudiobook = onOpenAudiobook,
+                onOpenStorageSettings = dropUnlessResumed { navController.navigate(AppRoute.StorageDownloads.route) },
+                onOpenAudiobook = onOpenAudiobook.dropUnlessResumed(),
                 bottomBarPadding = contentPadding.calculateBottomPadding(),
                 modifier = Modifier,
             )
         }
         composable(route = AppRoute.Search.route) {
-            if (splashState.startupDestination !is StartupDestination.Home) return@composable
+            if (splashState.startup !is StartupState.Ready) return@composable
             SearchRoute(
-                onOpenSettings = { navController.navigate(AppRoute.Preferences.route) },
-                onOpenAudiobook = onOpenAudiobook,
+                onOpenSettings = dropUnlessResumed { navController.navigate(AppRoute.Preferences.route) },
+                onOpenAudiobook = onOpenAudiobook.dropUnlessResumed(),
                 bottomBarPadding = contentPadding.calculateBottomPadding(),
                 modifier = Modifier,
             )
         }
         composable(route = AppRoute.CatalogError.route) {
-            val startupDestination =
-                splashState.startupDestination as? StartupDestination.CatalogLoadError
-                    ?: return@composable
-            CatalogBootstrapErrorScreen(
-                error = startupDestination.error,
+            val startup = splashState.startup as? StartupState.CatalogLoadError ?: return@composable
+            CatalogBootstrapErrorRoute(
+                error = startup.error,
                 onRetry = onRetryCatalogBootstrap,
                 onLogout = onLogout,
                 modifier = Modifier,
                 isOfflineMode = splashState.isOfflineMode,
                 onTurnOffOfflineMode = onTurnOffOfflineMode,
+                isLoadingCatalog = StartupAction.LOAD_CATALOG in splashState.runningActions,
+                isLoggingOut = StartupAction.LOG_OUT in splashState.runningActions,
             )
         }
         composable(route = AppRoute.Preferences.route) {
             PreferencesRoute(
-                onBackClick = { navController.popBackStack() },
-                onOpenAppearance = { navController.navigate(AppRoute.Appearance.route) },
-                onOpenNowPlaying = { navController.navigate(AppRoute.NowPlayingSettings.route) },
-                onOpenServerConnection = { navController.navigate(AppRoute.ServerConnection.route) },
-                onOpenStorageDownloads = { navController.navigate(AppRoute.StorageDownloads.route) },
+                onBackClick = dropUnlessResumed { navController.navigateBack() },
+                onOpenAppearance = dropUnlessResumed { navController.navigate(AppRoute.Appearance.route) },
+                onOpenNowPlaying = dropUnlessResumed { navController.navigate(AppRoute.NowPlayingSettings.route) },
+                onOpenServerConnection = dropUnlessResumed { navController.navigate(AppRoute.ServerConnection.route) },
+                onOpenStorageDownloads = dropUnlessResumed { navController.navigate(AppRoute.StorageDownloads.route) },
+                onOpenReportBug = dropUnlessResumed { navController.navigate(AppRoute.ReportBug.route) },
                 miniTrailPadding = miniTrailPadding,
                 modifier = Modifier,
             )
         }
         composable(route = AppRoute.Profile.route) {
             ProfileRoute(
-                onBackClick = { navController.popBackStack() },
+                onBackClick = dropUnlessResumed { navController.navigateBack() },
                 onLoggedOut = { navController.navigateToAuthRoot() },
                 miniTrailPadding = miniTrailPadding,
                 modifier = Modifier,
@@ -147,7 +147,7 @@ internal fun AbstrakNavHost(
         composable(route = AppRoute.Appearance.route) {
             AppearanceSettingsScreen(
                 settingsState = settingsState,
-                onBackClick = { navController.popBackStack() },
+                onBackClick = dropUnlessResumed { navController.navigateBack() },
                 onAction = onAppearanceAction,
                 miniTrailPadding = miniTrailPadding,
                 modifier = Modifier,
@@ -155,21 +155,28 @@ internal fun AbstrakNavHost(
         }
         composable(route = AppRoute.NowPlayingSettings.route) {
             NowPlayingSettingsRoute(
-                onBackClick = { navController.popBackStack() },
+                onBackClick = dropUnlessResumed { navController.navigateBack() },
                 miniTrailPadding = miniTrailPadding,
                 modifier = Modifier,
             )
         }
         composable(route = AppRoute.ServerConnection.route) {
             ServerConnectionRoute(
-                onBackClick = { navController.popBackStack() },
+                onBackClick = dropUnlessResumed { navController.navigateBack() },
                 miniTrailPadding = miniTrailPadding,
                 modifier = Modifier,
             )
         }
         composable(route = AppRoute.StorageDownloads.route) {
             StorageDownloadsRoute(
-                onBackClick = { navController.popBackStack() },
+                onBackClick = dropUnlessResumed { navController.navigateBack() },
+                miniTrailPadding = miniTrailPadding,
+                modifier = Modifier,
+            )
+        }
+        composable(route = AppRoute.ReportBug.route) {
+            ReportBugRoute(
+                onBackClick = dropUnlessResumed { navController.navigateBack() },
                 miniTrailPadding = miniTrailPadding,
                 modifier = Modifier,
             )
@@ -183,7 +190,7 @@ internal fun AbstrakNavHost(
                 ),
         ) {
             BookDetailsRoute(
-                onBackClick = { navController.popBackStack() },
+                onBackClick = dropUnlessResumed { navController.navigateBack() },
                 onOpenPlayer = onOpenPlayer,
                 miniTrailPadding = miniTrailPadding,
                 themeFromCover = settingsState.useCoverTheme,
@@ -195,11 +202,11 @@ internal fun AbstrakNavHost(
             onDismiss = { showProfileSheet = false },
             onOpenProfile = {
                 showProfileSheet = false
-                navController.navigate(AppRoute.Profile.route)
+                navController.navigateIfResumed(AppRoute.Profile.route)
             },
             onOpenPreferences = {
                 showProfileSheet = false
-                navController.navigate(AppRoute.Preferences.route)
+                navController.navigateIfResumed(AppRoute.Preferences.route)
             },
         )
     }

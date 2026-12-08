@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.designsystem.component.header.CollapsingTitleBarHeight
@@ -76,6 +77,14 @@ internal fun SettingsScaffold(
 @Composable
 internal fun SettingsIntro(
     text: String,
+    modifier: Modifier = Modifier,
+) {
+    SettingsIntro(text = AnnotatedString(text), modifier = modifier)
+}
+
+@Composable
+internal fun SettingsIntro(
+    text: AnnotatedString,
     modifier: Modifier = Modifier,
 ) {
     Text(

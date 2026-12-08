@@ -1,69 +1,69 @@
 package org.evoionosp.abstrak.presentation.bookdetails
-
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Dp
+import android.content.Context
 import coil.Coil
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import coil.size.Precision
 import coil.size.Scale
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Named
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
+import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.presentation.ui.book.bookCoverBackdropRequest
+import org.evoionosp.abstrak.presentation.ui.cover.prepareCoverColorsOnDevice
 import org.evoionosp.abstrak.presentation.ui.image.CoverArt
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
-import org.evoionosp.abstrak.presentation.ui.image.authorizedImageRequest
 
-/** How long the page waits for its cover before showing anyway and finishing in place. */
-internal const val BOOK_DETAILS_READY_TIMEOUT_MILLIS = 3_000L
+/**
+ * Whether Book Details can open on a book in full, from the device alone: what the page draws of the book read
+ * ([BookDetailsSnapshot]), the device's copies of the cover and its backdrop decoded as the page asks for them, and the
+ * cover's colors when the page takes them from it. Never the network: what the device doesn't have settles in place
+ * once the page is open.
+ */
+@Singleton
+class BookDetailsReadiness
+    @Inject
+    constructor(
+        private val snapshot: BookDetailsSnapshot,
+        private val appSettingsStore: AppSettingsStore,
+        @ApplicationContext private val context: Context,
+        @param:Named("default") private val defaultDispatcher: CoroutineDispatcher,
+    ) {
+        /** Returns once [book]'s page can draw it in full; [coverPx] is the size of its cover in this window. */
+        suspend fun prepare(
+            book: Audiobook,
+            coverPx: Int,
+        ) {
+            val cover = CoverArt(url = book.coverUrl, title = book.title, author = book.author)
+            coroutineScope {
+                launch { snapshot.read(book) }
+                launch { decodeOnDevice(cover, coverPx) }
+                launch {
+                    val settings = appSettingsStore.settings.first()
+                    if (settings.useCoverTheme) prepareCoverColorsOnDevice(context, cover, settings, defaultDispatcher)
+                }
+            }
+        }
 
-@Composable
-internal fun rememberPageReady(
-    key: Any,
-    colorsSettled: Boolean,
-    loadImages: suspend () -> Unit,
-    timeoutMillis: Long = BOOK_DETAILS_READY_TIMEOUT_MILLIS,
-): Boolean {
-    var imagesLoaded by remember(key) { mutableStateOf(false) }
-    var timedOut by remember(key) { mutableStateOf(false) }
-    val load by rememberUpdatedState(loadImages)
-    LaunchedEffect(key) {
-        load()
-        imagesLoaded = true
-    }
-    LaunchedEffect(key) {
-        delay(timeoutMillis)
-        timedOut = true
-    }
-    return (imagesLoaded && colorsSettled) || timedOut
-}
-
-/** Preloads the cover and backdrop as the page's images will request them, so both draw on the first frame. */
-@Composable
-internal fun rememberBookImagesLoader(
-    audiobook: Audiobook,
-    coverSize: Dp,
-): suspend () -> Unit {
-    val context = LocalContext.current
-    val accessToken = LocalAccessToken.current
-    val coverPx = with(LocalDensity.current) { coverSize.roundToPx() }
-    return remember(audiobook.coverUrl, audiobook.title, audiobook.author, accessToken, coverPx) {
-        {
+        /** Puts the device's copies of the cover and its backdrop in the memory cache as the page's images ask for them. */
+        private suspend fun decodeOnDevice(
+            cover: CoverArt,
+            coverPx: Int,
+        ) {
+            if (cover.url.isBlank()) return
             val loader = Coil.imageLoader(context)
-            val cover = CoverArt(url = audiobook.coverUrl, title = audiobook.title, author = audiobook.author)
             coroutineScope {
                 launch {
                     loader.execute(
-                        authorizedImageRequest(context, accessToken, cover)
-                            .newBuilder()
+                        ImageRequest
+                            .Builder(context)
+                            .data(cover.url)
+                            .networkCachePolicy(CachePolicy.DISABLED)
                             .size(coverPx, coverPx)
                             // as the cropping cover image asks for it
                             .scale(Scale.FILL)
@@ -71,8 +71,16 @@ internal fun rememberBookImagesLoader(
                             .build(),
                     )
                 }
-                launch { loader.execute(bookCoverBackdropRequest(context, accessToken, cover)) }
+                launch {
+                    loader.execute(
+                        // the device's own copy needs no token
+                        bookCoverBackdropRequest(context, accessToken = "", cover)
+                            .newBuilder()
+                            .data(cover.url)
+                            .networkCachePolicy(CachePolicy.DISABLED)
+                            .build(),
+                    )
+                }
             }
         }
     }
-}

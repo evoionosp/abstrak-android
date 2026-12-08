@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.icon.PlayingEqualizerIcon
+import org.evoionosp.abstrak.presentation.designsystem.component.sheet.SheetNotice
 import org.evoionosp.abstrak.presentation.designsystem.component.sheet.SurfaceBottomSheet
 import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadAction
 import org.evoionosp.abstrak.presentation.ui.download.DownloadIconButton
@@ -31,7 +32,10 @@ import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
 
 private val SheetHorizontalPadding = 24.dp
 
-/** [currentChapterIndex] is -1 for a book not started. */
+/**
+ * [currentChapterIndex] is -1 for a book not started. Where the chapters can't play or download now, as offline,
+ * [canPlay] or [canDownload] is false, and [notice] says why over the list.
+ */
 @Composable
 fun ChaptersSheet(
     chapters: List<AudiobookChapter>,
@@ -43,6 +47,9 @@ fun ChaptersSheet(
     onChapterClick: (AudiobookChapter) -> Unit,
     onDownloadAction: (ChapterDownloadAction) -> Unit,
     onDismiss: () -> Unit,
+    notice: String? = null,
+    canPlay: Boolean = true,
+    canDownload: Boolean = true,
 ) {
     SurfaceBottomSheet(
         onDismiss = onDismiss,
@@ -52,6 +59,7 @@ fun ChaptersSheet(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.Start,
     ) {
+        notice?.let { SheetNotice(text = it, modifier = Modifier.padding(horizontal = SheetHorizontalPadding)) }
         if (chapters.isEmpty()) {
             Text(
                 text = stringResource(R.string.chapters_empty),
@@ -68,6 +76,8 @@ fun ChaptersSheet(
                 chapterDownloads = chapterDownloads,
                 onChapterClick = onChapterClick,
                 onDownloadAction = onDownloadAction,
+                canPlay = canPlay,
+                canDownload = canDownload,
             )
         }
     }
@@ -82,6 +92,8 @@ private fun ChaptersList(
     chapterDownloads: List<DownloadUiState>,
     onChapterClick: (AudiobookChapter) -> Unit,
     onDownloadAction: (ChapterDownloadAction) -> Unit,
+    canPlay: Boolean,
+    canDownload: Boolean,
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(listState) {
@@ -110,6 +122,7 @@ private fun ChaptersList(
                 onPlay = { onChapterClick(chapter) },
                 contentPadding = ChapterRowDefaults.contentPadding(horizontal = SheetHorizontalPadding),
                 supporting = if (isCurrent) currentProgress else null,
+                enabled = canPlay,
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (isCurrent) {
@@ -121,6 +134,7 @@ private fun ChaptersList(
                             onDownload = { onDownloadAction(ChapterDownloadAction.Download(index)) },
                             onCancel = { onDownloadAction(ChapterDownloadAction.Cancel(index)) },
                             onDelete = { onDownloadAction(ChapterDownloadAction.Delete(index)) },
+                            downloadEnabled = canDownload,
                         )
                     }
                 },

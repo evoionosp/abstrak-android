@@ -1,4 +1,5 @@
 package org.evoionosp.abstrak.data.download.work
+import android.util.Log
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -15,6 +16,7 @@ import org.evoionosp.abstrak.data.download.file.DownloadFileStore
 import org.evoionosp.abstrak.data.download.local.dao.TrackDownloadDao
 import org.evoionosp.abstrak.data.download.remote.RemoteFileDownloader
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
+import org.evoionosp.abstrak.data.test.CapturingTree
 import org.evoionosp.abstrak.data.test.MockWebServerRule
 import org.evoionosp.abstrak.data.test.TestDatabase
 import org.evoionosp.abstrak.data.test.testTrackDownloadEntity
@@ -31,6 +33,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import timber.log.Timber
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -45,8 +48,11 @@ class TrackBatchDownloaderTest {
     private lateinit var fileStore: DownloadFileStore
     private lateinit var batcher: TrackBatchDownloader
 
+    private val logged = CapturingTree()
+
     @Before
     fun setUp() {
+        Timber.plant(logged)
         database = TestDatabase.create()
         dao = database.trackDownloadDao()
         fileStore = DownloadFileStore(tempDir.root)
@@ -64,6 +70,7 @@ class TrackBatchDownloaderTest {
     @After
     fun tearDown() {
         database.close()
+        Timber.uproot(logged)
     }
 
     private fun ioBatcher(bookLocks: DownloadBookLocks = DownloadBookLocks()) =
@@ -137,6 +144,10 @@ class TrackBatchDownloaderTest {
             assertEquals("second-track-bytes", fileStore.trackFile("book-1", 1, "mp3").readText())
             assertEquals(listOf(0 to 2, 1 to 2, 2 to 2), started)
             assertEquals("Bearer tok", server.takeRequest().getHeader("Authorization"))
+            assertEquals(
+                listOf("Download finished: track 0 of book-1", "Download finished: track 1 of book-1"),
+                logged.entries.filter { it.priority == Log.INFO }.map { it.message },
+            )
         }
 
     @Test
@@ -267,6 +278,20 @@ class TrackBatchDownloaderTest {
                 ) { _, _ -> }
             assertEquals(BatchResult(retryNeeded = false, aborted = false), result)
             assertEquals(DownloadStatus.FAILED.name, dao.getTrack("book-1", 0)?.status)
+            assertEquals(
+                listOf("Track 0 of book-1 failed after 6 attempts: Network"),
+                logged.entries.filter { it.priority == Log.WARN }.map { it.message },
+            )
+        }
+
+    @Test
+    fun `a network failure with retries left logs no warning`() =
+        runTest {
+            seedCatalog()
+            database.audiobookDetailDao().upsertTracks(listOf(trackEntity(0, "http://127.0.0.1:9/file0")))
+            dao.upsert(testTrackDownloadEntity(trackIndex = 0))
+            batcher.downloadBatch("book-1", listOf(0), tokenProvider = { "tok" }, runAttemptCount = 4) { _, _ -> }
+            assertTrue(logged.entries.none { it.priority >= Log.WARN })
         }
 
     @Test

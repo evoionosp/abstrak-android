@@ -1,19 +1,23 @@
 package org.evoionosp.abstrak.data.session
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import app.cash.turbine.test
 import java.util.Base64
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.data.test.CapturingTree
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import timber.log.Timber
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -28,6 +32,33 @@ class SessionDataStoreTest {
     fun tearDown() {
         preferences().edit().clear().commit()
     }
+
+    @Test
+    fun `each change of session leaves a breadcrumb, with no username or token`() =
+        runTest {
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                val store = newStore()
+                val first = store.saveSession(session(accessToken = "first"))
+                val second = session(accessToken = "second")
+                store.replaceSessionIfCurrent(expected = first, session = second)
+                store.replaceSessionIfCurrent(expected = first, session = session(accessToken = "late"))
+                store.clearSessionIfCurrent(store.session.first()!!)
+                store.saveSession(session(accessToken = "third"))
+                store.clearSession()
+                val breadcrumbs = logged.entries.map { it.message }
+                assertEquals(
+                    listOf("Signed in", "Session refreshed", "Session expired: it couldn't be refreshed", "Signed in", "Signed out"),
+                    breadcrumbs,
+                )
+                assertTrue(logged.entries.all { it.priority == Log.INFO })
+            } finally {
+                Timber.uproot(logged)
+            }
+        }
+
+    private fun session(accessToken: String) =
+        LoginSession(accessToken = accessToken, refreshToken = "refresh", userId = "user1", username = "shubh", baseUrl = "https://host")
 
     @Test
     fun `saveSession persists tokens and derives expiry from the jwt`() =

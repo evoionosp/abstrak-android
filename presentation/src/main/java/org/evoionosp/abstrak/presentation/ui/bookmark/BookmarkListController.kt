@@ -12,9 +12,12 @@ import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
+import org.evoionosp.abstrak.presentation.ui.action.InFlightActions
+import org.evoionosp.abstrak.presentation.ui.message.ShownErrors
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarAction
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 import org.evoionosp.abstrak.presentation.ui.message.UiText
+import timber.log.Timber
 
 data class BookmarkListState(
     val bookmarks: List<Bookmark> = emptyList(),
@@ -29,6 +32,7 @@ class BookmarkListController(
 ) {
     private val renaming = MutableStateFlow<Bookmark?>(null)
     private val feedback = MutableSharedFlow<SnackbarMessage>(extraBufferCapacity = 8)
+    private val actions = InFlightActions<Change>(scope)
 
     /** For [ShowBookmarkMessages]; a message no one shows then is dropped, not shown later out of context. */
     val messages: Flow<SnackbarMessage> = feedback.asSharedFlow()
@@ -49,11 +53,13 @@ class BookmarkListController(
         title: String,
     ) {
         renaming.value = null
-        scope.launch { reportingFailure { interactions.rename(bookmark, title) } }
+        actions.launch(Change.Rename(bookmark.audiobookId, bookmark.timeSeconds)) {
+            reportingFailure { interactions.rename(bookmark, title) }
+        }
     }
 
     fun delete(bookmark: Bookmark) {
-        scope.launch {
+        actions.launch(Change.Delete(bookmark.audiobookId, bookmark.timeSeconds)) {
             if (!reportingFailure { interactions.delete(bookmark) }) return@launch
             show(
                 SnackbarMessage(
@@ -75,7 +81,9 @@ class BookmarkListController(
             true
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Timber.w(e, "A bookmark change wasn't saved")
+            ShownErrors.error("NOT_SAVED", "Bookmark change")
             show(SnackbarMessage(UiText.Resource(R.string.bookmark_not_saved), SnackbarType.ERROR))
             false
         }
@@ -88,5 +96,18 @@ class BookmarkListController(
     /** Sends bookmark changes and reads ones made elsewhere; offline, the background sync takes over. */
     fun refresh() {
         scope.launch { interactions.refresh() }
+    }
+
+    /** A bookmark is known by its book and second, which a rename keeps. */
+    private sealed interface Change {
+        data class Rename(
+            val audiobookId: String,
+            val timeSeconds: Double,
+        ) : Change
+
+        data class Delete(
+            val audiobookId: String,
+            val timeSeconds: Double,
+        ) : Change
     }
 }

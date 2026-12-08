@@ -35,4 +35,6 @@ interface AppSettingsStore {
     suspend fun setSkipBackwardSeconds(seconds: Int)
 
     suspend fun setSkipForwardSeconds(seconds: Int)
+
+    suspend fun setMediaButtonsSkipChapters(enabled: Boolean)
 }

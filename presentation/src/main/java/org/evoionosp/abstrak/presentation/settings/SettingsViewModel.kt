@@ -5,6 +5,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -16,17 +17,20 @@ import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.presentation.designsystem.theme.ColorPalette
 import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
 import org.evoionosp.abstrak.presentation.designsystem.theme.ThemePreference
+import org.evoionosp.abstrak.presentation.ui.settings.AppSettingsSnapshot
 
 @HiltViewModel
 class SettingsViewModel
     @Inject
     constructor(
         private val appSettingsStore: AppSettingsStore,
+        snapshot: AppSettingsSnapshot,
     ) : ViewModel() {
         private val appIconChanges = Mutex()
 
         val uiState: StateFlow<SettingsUiState> =
-            appSettingsStore.settings
+            snapshot.settings
+                .filterNotNull()
                 .map { settings ->
                     SettingsUiState(
                         themePreference = ThemePreference.fromName(settings.themePreference),

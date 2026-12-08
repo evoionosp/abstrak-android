@@ -9,6 +9,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.R
 
@@ -37,7 +39,8 @@ fun ConfirmDialog(
             ) {
                 if (inProgress) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
+                        // TalkBack still hears what the button does while it works
+                        modifier = Modifier.size(18.dp).semantics { contentDescription = confirmLabel },
                         strokeWidth = 2.dp,
                         color = confirmColor,
                     )

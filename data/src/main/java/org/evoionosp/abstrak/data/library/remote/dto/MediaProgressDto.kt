@@ -1,7 +1,21 @@
 package org.evoionosp.abstrak.data.library.remote.dto
 import com.google.gson.annotations.SerializedName
 
+/** What `GET /api/me` says of the user: the progress of everything they have started, with its record each. */
+data class MeProgressDto(
+    @SerializedName("mediaProgress")
+    val mediaProgress: List<MediaProgressDto>? = null,
+)
+
+/** A progress record as Audiobookshelf sends it; its `lastUpdate` is when the record was last updated. */
 data class MediaProgressDto(
+    @SerializedName("libraryItemId")
+    val libraryItemId: String? = null,
+    /** Set for a podcast episode's record, which isn't a book's. */
+    @SerializedName("episodeId")
+    val episodeId: String? = null,
+    @SerializedName("mediaItemType")
+    val mediaItemType: String? = null,
     @SerializedName("currentTime")
     val currentTime: Double? = null,
     @SerializedName("duration")
@@ -14,6 +28,9 @@ data class MediaProgressDto(
     val lastUpdate: Long? = null,
     @SerializedName("finishedAt")
     val finishedAt: Long? = null,
+    /** Taken off Continue Listening; the server puts it back once the place moves. */
+    @SerializedName("hideFromContinueListening")
+    val hideFromContinueListening: Boolean? = null,
 )
 
 data class UpdateProgressRequestDto(

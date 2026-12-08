@@ -7,13 +7,13 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import org.evoionosp.abstrak.data.audiobook.local.dao.AudiobookDao
 import org.evoionosp.abstrak.data.audiobook.local.dao.AudiobookDetailDao
-import org.evoionosp.abstrak.data.audiobook.local.dao.ContinueListeningDao
+import org.evoionosp.abstrak.data.audiobook.local.dao.BookProgressDao
 import org.evoionosp.abstrak.data.audiobook.local.dao.PendingProgressDao
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookChapterEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookDetailEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookTrackEntity
-import org.evoionosp.abstrak.data.audiobook.local.entity.ContinueListeningEntity
+import org.evoionosp.abstrak.data.audiobook.local.entity.BookProgressEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.PendingProgressEntity
 import org.evoionosp.abstrak.data.bookmark.local.BookmarkDao
 import org.evoionosp.abstrak.data.bookmark.local.BookmarkEntity
@@ -31,13 +31,13 @@ import org.evoionosp.abstrak.data.library.local.entity.LibrarySyncStateEntity
         AudiobookDetailEntity::class,
         AudiobookChapterEntity::class,
         AudiobookTrackEntity::class,
-        ContinueListeningEntity::class,
+        BookProgressEntity::class,
         PendingProgressEntity::class,
         LibrarySyncStateEntity::class,
         TrackDownloadEntity::class,
         BookmarkEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 @TypeConverters(StringListConverters::class)
@@ -48,7 +48,7 @@ abstract class AbstrakDatabase : RoomDatabase() {
 
     abstract fun audiobookDetailDao(): AudiobookDetailDao
 
-    abstract fun continueListeningDao(): ContinueListeningDao
+    abstract fun bookProgressDao(): BookProgressDao
 
     abstract fun pendingProgressDao(): PendingProgressDao
 
@@ -61,7 +61,7 @@ abstract class AbstrakDatabase : RoomDatabase() {
     internal companion object {
         const val NAME = "abstrak.db"
 
-        val MIGRATIONS: List<Migration> = emptyList()
+        val MIGRATIONS: List<Migration> = listOf(Migration1To2)
 
         /** A missing migration fails the open instead of wiping users' data; only a downgrade starts over. */
         fun build(context: Context): AbstrakDatabase =
@@ -70,6 +70,7 @@ abstract class AbstrakDatabase : RoomDatabase() {
                 .addMigrations(*MIGRATIONS.toTypedArray())
                 .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 .addCallback(InterruptedSyncReset)
+                .addCallback(DatabaseResetLog)
                 .build()
     }
 }

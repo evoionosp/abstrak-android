@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.data.download.repository
 import android.database.sqlite.SQLiteFullException
+import android.util.Log
 import app.cash.turbine.test
 import io.mockk.every
 import io.mockk.mockk
@@ -22,6 +23,7 @@ import org.evoionosp.abstrak.data.download.local.dao.TrackDownloadDao
 import org.evoionosp.abstrak.data.download.work.DownloadWorkScheduler
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.storage.StorageMeter
+import org.evoionosp.abstrak.data.test.CapturingTree
 import org.evoionosp.abstrak.data.test.FakeDownloadWorkScheduler
 import org.evoionosp.abstrak.data.test.TestDatabase
 import org.evoionosp.abstrak.data.test.testTrackDownloadEntity
@@ -40,6 +42,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import timber.log.Timber
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -122,6 +125,29 @@ class DownloadRepositoryImplTest {
                 listOf(FakeDownloadWorkScheduler.Scheduled("book-1", listOf(1, 2), false)),
                 scheduler.scheduled,
             )
+        }
+
+    @Test
+    fun `queueing, cancelling and deleting downloads leave breadcrumbs by book and track`() =
+        runTest {
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                repository.enqueueTracks("book-1", listOf(0, 1), wifiOnly = true)
+                repository.cancelTracks("book-1", listOf(1))
+                repository.cancelBook("book-1")
+                repository.deleteBook("book-1")
+                assertEquals(
+                    listOf(
+                        "Downloads queued: tracks [0, 1] of book-1, on Wi-Fi only",
+                        "Downloads cancelled: tracks [1] of book-1",
+                        "Downloads cancelled: tracks [0] of book-1",
+                        "Downloads deleted: book-1",
+                    ),
+                    logged.entries.filter { it.priority == Log.INFO }.map { it.message },
+                )
+            } finally {
+                Timber.uproot(logged)
+            }
         }
 
     @Test

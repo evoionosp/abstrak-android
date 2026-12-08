@@ -15,6 +15,7 @@ import org.evoionosp.abstrak.domain.library.sync.LibrarySyncPolicy
 import org.evoionosp.abstrak.domain.library.sync.SyncFreshness
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.theme.extendedColors
+import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailability
 
 enum class LibrarySyncTone {
     OFFLINE,
@@ -48,6 +49,26 @@ data class LibrarySyncStatusModel(
     val tone: LibrarySyncTone,
     val label: LibrarySyncLabel,
 )
+
+/** What the cloud on Home and the Library tab speaks of: nothing while [Unknown], so it never flashes "Not synced yet". */
+sealed interface SyncIndicator {
+    /** The library's sync isn't read yet, or there's no library to speak of. */
+    data object Unknown : SyncIndicator
+
+    data class Known(
+        val status: SyncStatus,
+    ) : SyncIndicator
+}
+
+/** Null while the sync status or the network isn't read yet: the cloud isn't drawn. */
+fun librarySyncStatusModel(
+    indicator: SyncIndicator,
+    availability: CatalogAvailability,
+    nowMillis: Long,
+): LibrarySyncStatusModel? =
+    (indicator as? SyncIndicator.Known)
+        ?.takeIf { availability.isKnown }
+        ?.let { librarySyncStatusModel(it.status, availability.isOnline, nowMillis) }
 
 /** Offline, the status is neutral whatever the last sync, since nothing can sync. */
 fun librarySyncStatusModel(

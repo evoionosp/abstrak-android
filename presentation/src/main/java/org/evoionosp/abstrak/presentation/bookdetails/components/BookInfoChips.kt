@@ -32,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsUiState
+import org.evoionosp.abstrak.presentation.bookdetails.DetailsState
 import org.evoionosp.abstrak.presentation.ui.format.formatStorageSize
 
 @Composable
@@ -94,6 +95,7 @@ internal fun BookInfoChips(
         }
         info.genres.forEach { InfoChip(icon = Icons.Rounded.Sell, label = it) }
         info.language?.let { InfoChip(icon = Icons.Rounded.Language, label = it) }
+        if (state.details == DetailsState.LOADING) DetailChipPlaceholders()
     }
 }
 

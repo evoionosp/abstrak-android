@@ -71,12 +71,16 @@ It is written in Kotlin with Jetpack Compose and Material 3 Expressive, and runs
 - See a book's description, credits, series, chapters and bookmarks, in its cover's colors.
 - Mark a book finished or reset its progress.
 - Listen in the background, with notification, lock-screen, headset and Bluetooth controls.
+- Your last book stays ready after the app closes, to resume from the app, a headset or the system's media controls.
 - Jump between chapters, play at 0.5x to 4x, set a sleep timer and pick your skip lengths.
-- Your progress syncs with your server, even when you listen offline.
+- The notification, headphones and car skip by your skip lengths too, or by chapter if you prefer.
+- Your progress syncs with your server, even when you listen offline. Where you are in every book, whether you finished it, and each library's Continue Listening show at once, offline too. Play starts at once, and catches up with where you listened on another device.
 - Add bookmarks in one tap from Now Playing or the notification; they sync too.
 - Download whole books or single chapters, and switch to offline mode when you need it.
 - Make it yours with color palettes, contrast levels, a pure-black dark theme and app icons.
 - Works behind a reverse proxy, with custom headers and client certificates.
+- Reaches a server on your home network; on Android 17 it asks for local network access to do so.
+- Report a bug from Settings, with a diagnostics file you choose to share.
 
 ## Roadmap
 

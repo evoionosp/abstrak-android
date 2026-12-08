@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.presentation.designsystem.theme.COLOR_SCHEME_ANIMATION_MILLIS
 import org.evoionosp.abstrak.presentation.designsystem.theme.colorMode
+import org.evoionosp.abstrak.presentation.ui.cover.cachedCoverColorScheme
 import org.evoionosp.abstrak.presentation.ui.cover.coverColorScheme
 import org.evoionosp.abstrak.presentation.ui.cover.rememberArtColors
 import org.evoionosp.abstrak.presentation.ui.image.CoverArt
@@ -33,7 +34,16 @@ internal fun rememberPlayerColorScheme(
             ),
         )
     val coverScheme by produceState<ColorScheme?>(
-        initialValue = null,
+        // prepared ahead of a first frame (NowPlayingReadiness), so it draws in the cover's colors at once
+        initialValue =
+            art?.takeIf { themeFromCover }?.let {
+                cachedCoverColorScheme(
+                    it,
+                    colorMode.isDark,
+                    colorMode.contrastLevel,
+                    isAmoled = colorMode.moonlessNight,
+                )
+            },
         art,
         themeFromCover,
         colorMode.isDark,

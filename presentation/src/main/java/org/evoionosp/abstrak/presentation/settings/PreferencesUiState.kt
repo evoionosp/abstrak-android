@@ -13,6 +13,8 @@ sealed interface PreferencesAction {
 
     data object OpenStorageDownloads : PreferencesAction
 
+    data object OpenReportBug : PreferencesAction
+
     data class SearchAllLibrariesChange(
         val enabled: Boolean,
     ) : PreferencesAction

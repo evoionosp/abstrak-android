@@ -5,6 +5,7 @@ import javax.inject.Named
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.audiobook.usecase.ProgressSaveResult
 import org.evoionosp.abstrak.domain.audiobook.usecase.SetBookPositionUseCase
@@ -37,7 +38,10 @@ class BookPlaceEditor
         @param:Named("application_scope") private val scope: CoroutineScope,
         @param:Named("main") private val mainDispatcher: CoroutineDispatcher,
     ) {
-        /** Acts for [signInKey] (an Undo's), else for whoever is signed in now; [onResult] runs on the main thread. */
+        /**
+         * Acts for [signInKey] (an Undo's), else for whoever is signed in now; [onResult] runs on the main thread.
+         * The job it returns is done once [onResult] has run.
+         */
         fun move(
             libraryId: String,
             audiobookId: String,
@@ -46,13 +50,13 @@ class BookPlaceEditor
             totalSeconds: Double?,
             signInKey: String? = null,
             onResult: (BookPlaceMove) -> Unit = {},
-        ) {
+        ): Job {
             if (playbackConnection.playbackState.value.audiobook
                     ?.id == audiobookId
             ) {
                 playbackConnection.stopWithoutSaving()
             }
-            scope.launch(mainDispatcher) {
+            return scope.launch(mainDispatcher) {
                 val forSignIn =
                     signInKey ?: getCurrentSession()?.signInKey
                         ?: return@launch onResult(BookPlaceMove(ProgressSaveResult.NOT_SAVED, null))

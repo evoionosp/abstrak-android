@@ -18,6 +18,7 @@ import coil.size.Scale
 import org.evoionosp.abstrak.presentation.ui.image.CoverArt
 import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.image.authorizedImageRequest
+import org.evoionosp.abstrak.presentation.ui.image.reloadRound
 
 /** The cover's pixels decoded this small and stretched out read as a soft blur, on any Android version. */
 private const val BACKDROP_PX = 12
@@ -32,9 +33,11 @@ fun BookCoverBackdrop(
 ) {
     val context = LocalContext.current
     val accessToken = LocalAccessToken.current
+    val cover = CoverArt(url = coverUrl, title = title, author = author)
+    val round = reloadRound(cover)
     val request =
-        remember(coverUrl, title, author, accessToken) {
-            bookCoverBackdropRequest(context, accessToken, CoverArt(url = coverUrl, title = title, author = author))
+        remember(cover, accessToken, round) {
+            bookCoverBackdropRequest(context, accessToken, cover, round)
         }
     Box(modifier = modifier) {
         AsyncImage(
@@ -61,8 +64,9 @@ internal fun bookCoverBackdropRequest(
     context: Context,
     accessToken: String,
     cover: CoverArt,
+    round: Int = 0,
 ): ImageRequest =
-    authorizedImageRequest(context, accessToken, cover)
+    authorizedImageRequest(context, accessToken, cover, round)
         .newBuilder()
         .size(BACKDROP_PX)
         // as its cropping image asks for it, so a copy loaded ahead is the one it draws

@@ -3,12 +3,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
-import org.evoionosp.abstrak.data.audiobook.local.entity.ContinueListeningEntity
+import org.evoionosp.abstrak.data.audiobook.local.entity.BookProgressEntity
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.local.entity.LibraryEntity
 import org.evoionosp.abstrak.data.test.TestDatabase
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,19 +50,20 @@ class LocalCatalogCleanerImplTest {
                     ),
                 ),
             )
-            database.continueListeningDao().upsert(
-                listOf(ContinueListeningEntity(audiobookId = "book-1", libraryId = "lib-1", progressLastUpdateMillis = 42L)),
+            database.bookProgressDao().upsert(
+                BookProgressEntity("book-1", 600.0, 3_600.0, 600.0 / 3_600.0, false, null, lastUpdateMillis = 42L),
             )
             LocalCatalogCleanerImpl(database, Dispatchers.Unconfined).clear()
             assertEquals(0, database.libraryDao().countLibraries())
             assertEquals(0, database.audiobookDao().countByLibraryId("lib-1"))
-            assertEquals(
-                0,
+            // the account's progress goes with it, at a logout as at a switch to another account
+            assertTrue(database.bookProgressDao().getAll().isEmpty())
+            assertTrue(
                 database
-                    .continueListeningDao()
-                    .observeContinueListening("lib-1")
+                    .bookProgressDao()
+                    .observeContinueListening("lib-1", limit = 50)
                     .first()
-                    .size,
+                    .isEmpty(),
             )
         }
 }

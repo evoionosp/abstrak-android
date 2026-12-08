@@ -1,14 +1,20 @@
 package org.evoionosp.abstrak.domain.testing
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookTrack
+import org.evoionosp.abstrak.domain.audiobook.model.LastBook
 import org.evoionosp.abstrak.domain.audiobook.model.PendingProgress
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
+import org.evoionosp.abstrak.domain.audiobook.playback.ProgressMerge
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
+import org.evoionosp.abstrak.domain.audiobook.repository.LastBookStore
 import org.evoionosp.abstrak.domain.audiobook.repository.PendingProgressStore
 import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSyncScheduler
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
@@ -22,6 +28,7 @@ import org.evoionosp.abstrak.domain.library.model.AudiobookLibrary
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.domain.library.repository.LibraryRepository
+import org.evoionosp.abstrak.domain.server.ServerReachability
 import org.evoionosp.abstrak.domain.server.model.ServerCheckResult
 import org.evoionosp.abstrak.domain.server.model.ServerStatus
 import org.evoionosp.abstrak.domain.server.repository.ServerRepository
@@ -41,6 +48,9 @@ class FakeLibraryRepository(
         private set
     val selectedLibraryIds = mutableListOf<String>()
 
+    /** Runs on each refresh, before it answers, so a test can have the server send libraries. */
+    var onRefresh: (() -> Unit)? = null
+
     override fun observeLibraries(): Flow<List<AudiobookLibrary>> = librariesFlow
 
     override fun observeSelectedLibrary(): Flow<AudiobookLibrary?> = selectedLibraryFlow
@@ -50,6 +60,7 @@ class FakeLibraryRepository(
         accessToken: String,
     ): DomainResult<Unit> {
         refreshCallCount++
+        onRefresh?.invoke()
         return refreshResult
     }
 
@@ -67,7 +78,7 @@ class FakeLibraryRepository(
 
 class FakeAudiobookRepository(
     var refreshBooksResult: DomainResult<Unit> = DomainResult.Success(Unit),
-    var refreshContinueResult: DomainResult<Unit> = DomainResult.Success(Unit),
+    var refreshProgressResult: DomainResult<Unit> = DomainResult.Success(Unit),
     var refreshDetailResult: DomainResult<Unit> = DomainResult.Success(Unit),
     var fetchProgressResult: DomainResult<PlaybackProgress?> = DomainResult.Success(null),
     var saveProgressResult: DomainResult<Unit> = DomainResult.Success(Unit),
@@ -83,19 +94,27 @@ class FakeAudiobookRepository(
     var syncStatus: SyncStatus = SyncStatus.Idle
     val syncStatusByLibrary = mutableMapOf<String, SyncStatus>()
     val refreshedBookLibraries = mutableListOf<String>()
-    val refreshedContinueLibraries = mutableListOf<String>()
+    var progressRefreshes = 0
+        private set
+    var onRefreshProgress: (() -> Unit)? = null
     val refreshedDetails = mutableListOf<Pair<String, String>>()
     val savedProgress = mutableListOf<PlaybackProgress>()
     val savedProgressBooks = mutableListOf<String>()
     val fetchedProgressBooks = mutableListOf<String>()
-    val recordedProgress = mutableListOf<RecordedListeningProgress>()
+    val recordedProgress = mutableListOf<RecordedProgress>()
 
-    /** The local Continue Listening shelf: each book's position; finished or reset books leave it. */
-    val shelf = LinkedHashMap<String, Double>()
-    val droppedFromShelf = mutableListOf<String>()
+    /**
+     * The device's record of each book, as [observeProgress] reads it: this device's saves replace it, and a fetched
+     * record of the server's does when it's newer, as in the real repository. A test sets it as a refresh would.
+     */
+    val deviceProgress = MutableStateFlow<Map<String, PlaybackProgress>>(emptyMap())
+    val droppedProgress = mutableListOf<String>()
 
     /** Runs before a recording lands, so a test can hold it there. */
-    var beforeRecord: (suspend (RecordedListeningProgress) -> Unit)? = null
+    var beforeRecord: (suspend (RecordedProgress) -> Unit)? = null
+
+    /** Whether Continue Listening has the book: started and not finished, as the device has it. */
+    fun isOnShelf(audiobookId: String): Boolean = deviceProgress.value[audiobookId]?.resumeSeconds != null
 
     fun setAudiobooks(
         libraryId: String,
@@ -121,7 +140,7 @@ class FakeAudiobookRepository(
     override fun observeAudiobook(
         libraryId: String,
         audiobookId: String,
-    ): Flow<Audiobook?> = MutableStateFlow(null)
+    ): Flow<Audiobook?> = observeAudiobooks(libraryId).map { books -> books.firstOrNull { it.id == audiobookId } }
 
     override fun observeAudiobookDetail(
         libraryId: String,
@@ -130,6 +149,14 @@ class FakeAudiobookRepository(
 
     override fun observeContinueListening(libraryId: String): Flow<List<Audiobook>> =
         MutableStateFlow(continueListening)
+
+    override fun observeProgress(audiobookId: String): Flow<PlaybackProgress?> =
+        deviceProgress.map { it[audiobookId] }.distinctUntilChanged()
+
+    override fun observeStartedBooks(): Flow<Set<String>> =
+        deviceProgress
+            .map { records -> records.filterValues { it.isFinished || it.currentTimeSeconds > 0.0 }.keys }
+            .distinctUntilChanged()
 
     override suspend fun refreshAudiobookDetail(
         baseUrl: String,
@@ -144,8 +171,19 @@ class FakeAudiobookRepository(
         return refreshDetailResult
     }
 
+    private val syncStatusChanges = MutableStateFlow(0)
+
+    /** Sets [libraryId]'s sync status, telling whoever observes it. */
+    fun setSyncStatus(
+        libraryId: String,
+        status: SyncStatus,
+    ) {
+        syncStatusByLibrary[libraryId] = status
+        syncStatusChanges.value++
+    }
+
     override fun observeLibrarySyncStatus(libraryId: String): Flow<SyncStatus> =
-        MutableStateFlow(syncStatusByLibrary[libraryId] ?: syncStatus)
+        syncStatusChanges.map { syncStatusByLibrary[libraryId] ?: syncStatus }.distinctUntilChanged()
 
     override suspend fun refreshAudiobooks(
         baseUrl: String,
@@ -157,13 +195,13 @@ class FakeAudiobookRepository(
         return refreshBooksResult
     }
 
-    override suspend fun refreshContinueListening(
+    override suspend fun refreshProgress(
         baseUrl: String,
         accessToken: String,
-        libraryId: String,
     ): DomainResult<Unit> {
-        refreshedContinueLibraries += libraryId
-        return refreshContinueResult
+        progressRefreshes++
+        onRefreshProgress?.invoke()
+        return refreshProgressResult
     }
 
     override suspend fun fetchProgress(
@@ -172,24 +210,35 @@ class FakeAudiobookRepository(
         audiobookId: String,
     ): DomainResult<PlaybackProgress?> {
         fetchedProgressBooks += audiobookId
-        return fetchProgressByBook[audiobookId] ?: fetchProgressResult
+        val result = fetchProgressByBook[audiobookId] ?: fetchProgressResult
+        (result as? DomainResult.Success)?.data?.let { server ->
+            deviceProgress.update { records ->
+                val onDevice = records[audiobookId]
+                if (onDevice != null &&
+                    ProgressMerge.isDeviceNewer(onDevice, server)
+                ) {
+                    records
+                } else {
+                    records + (audiobookId to server)
+                }
+            }
+        }
+        return result
     }
 
-    override suspend fun recordListeningProgress(
-        libraryId: String,
+    override suspend fun recordProgress(
         audiobookId: String,
-        positionSeconds: Double,
-        isFinished: Boolean,
+        progress: PlaybackProgress,
     ) {
-        val recording = RecordedListeningProgress(libraryId, audiobookId, positionSeconds, isFinished)
+        val recording = RecordedProgress(audiobookId, progress.currentTimeSeconds, progress.isFinished)
         beforeRecord?.invoke(recording)
         recordedProgress += recording
-        if (isFinished || positionSeconds <= 0.0) shelf.remove(audiobookId) else shelf[audiobookId] = positionSeconds
+        deviceProgress.update { it + (audiobookId to progress) }
     }
 
-    override suspend fun dropFromContinueListening(audiobookId: String) {
-        droppedFromShelf += audiobookId
-        shelf.remove(audiobookId)
+    override suspend fun dropProgress(audiobookId: String) {
+        droppedProgress += audiobookId
+        deviceProgress.update { it - audiobookId }
     }
 
     override suspend fun saveProgress(
@@ -232,6 +281,34 @@ class FakePendingProgressStore : PendingProgressStore {
     }
 }
 
+class FakeLastBookStore(
+    var lastBook: LastBook? = null,
+) : LastBookStore {
+    var clearFailsWith: Exception? = null
+
+    override suspend fun get(): LastBook? = lastBook
+
+    override suspend fun put(lastBook: LastBook) {
+        this.lastBook = lastBook
+    }
+
+    override suspend fun recordPlace(
+        audiobookId: String,
+        place: PlaybackProgress,
+    ) {
+        lastBook = lastBook?.let { if (it.audiobookId == audiobookId) it.copy(place = place) else it }
+    }
+
+    override suspend fun forget(audiobookId: String) {
+        if (lastBook?.audiobookId == audiobookId) lastBook = null
+    }
+
+    override suspend fun clear() {
+        clearFailsWith?.let { throw it }
+        lastBook = null
+    }
+}
+
 class FakeProgressSyncScheduler : ProgressSyncScheduler {
     var scheduleCount = 0
         private set
@@ -247,8 +324,7 @@ class FakeProgressSyncScheduler : ProgressSyncScheduler {
     }
 }
 
-data class RecordedListeningProgress(
-    val libraryId: String,
+data class RecordedProgress(
     val audiobookId: String,
     val positionSeconds: Double,
     val isFinished: Boolean,
@@ -418,6 +494,10 @@ class FakeAppSettingsStore(
     override suspend fun setSkipForwardSeconds(seconds: Int) {
         state.value = state.value.copy(skipForwardSeconds = seconds)
     }
+
+    override suspend fun setMediaButtonsSkipChapters(enabled: Boolean) {
+        state.value = state.value.copy(mediaButtonsSkipChapters = enabled)
+    }
 }
 
 class FakeServerRepository(
@@ -456,6 +536,12 @@ class FakeServerRepository(
         healthCallCount++
         return healthResult
     }
+}
+
+class FakeServerReachability(
+    var unreachable: Boolean = false,
+) : ServerReachability {
+    override fun isUnreachable(): Boolean = unreachable
 }
 
 class FakeConnectivityObserver(

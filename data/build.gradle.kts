@@ -70,6 +70,7 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.timber)
     testImplementation(libs.bundles.unitTest)
     testImplementation(libs.bundles.androidUnitTest)
     testImplementation(libs.okhttp.mockwebserver)

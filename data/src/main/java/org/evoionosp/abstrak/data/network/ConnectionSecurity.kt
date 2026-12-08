@@ -16,6 +16,7 @@ import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509TrustManager
 import okhttp3.OkHttpClient
+import timber.log.Timber
 
 @SuppressLint("TrustAllX509TrustManager", "CustomX509TrustManager")
 fun OkHttpClient.Builder.withConnectionSecurity(
@@ -78,13 +79,31 @@ private fun buildKeyManagers(
         ClientCertificateKeyManager(
             alias = alias,
             privateKeyLoader = {
-                runCatching { KeyChain.getPrivateKey(context, alias) }.getOrNull()
+                readClientCertificate("private key") { KeyChain.getPrivateKey(context, alias) }
             },
             certificateChainLoader = {
-                runCatching { KeyChain.getCertificateChain(context, alias) }.getOrNull()
+                readClientCertificate("certificate chain") { KeyChain.getCertificateChain(context, alias) }
             },
         ),
     )
+
+/** A part that can't be read leaves the connection without a client certificate, which the server may turn down. */
+internal fun <T> readClientCertificate(
+    part: String,
+    read: () -> T?,
+): T? =
+    try {
+        read().also {
+            if (it ==
+                null
+            ) {
+                Timber.w("The client certificate's %s isn't there: removed, or the app's access taken back", part)
+            }
+        }
+    } catch (exception: Exception) {
+        Timber.w(exception, "Reading the client certificate's %s failed", part)
+        null
+    }
 
 internal class ClientCertificateKeyManager(
     private val alias: String,

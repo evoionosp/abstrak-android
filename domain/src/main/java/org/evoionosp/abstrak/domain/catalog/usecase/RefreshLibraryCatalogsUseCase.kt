@@ -16,6 +16,21 @@ enum class CatalogRefreshStage {
     OTHER_LIBRARIES,
 }
 
+sealed interface CatalogRefreshEvent {
+    data class Reached(
+        val stage: CatalogRefreshStage,
+    ) : CatalogRefreshEvent
+
+    /**
+     * A library's sync threw: the repository reports what the server answers as results, so this is the rest (a
+     * local database failure, say), for the caller to log. The other libraries still sync.
+     */
+    data class LibraryFailed(
+        val libraryId: String,
+        val cause: Throwable,
+    ) : CatalogRefreshEvent
+}
+
 class RefreshLibraryCatalogsUseCase
     @Inject
     constructor(
@@ -26,7 +41,7 @@ class RefreshLibraryCatalogsUseCase
         private val syncLibraryBooksUseCase: SyncLibraryBooksUseCase,
     ) {
         /** Once online, syncs each due library, the selected one first, reporting each stage; logging out stops it. */
-        operator fun invoke(): Flow<CatalogRefreshStage> =
+        operator fun invoke(): Flow<CatalogRefreshEvent> =
             channelFlow {
                 connectivityObserver.observe().first { it }
                 if (getValidSessionUseCase() == null) return@channelFlow
@@ -35,10 +50,14 @@ class RefreshLibraryCatalogsUseCase
                         val libraries =
                             libraryRepository.observeLibraries().first().filter { syncLibraryBooksUseCase.isDue(it.id) }
                         val (selected, others) = libraries.partition { it.isSelected }
-                        if (selected.isNotEmpty()) send(CatalogRefreshStage.SELECTED_LIBRARY)
-                        selected.forEach { refresh(it.id) }
-                        if (others.isNotEmpty()) send(CatalogRefreshStage.OTHER_LIBRARIES)
-                        others.forEach { refresh(it.id) }
+                        if (selected.isNotEmpty()) {
+                            send(
+                                CatalogRefreshEvent.Reached(CatalogRefreshStage.SELECTED_LIBRARY),
+                            )
+                        }
+                        selected.forEach { refresh(it.id)?.let { failure -> send(failure) } }
+                        if (others.isNotEmpty()) send(CatalogRefreshEvent.Reached(CatalogRefreshStage.OTHER_LIBRARIES))
+                        others.forEach { refresh(it.id)?.let { failure -> send(failure) } }
                     }
                 val logoutWatch =
                     launch {
@@ -49,18 +68,20 @@ class RefreshLibraryCatalogsUseCase
                 logoutWatch.cancel()
             }
 
-        private suspend fun refresh(libraryId: String) {
-            val session = getValidSessionUseCase() ?: return
-            try {
+        private suspend fun refresh(libraryId: String): CatalogRefreshEvent.LibraryFailed? {
+            val session = getValidSessionUseCase() ?: return null
+            return try {
                 syncLibraryBooksUseCase(
                     baseUrl = session.baseUrl,
                     accessToken = session.accessToken,
                     libraryId = libraryId,
                     force = false,
                 )
+                null
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                CatalogRefreshEvent.LibraryFailed(libraryId, e)
             }
         }
     }

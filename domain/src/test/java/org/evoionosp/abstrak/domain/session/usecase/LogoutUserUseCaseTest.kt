@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.domain.audiobook.repository.LastBookStore
 import org.evoionosp.abstrak.domain.bookmark.sync.PendingBookmarksFlusher
 import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.CoverArtCache
@@ -11,8 +12,10 @@ import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.LogoutStep
+import org.evoionosp.abstrak.domain.session.LogoutStepFailure
 import org.evoionosp.abstrak.domain.session.PlayerLogoutHandler
 import org.evoionosp.abstrak.domain.session.SessionStore
+import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -74,6 +77,12 @@ class LogoutUserUseCaseTest {
                 invocations += LogoutStep.CLEAR_CATALOG_CACHE
             }
         }
+    private val lastBookStore =
+        object : LastBookStore by FakeLastBookStore() {
+            override suspend fun clear() {
+                invocations += LogoutStep.FORGET_LAST_BOOK
+            }
+        }
     private val pendingBookmarksFlusher =
         PendingBookmarksFlusher { invocations += LogoutStep.SEND_BOOKMARKS }
     private val useCase =
@@ -81,7 +90,8 @@ class LogoutUserUseCaseTest {
             playerLogoutHandler = playerLogoutHandler,
             sessionStore = sessionStore,
             pendingBookmarksFlusher = pendingBookmarksFlusher,
-            clearAccountData = ClearAccountDataUseCase(downloadStore, coverArtCache, localCatalogCleaner, AccountDataLock()),
+            clearAccountData =
+                ClearAccountDataUseCase(downloadStore, coverArtCache, localCatalogCleaner, AccountDataLock(), lastBookStore),
         )
 
     @Test
@@ -96,6 +106,7 @@ class LogoutUserUseCaseTest {
                     LogoutStep.DELETE_DOWNLOADS,
                     LogoutStep.CLEAR_COVER_ART_CACHE,
                     LogoutStep.CLEAR_CATALOG_CACHE,
+                    LogoutStep.FORGET_LAST_BOOK,
                     LogoutStep.FORGET_DATA_OWNER,
                 ),
                 invocations,
@@ -117,6 +128,22 @@ class LogoutUserUseCaseTest {
                 result.failedSteps,
             )
             assertNull(sessionStore.session.first())
+        }
+
+    @Test
+    fun `each failed step comes back with what it threw, for the caller to log`() =
+        runTest {
+            val playerBoom = RuntimeException("player boom")
+            val cacheBoom = RuntimeException("cache boom")
+            playerLogoutHandler.failWith = playerBoom
+            coverArtCache.failWith = cacheBoom
+            assertEquals(
+                listOf(
+                    LogoutStepFailure(LogoutStep.STOP_PLAYBACK, playerBoom),
+                    LogoutStepFailure(LogoutStep.CLEAR_COVER_ART_CACHE, cacheBoom),
+                ),
+                useCase().failures,
+            )
         }
 
     @Test

@@ -33,6 +33,7 @@ import org.evoionosp.abstrak.domain.download.model.DownloadedBook
 import org.evoionosp.abstrak.domain.download.model.StorageUsage
 import org.evoionosp.abstrak.domain.download.model.TrackDownload
 import org.evoionosp.abstrak.domain.download.repository.DownloadRepository
+import timber.log.Timber
 
 @Singleton
 class DownloadRepositoryImpl
@@ -119,6 +120,12 @@ class DownloadRepositoryImpl
                     scheduler.allowAnyNetwork(audiobookId, active.map { it.trackIndex })
                 }
                 scheduler.scheduleBook(audiobookId, fresh, wifiOnly)
+                Timber.i(
+                    "Downloads queued: tracks %s of %s%s",
+                    fresh,
+                    audiobookId,
+                    if (wifiOnly) ", on Wi-Fi only" else "",
+                )
             }
         }
 
@@ -131,6 +138,7 @@ class DownloadRepositoryImpl
                         .map { it.trackIndex }
                 cancelUnfinished(audiobookId, unfinished)
                 scheduler.cancelBook(audiobookId)
+                Timber.i("Downloads cancelled: tracks %s of %s", unfinished, audiobookId)
             }
         }
 
@@ -141,6 +149,7 @@ class DownloadRepositoryImpl
             if (trackIndexes.isEmpty()) return
             withContext(ioDispatcher) {
                 cancelUnfinished(audiobookId, trackIndexes)
+                Timber.i("Downloads cancelled: tracks %s of %s", trackIndexes, audiobookId)
             }
         }
 
@@ -155,6 +164,7 @@ class DownloadRepositoryImpl
                         },
                     )
                     filesDeleted.update { it + 1 }
+                    Timber.i("Downloads deleted: %s", audiobookId)
                 }.await()
         }
 
@@ -166,6 +176,7 @@ class DownloadRepositoryImpl
                 fileStore.deleteTrackFiles(audiobookId, trackIndex)
                 trackDownloadDao.deleteTrack(audiobookId, trackIndex)
                 rescheduleActive(audiobookId)
+                Timber.i("Download deleted: track %d of %s", trackIndex, audiobookId)
             }
         }
 
@@ -180,6 +191,7 @@ class DownloadRepositoryImpl
                         },
                     )
                     filesDeleted.update { it + 1 }
+                    Timber.i("All downloads deleted")
                 }.await()
         }
 
@@ -194,12 +206,24 @@ class DownloadRepositoryImpl
 
         override suspend fun reconcileStorage() {
             withContext(ioDispatcher) {
-                trackDownloadDao.requeueStaleDownloading(now() - STALE_DOWNLOADING_MILLIS, now())
+                val requeued = trackDownloadDao.requeueStaleDownloading(now() - STALE_DOWNLOADING_MILLIS, now())
                 val rows = trackDownloadDao.getAll()
                 // downloads that can't play any more stop showing as downloaded, so they can download again
-                rows
-                    .filter { it.status == DownloadStatus.COMPLETED.name && !isUsable(it) }
-                    .forEach { trackDownloadDao.deleteTrack(it.audiobookId, it.trackIndex) }
+                val unusable = rows.filter { it.status == DownloadStatus.COMPLETED.name && !isUsable(it) }
+                unusable.forEach { trackDownloadDao.deleteTrack(it.audiobookId, it.trackIndex) }
+                if (requeued > 0 || unusable.isNotEmpty()) {
+                    Timber.i(
+                        "Storage check: %d interrupted downloads queued again, %d that can't play dropped%s",
+                        requeued,
+                        unusable.size,
+                        unusable
+                            .map { it.audiobookId }
+                            .distinct()
+                            .takeIf { it.isNotEmpty() }
+                            ?.joinToString(prefix = ", of ")
+                            .orEmpty(),
+                    )
+                }
                 val referenced =
                     buildSet {
                         rows.forEach { row ->
@@ -233,7 +257,8 @@ class DownloadRepositoryImpl
         ) {
             try {
                 deleteRows()
-            } catch (_: SQLiteFullException) {
+            } catch (full: SQLiteFullException) {
+                Timber.w(full, "The database is full: deleting the files first")
                 freeSpace()
                 deleteRows()
                 return

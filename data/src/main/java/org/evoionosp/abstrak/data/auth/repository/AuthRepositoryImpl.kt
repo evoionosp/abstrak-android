@@ -1,5 +1,4 @@
 package org.evoionosp.abstrak.data.auth.repository
-import android.util.Log
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Named
@@ -10,25 +9,28 @@ import kotlinx.coroutines.withContext
 import org.evoionosp.abstrak.data.auth.remote.api.LoginServiceFactory
 import org.evoionosp.abstrak.data.auth.remote.dto.LoginRequestDto
 import org.evoionosp.abstrak.data.auth.remote.mapper.toDomain
+import org.evoionosp.abstrak.data.network.LocalNetworkAccessException
 import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.auth.repository.AuthRepository
+import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
 import retrofit2.HttpException
+import timber.log.Timber
 
 @Singleton
 class AuthRepositoryImpl
     @Inject
     constructor(
         private val serviceFactory: LoginServiceFactory,
+        private val connectivityObserver: ConnectivityObserver,
         @param:Named("io") private val ioDispatcher: CoroutineDispatcher,
     ) : AuthRepository {
         override suspend fun login(
             baseUrl: String,
             username: String,
             password: String,
-        ): LoginResult {
-            Log.d("AuthRepositoryImpl", "login: $baseUrl")
-            return withContext(ioDispatcher) {
+        ): LoginResult =
+            withContext(ioDispatcher) {
                 try {
                     val service = serviceFactory.create(baseUrl)
                     val response =
@@ -41,21 +43,34 @@ class AuthRepositoryImpl
                         )
                     LoginResult.Success(response.toDomain())
                 } catch (exception: HttpException) {
+                    if (exception.code() == 401) {
+                        Timber.d("Signing in failed with HTTP 401")
+                    } else {
+                        Timber.w("Signing in failed with HTTP %d", exception.code())
+                    }
                     LoginResult.Failure(
                         error = AuthError.HTTP,
                         code = exception.code(),
                     )
                 } catch (exception: IllegalArgumentException) {
+                    Timber.w(exception, "Signing in failed: the server address is invalid")
                     LoginResult.Failure(error = AuthError.INVALID_BASE_URL)
                 } catch (exception: IOException) {
-                    LoginResult.Failure(error = AuthError.NETWORK)
+                    // online, the server refused the sign-in's connection or didn't answer in time
+                    if (connectivityObserver.isConnected() && exception !is LocalNetworkAccessException) {
+                        Timber.d(exception, "Signing in failed: the server didn't answer")
+                        LoginResult.Failure(error = AuthError.SERVER_UNREACHABLE)
+                    } else {
+                        Timber.d(exception, "Signing in failed: no connection")
+                        LoginResult.Failure(error = AuthError.NETWORK)
+                    }
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
+                    Timber.e(exception, "Signing in failed")
                     LoginResult.Failure(error = AuthError.UNEXPECTED)
                 }
             }
-        }
 
         override suspend fun refreshSession(
             baseUrl: String,
@@ -69,17 +84,22 @@ class AuthRepositoryImpl
                         )
                     LoginResult.Success(response.toDomain())
                 } catch (exception: HttpException) {
+                    // a refresh the server turns down can end the session: rare, and what a user would report
+                    Timber.w("Refreshing the session failed with HTTP %d", exception.code())
                     LoginResult.Failure(
                         error = AuthError.HTTP,
                         code = exception.code(),
                     )
                 } catch (exception: IllegalArgumentException) {
+                    Timber.e(exception, "Refreshing the session failed: the server address is invalid")
                     LoginResult.Failure(error = AuthError.INVALID_BASE_URL)
                 } catch (exception: IOException) {
+                    Timber.d(exception, "Refreshing the session failed: no connection")
                     LoginResult.Failure(error = AuthError.NETWORK)
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
+                    Timber.e(exception, "Refreshing the session failed")
                     LoginResult.Failure(error = AuthError.UNEXPECTED)
                 }
             }

@@ -53,6 +53,8 @@ sealed interface BookDetailsAction {
 
     data object Play : BookDetailsAction
 
+    data object Pause : BookDetailsAction
+
     data class PlayChapter(
         val chapter: AudiobookChapter,
     ) : BookDetailsAction
@@ -91,7 +93,11 @@ sealed interface BookDetailsAction {
     ) : BookDetailsAction
 }
 
-/** Shows the back button and a loading indicator until the book, its colors and its images are ready. */
+/**
+ * Draws the book as soon as the page has it, which is on its first frame for a book the device has: its cover, its
+ * colors when the device has worked them out, and placeholders only for details still to come. Only a book the device
+ * has nothing of shows the back button and a loading indicator, until it comes or can't.
+ */
 @Composable
 internal fun BookDetailsScreen(
     state: BookDetailsUiState,
@@ -126,15 +132,8 @@ internal fun BookDetailsScreen(
                 rememberCoverScheme(cover)
             }
         }
-    val ready =
-        audiobook != null &&
-            rememberPageReady(
-                key = audiobook.id,
-                colorsSettled = coverScheme is CoverScheme.Ready,
-                loadImages = rememberBookImagesLoader(audiobook, BookDetailsDefaults.coverSize()),
-            )
     Crossfade(
-        targetState = ready,
+        targetState = audiobook != null,
         modifier = modifier.fillMaxSize(),
         animationSpec = tween(BookDetailsDefaults.REVEAL_MILLIS),
         label = "BookDetailsReveal",
@@ -159,15 +158,21 @@ internal fun BookDetailsScreen(
                 overlays()
             }
         } else if (state.loadFailed) {
-            BookDetailsLoadFailed(onRetry = { onAction(BookDetailsAction.Retry) }, onBackClick = onBackClick)
+            BookDetailsLoadFailed(
+                offline = state.offline != null,
+                onRetry = { onAction(BookDetailsAction.Retry) },
+                onBackClick = onBackClick,
+            )
         } else {
             BookDetailsLoading(onBackClick = onBackClick)
         }
     }
 }
 
+/** Offline, without a retry: the book loads by itself once the server is in reach again. */
 @Composable
 private fun BookDetailsLoadFailed(
+    offline: Boolean,
     onRetry: () -> Unit,
     onBackClick: () -> Unit,
 ) {
@@ -188,13 +193,15 @@ private fun BookDetailsLoadFailed(
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
             )
+            val body =
+                if (offline) R.string.book_details_load_failed_offline_body else R.string.book_details_load_failed_body
             Text(
-                text = stringResource(R.string.book_details_load_failed_body),
+                text = stringResource(body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            Button(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+            if (!offline) Button(onClick = onRetry) { Text(stringResource(R.string.retry)) }
         }
         BookDetailsTopBar(title = "", collapsed = false, onBackClick = onBackClick)
     }

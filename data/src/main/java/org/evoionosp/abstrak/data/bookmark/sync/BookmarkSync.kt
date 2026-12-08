@@ -18,6 +18,7 @@ import dagger.hilt.components.SingletonComponent
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import org.evoionosp.abstrak.data.diagnostics.loggingUnexpectedFailures
 import org.evoionosp.abstrak.domain.bookmark.repository.BookmarkSyncResult
 import org.evoionosp.abstrak.domain.bookmark.sync.BookmarkSyncScheduler
 import org.evoionosp.abstrak.domain.bookmark.usecase.SyncBookmarksUseCase
@@ -32,16 +33,17 @@ class BookmarkSyncWorker(
     appContext: Context,
     params: WorkerParameters,
 ) : CoroutineWorker(appContext, params) {
-    override suspend fun doWork(): Result {
-        val sync =
-            EntryPointAccessors
-                .fromApplication(applicationContext, BookmarkSyncWorkerEntryPoint::class.java)
-                .syncBookmarks()
-        return when (sync(pull = false)) {
-            BookmarkSyncResult.DONE, BookmarkSyncResult.SIGNED_OUT -> Result.success()
-            BookmarkSyncResult.RETRY -> Result.retry()
+    override suspend fun doWork(): Result =
+        loggingUnexpectedFailures {
+            val sync =
+                EntryPointAccessors
+                    .fromApplication(applicationContext, BookmarkSyncWorkerEntryPoint::class.java)
+                    .syncBookmarks()
+            when (sync(pull = false)) {
+                BookmarkSyncResult.DONE, BookmarkSyncResult.SIGNED_OUT -> Result.success()
+                BookmarkSyncResult.RETRY -> Result.retry()
+            }
         }
-    }
 }
 
 @Singleton

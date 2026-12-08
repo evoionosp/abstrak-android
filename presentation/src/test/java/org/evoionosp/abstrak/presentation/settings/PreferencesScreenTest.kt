@@ -7,9 +7,13 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.ui.message.LocalSnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
+import org.evoionosp.abstrak.presentation.ui.settings.AppSettingsSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -64,6 +68,42 @@ class PreferencesScreenTest {
             ),
             actions,
         )
+    }
+
+    @Test
+    fun `report a bug opens its page, from the top of the about group above the version`() {
+        val activity = composeRule.activity
+        shadowOf(activity.packageManager).getInternalMutablePackageInfo(activity.packageName).versionName = "1.0.0-foss-release"
+        show(PreferencesUiState())
+        val about = topOf(string(R.string.preferences_about))
+        val reportBug = topOf(string(R.string.preferences_report_bug))
+        assertTrue(reportBug > about)
+        assertTrue(topOf("Abstrak 1.0.0-foss-release") > reportBug)
+        composeRule.onNodeWithText(string(R.string.preferences_report_bug_summary)).assertExists()
+        composeRule.onNodeWithText(string(R.string.preferences_report_bug)).performClick()
+        assertEquals(listOf(PreferencesAction.OpenReportBug), actions)
+    }
+
+    @Test
+    fun `the route takes the report a bug row to the page`() {
+        var opened = 0
+        val store = FakeAppSettingsStore()
+        val viewModel = PreferencesViewModel(store, AppSettingsSnapshot(store, CoroutineScope(Dispatchers.Unconfined)))
+        composeRule.setContent {
+            CompositionLocalProvider(LocalSnackbarController provides SnackbarController()) {
+                PreferencesRoute(
+                    onBackClick = {},
+                    onOpenAppearance = {},
+                    onOpenNowPlaying = {},
+                    onOpenServerConnection = {},
+                    onOpenStorageDownloads = {},
+                    onOpenReportBug = { opened++ },
+                    viewModel = viewModel,
+                )
+            }
+        }
+        composeRule.onNodeWithText(string(R.string.preferences_report_bug)).performClick()
+        assertEquals(1, opened)
     }
 
     @Test

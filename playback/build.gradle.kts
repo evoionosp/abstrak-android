@@ -53,9 +53,11 @@ dependencies {
     implementation(libs.androidx.media3.datasource.okhttp)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.timber)
     testImplementation(libs.bundles.unitTest)
     testImplementation(libs.bundles.androidUnitTest)
     testImplementation(testFixtures(project(":domain")))
+    testImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }

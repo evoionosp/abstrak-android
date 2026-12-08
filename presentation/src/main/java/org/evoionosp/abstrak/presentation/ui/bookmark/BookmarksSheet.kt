@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkBorder
@@ -32,13 +33,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.designsystem.component.list.KeepFirstItemInView
+import org.evoionosp.abstrak.presentation.designsystem.component.sheet.SheetNotice
 import org.evoionosp.abstrak.presentation.designsystem.component.sheet.SurfaceBottomSheet
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.AbstrakSnackbar
 import org.evoionosp.abstrak.presentation.ui.format.toDurationLabel
 
 private val SheetHorizontalPadding = 24.dp
 
-/** The sheet shows its own snackbars, since the app's sit behind it. */
+/**
+ * The sheet shows its own snackbars, since the app's sit behind it. Where the bookmarks can't play now, as offline,
+ * [canPlay] is false and [notice] says why over the list; renaming and deleting them still work.
+ */
 @Composable
 fun BookmarksSheet(
     bookmarks: List<Bookmark>,
@@ -48,6 +54,8 @@ fun BookmarksSheet(
     onDismiss: () -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     addButton: (@Composable () -> Unit)? = null,
+    notice: String? = null,
+    canPlay: Boolean = true,
 ) {
     SurfaceBottomSheet(
         onDismiss = onDismiss,
@@ -60,11 +68,12 @@ fun BookmarksSheet(
         addButton?.let { button ->
             Box(modifier = Modifier.padding(horizontal = SheetHorizontalPadding)) { button() }
         }
+        notice?.let { SheetNotice(text = it, modifier = Modifier.padding(horizontal = SheetHorizontalPadding)) }
         Box(modifier = Modifier.fillMaxWidth()) {
             if (bookmarks.isEmpty()) {
                 BookmarksEmptyState(canAddHere = addButton != null)
             } else {
-                BookmarksList(bookmarks, onOpen, onRename, onDelete)
+                BookmarksList(bookmarks, onOpen, onRename, onDelete, canPlay)
             }
             SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter)) {
                 AbstrakSnackbar(it)
@@ -109,8 +118,13 @@ private fun BookmarksList(
     onOpen: (Bookmark) -> Unit,
     onRename: (Bookmark) -> Unit,
     onDelete: (Bookmark) -> Unit,
+    canPlay: Boolean,
 ) {
+    // in the book's order: one added, or brought back, before the first shows there
+    val listState = rememberLazyListState()
+    KeepFirstItemInView(listState, bookmarks.first().timeSeconds)
     LazyColumn(
+        state = listState,
         modifier =
             Modifier
                 .fillMaxWidth()
@@ -126,6 +140,7 @@ private fun BookmarksList(
                 onClick = { onOpen(bookmark) },
                 onRename = { onRename(bookmark) },
                 onDelete = { onDelete(bookmark) },
+                canPlay = canPlay,
             )
         }
     }

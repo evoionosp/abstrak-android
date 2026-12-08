@@ -1,54 +1,87 @@
 package org.evoionosp.abstrak.presentation.home
+import android.util.Log
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
-import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveContinueListeningUseCase
-import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveHomeAudiobooksUseCase
-import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveLibrarySyncStatusUseCase
+import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
+import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
+import org.evoionosp.abstrak.domain.catalog.CatalogRefreshTracker
+import org.evoionosp.abstrak.domain.catalog.usecase.ObserveHomeShelvesUseCase
 import org.evoionosp.abstrak.domain.catalog.usecase.RefreshHomeCatalogResult
 import org.evoionosp.abstrak.domain.catalog.usecase.RefreshHomeCatalogUseCase
 import org.evoionosp.abstrak.domain.library.model.AudiobookLibrary
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
-import org.evoionosp.abstrak.domain.library.usecase.ObserveLibrariesUseCase
-import org.evoionosp.abstrak.domain.library.usecase.ObserveSelectedLibraryUseCase
+import org.evoionosp.abstrak.domain.library.repository.LibraryRepository
 import org.evoionosp.abstrak.domain.library.usecase.SelectLibraryUseCase
+import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
+import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
+import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
+import org.evoionosp.abstrak.domain.testing.FakeConnectivityObserver
+import org.evoionosp.abstrak.domain.testing.FakeLibraryRepository
+import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
+import org.evoionosp.abstrak.domain.testing.FakeSessionStore
+import org.evoionosp.abstrak.domain.time.WallClock
 import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.playback.PlaybackState
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
+import org.evoionosp.abstrak.presentation.testing.CapturingTree
+import org.evoionosp.abstrak.presentation.ui.catalog.HomeShelvesSnapshot
+import org.evoionosp.abstrak.presentation.ui.catalog.LibraryShelves
+import org.evoionosp.abstrak.presentation.ui.localnetwork.LocalNetworkPrompt
+import org.evoionosp.abstrak.presentation.ui.message.ShownErrors
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 import org.evoionosp.abstrak.presentation.ui.message.UiText
+import org.evoionosp.abstrak.presentation.ui.settings.AppSettingsSnapshot
+import org.evoionosp.abstrak.presentation.ui.state.ScreenState
+import org.evoionosp.abstrak.presentation.ui.sync.SyncIndicator
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import timber.log.Timber
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModelTest {
+    private val unconfined = UnconfinedTestDispatcher()
+    private val shelf = AudiobookLibrary(id = "lib-1", name = "Shelf", isSelected = true)
+    private val attic = AudiobookLibrary(id = "lib-2", name = "Attic", isSelected = false)
+    private val synced = SyncStatus.Success(lastSyncedAtMillis = 1_000L)
+    private val sessions = FakeSessionStore(LoginSession("token", null, "user-1", "demo", "https://example.com", signInId = "sign-in-1"))
+    private val libraries = FakeLibraryRepository(libraries = listOf(shelf, attic), selectedLibrary = shelf)
+    private val audiobooks = FakeAudiobookRepository()
+    private val connectivity = FakeConnectivityObserver(initiallyConnected = true)
+    private var clock = WallClock { NOON }
+
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setMain(unconfined)
     }
 
     @After
@@ -57,51 +90,144 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun `the first state is the shelves the splash read, before anything else runs`() {
+        audiobooks.setAudiobooks("lib-1", listOf(book("dune")))
+        audiobooks.continueListening = listOf(book("dune"))
+        audiobooks.setSyncStatus("lib-1", synced)
+        val snapshot = snapshot()
+        // nothing the view model launches gets to run before its first state is read
+        Dispatchers.setMain(StandardTestDispatcher())
+        val state = homeViewModel(snapshot = snapshot).uiState.value
+        assertEquals(listOf("dune"), state.shelves().continueListening.map { it.id })
+        assertEquals(listOf("dune"), state.shelves().recentlyAdded.map { it.id })
+        assertEquals(SyncIndicator.Known(synced), state.syncIndicator)
+        assertEquals("Shelf", state.selectedLibraryName)
+    }
+
+    @Test
+    fun `before the device's shelves are read, Home is loading, with no cloud and no empty lists`() {
+        val state = homeViewModel(snapshot = snapshot(libraries = NeverAnswering(libraries))).uiState.value
+        assertEquals(ScreenState.Loading, state.content)
+        assertEquals(SyncIndicator.Unknown, state.syncIndicator)
+    }
+
+    @Test
     fun `the selected library's books split into audiobooks and ebooks`() {
-        val viewModel = homeViewModel(books = listOf(book("dune"), book("manual", hasAudio = false), book("emma")))
-        val state = viewModel.uiState.value
-        assertEquals(listOf("dune", "emma"), state.audiobooks.map { it.id })
-        assertEquals(listOf("manual"), state.ebooks.map { it.id })
+        audiobooks.setAudiobooks("lib-1", listOf(book("dune"), book("manual", hasAudio = false), book("emma")))
+        audiobooks.setSyncStatus("lib-1", synced)
+        val state = homeViewModel().uiState.value
+        assertEquals(listOf("dune", "emma"), state.shelves().audiobooks.map { it.id })
+        assertEquals(listOf("manual"), state.shelves().ebooks.map { it.id })
+    }
+
+    @Test
+    fun `the shelves hold the books with audio, and the library stats still cover every book`() {
+        audiobooks.setAudiobooks("lib-1", listOf(book("dune"), book("manual", hasAudio = false)))
+        audiobooks.setSyncStatus("lib-1", synced)
+        val state = homeViewModel().uiState.value
+        assertEquals(listOf("dune"), state.shelves().recentlyAdded.map { it.id })
+        assertEquals(listOf("dune"), state.shelves().discover.map { it.id })
+        assertEquals(2, state.shelves().authorCount)
+    }
+
+    @Test
+    fun `the shelves the splash read are the ones Home keeps drawing, and the next launch that day draws`() {
+        val library = (1..30).map { book("book-$it").copy(addedAtMillis = it * 1_000L) }
+        audiobooks.setAudiobooks("lib-1", library)
+        audiobooks.deviceProgress.value =
+            mapOf("book-3" to PlaybackProgress(60.0, 300.0, isFinished = false, lastUpdateMillis = 1L))
+        audiobooks.setSyncStatus("lib-1", synced)
+        val viewModel = homeViewModel()
+        val first = viewModel.uiState.value.shelves()
+        audiobooks.setSyncStatus("lib-1", SyncStatus.Syncing(lastSyncedAtMillis = 1_000L))
+        audiobooks.setSyncStatus("lib-1", synced)
+        assertEquals(
+            first.recentlyAdded,
+            viewModel.uiState.value
+                .shelves()
+                .recentlyAdded,
+        )
+        assertEquals(
+            first.discover,
+            viewModel.uiState.value
+                .shelves()
+                .discover,
+        )
+        // a launch later that day: a new snapshot, the same shelves
+        clock = WallClock { NOON + 6 * 3_600_000L }
+        val relaunched = homeViewModel(snapshot = snapshot()).uiState.value.shelves()
+        assertEquals(first.recentlyAdded, relaunched.recentlyAdded)
+        assertEquals(first.discover, relaunched.discover)
+        assertEquals((30 downTo 19).map { "book-$it" }, first.recentlyAdded.map { it.id })
+        assertFalse(first.discover.any { it.id == "book-3" })
+    }
+
+    @Test
+    fun `a sync running, done or failed keeps the books on screen`() {
+        audiobooks.setAudiobooks("lib-1", listOf(book("dune")))
+        audiobooks.setSyncStatus("lib-1", synced)
+        val viewModel = homeViewModel()
+        val books = viewModel.uiState.value.content
+        audiobooks.setSyncStatus("lib-1", SyncStatus.Syncing(lastSyncedAtMillis = 1_000L))
+        assertEquals(books, viewModel.uiState.value.content)
+        assertEquals(SyncIndicator.Known(SyncStatus.Syncing(1_000L)), viewModel.uiState.value.syncIndicator)
+        audiobooks.setSyncStatus("lib-1", SyncStatus.Stale(1_000L, CatalogError.NETWORK))
+        assertEquals(books, viewModel.uiState.value.content)
+        audiobooks.setSyncStatus("lib-1", SyncStatus.Success(lastSyncedAtMillis = 2_000L))
+        assertEquals(books, viewModel.uiState.value.content)
+    }
+
+    @Test
+    fun `a library is empty only once a sync of it finished and found nothing`() {
+        val viewModel = homeViewModel()
+        assertEquals(ScreenState.Loading, viewModel.uiState.value.content)
+        audiobooks.setSyncStatus("lib-1", SyncStatus.Syncing())
+        assertEquals(ScreenState.Loading, viewModel.uiState.value.content)
+        audiobooks.setSyncStatus("lib-1", synced)
+        assertEquals(ScreenState.Empty, viewModel.uiState.value.content)
+    }
+
+    @Test
+    fun `offline, a library that never synced says so instead of loading`() {
+        connectivity.setConnected(false)
+        val state = homeViewModel().uiState.value
+        assertEquals(ScreenState.Error(CatalogError.CONNECTIVITY_UNAVAILABLE), state.content)
+        assertEquals(listOf("lib-1", "lib-2"), state.libraries.map { it.id })
     }
 
     @Test
     fun `a library switch shows the new library's name only with its own books, shelf and sync status`() {
-        val shelf = AudiobookLibrary(id = "lib-1", name = "Shelf", isSelected = true)
-        val attic = AudiobookLibrary(id = "lib-2", name = "Attic", isSelected = true)
-        val selected = MutableStateFlow(shelf)
+        audiobooks.setAudiobooks("lib-1", listOf(book("dune")))
+        audiobooks.continueListening = listOf(book("dune"))
+        audiobooks.setSyncStatus("lib-1", synced)
         val atticBooks = MutableSharedFlow<List<Audiobook>>()
         val viewModel =
             homeViewModel(
-                books = listOf(book("dune")),
-                selectedLibrary = selected,
-                booksOf = { id -> if (id == "lib-2") atticBooks else flowOf(listOf(book("dune"))) },
-                continueListeningOf = { id -> flowOf(listOf(book(if (id == "lib-2") "emma" else "dune"))) },
-                syncStatusOf = { id -> flowOf(if (id == "lib-2") SyncStatus.Syncing(null) else SyncStatus.Idle) },
+                snapshot =
+                    snapshot(
+                        audiobookRepository =
+                            object : AudiobookRepository by audiobooks {
+                                override fun observeAudiobooks(libraryId: String): Flow<List<Audiobook>> =
+                                    if (libraryId == "lib-2") atticBooks else audiobooks.observeAudiobooks(libraryId)
+                            },
+                    ),
             )
-        selected.value = attic
+        audiobooks.setSyncStatus("lib-2", SyncStatus.Syncing())
+        runBlocking { libraries.selectLibrary("lib-2") }
         // the new library's books haven't come yet: everything still shows the last library
         viewModel.uiState.value.let { state ->
             assertEquals("Shelf", state.selectedLibraryName)
-            assertEquals(listOf("dune"), state.audiobooks.map { it.id })
-            assertEquals(listOf("dune"), state.continueListening.map { it.id })
-            assertEquals(SyncStatus.Idle, state.syncStatus)
+            assertEquals(listOf("dune"), state.shelves().audiobooks.map { it.id })
+            assertEquals(SyncIndicator.Known(synced), state.syncIndicator)
         }
-        kotlinx.coroutines.runBlocking { atticBooks.emit(listOf(book("emma", libraryId = "lib-2"))) }
+        runBlocking { atticBooks.emit(listOf(book("emma", libraryId = "lib-2"))) }
         viewModel.uiState.value.let { state ->
             assertEquals("Attic", state.selectedLibraryName)
             assertEquals("lib-2", state.selectedLibraryId)
-            assertEquals(listOf("emma"), state.audiobooks.map { it.id })
-            assertEquals(listOf("emma"), state.continueListening.map { it.id })
-            assertEquals(SyncStatus.Syncing(null), state.syncStatus)
+            // its first sync is still running
+            assertEquals(ScreenState.Loading, state.content)
+            assertEquals(SyncIndicator.Known(SyncStatus.Syncing()), state.syncIndicator)
         }
-    }
-
-    @Test
-    fun `home shelves and the library stats still cover every book`() {
-        val viewModel = homeViewModel(books = listOf(book("dune"), book("manual", hasAudio = false)))
-        val state = viewModel.uiState.value
-        assertEquals(listOf("dune", "manual"), state.recentlyAdded.map { it.id })
-        assertEquals(2, state.authorCount)
     }
 
     @Test
@@ -109,7 +235,7 @@ class HomeViewModelTest {
         runTest {
             val snackbar = SnackbarController()
             val viewModel =
-                homeViewModel(books = emptyList(), snackbar = snackbar, refresh = failure(CatalogError.CONNECTIVITY_UNAVAILABLE))
+                homeViewModel(snackbar = snackbar, refresh = failure(CatalogError.CONNECTIVITY_UNAVAILABLE))
             viewModel.refresh()
             assertEquals(
                 SnackbarMessage(UiText.Resource(R.string.catalog_offline), SnackbarType.WARNING),
@@ -118,22 +244,52 @@ class HomeViewModelTest {
         }
 
     @Test
-    fun `a refresh that fails shows an error`() =
+    fun `a refresh that fails leaves a breadcrumb of the error shown, once for repeats`() =
+        runTest {
+            ShownErrors.forgetAll()
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                val viewModel = homeViewModel(refresh = failure(CatalogError.NETWORK))
+                viewModel.refresh()
+                viewModel.refresh()
+                assertEquals(
+                    listOf(CapturingTree.Entry(Log.INFO, "Showed error NETWORK on Library refresh", null)),
+                    logged.entries,
+                )
+            } finally {
+                Timber.uproot(logged)
+            }
+        }
+
+    @Test
+    fun `a refresh the server doesn't answer, the phone online, says it couldn't reach the server`() =
         runTest {
             val snackbar = SnackbarController()
-            val viewModel = homeViewModel(books = emptyList(), snackbar = snackbar, refresh = failure(CatalogError.NETWORK))
+            val viewModel = homeViewModel(snackbar = snackbar, refresh = failure(CatalogError.NETWORK))
             viewModel.refresh()
             assertEquals(
-                SnackbarMessage(UiText.Resource(R.string.error_network), SnackbarType.ERROR),
+                SnackbarMessage(UiText.Resource(R.string.error_server_unreachable), SnackbarType.ERROR),
                 snackbar.messages.first(),
             )
+        }
+
+    @Test
+    fun `a refresh Android held back for the want of local network access asks for it instead of a network error`() =
+        runTest {
+            val snackbar = SnackbarController()
+            val viewModel = homeViewModel(snackbar = snackbar, refresh = failure(CatalogError.LOCAL_NETWORK_ACCESS))
+            viewModel.refresh()
+            val message = snackbar.messages.first()
+            assertEquals(UiText.Resource(R.string.local_network_needed), message.text)
+            assertEquals(SnackbarType.WARNING, message.type)
+            assertEquals(UiText.Resource(R.string.local_network_allow), message.action?.label)
         }
 
     @Test
     fun `pull to refresh forces a library sync`() =
         runTest {
             val refresh = succeeding()
-            homeViewModel(books = emptyList(), refresh = refresh).refresh()
+            homeViewModel(refresh = refresh).refresh()
             coVerify(exactly = 1) { refresh(force = true) }
         }
 
@@ -141,7 +297,7 @@ class HomeViewModelTest {
     fun `coming back to the app syncs the library only when it is due`() =
         runTest {
             val refresh = succeeding()
-            homeViewModel(books = emptyList(), refresh = refresh).refreshSilently()
+            homeViewModel(refresh = refresh).refreshSilently()
             coVerify(exactly = 1) { refresh(force = false) }
         }
 
@@ -151,7 +307,7 @@ class HomeViewModelTest {
             val refresh = succeeding()
             val selectLibrary = mockk<SelectLibraryUseCase>()
             coEvery { selectLibrary("lib-2") } returns DomainResult.Success(Unit)
-            val viewModel = homeViewModel(books = emptyList(), refresh = refresh, selectLibrary = selectLibrary)
+            val viewModel = homeViewModel(refresh = refresh, selectLibrary = selectLibrary)
             viewModel.onLibrarySelected("lib-2")
             coVerify(exactly = 1) { refresh(force = false) }
         }
@@ -163,7 +319,6 @@ class HomeViewModelTest {
             val refresh = succeeding()
             val viewModel =
                 homeViewModel(
-                    books = emptyList(),
                     snackbar = snackbar,
                     refresh = refresh,
                     settings = FakeAppSettingsStore(AppSettings(useOfflineMode = true)),
@@ -178,9 +333,22 @@ class HomeViewModelTest {
         }
 
     @Test
+    fun `with offline mode on, the first state says so from the settings in memory`() {
+        val settings = FakeAppSettingsStore(AppSettings(useOfflineMode = true))
+        val inMemory = AppSettingsSnapshot(settings, CoroutineScope(SupervisorJob() + unconfined))
+        // as the device's store does, a new read answers only after the first frame
+        val store =
+            object : AppSettingsStore by settings {
+                override val settings: Flow<AppSettings> = flow { awaitCancellation() }
+            }
+        val viewModel = homeViewModel(settings = store, settingsSnapshot = inMemory)
+        assertTrue(viewModel.uiState.value.isOfflineMode)
+    }
+
+    @Test
     fun `the offline mode switch is saved and shows in the state`() {
         val settings = FakeAppSettingsStore()
-        val viewModel = homeViewModel(books = emptyList(), settings = settings)
+        val viewModel = homeViewModel(settings = settings)
         assertFalse(viewModel.uiState.value.isOfflineMode)
         viewModel.setOfflineMode(true)
         assertTrue(settings.state.value.useOfflineMode)
@@ -199,46 +367,41 @@ class HomeViewModelTest {
         return refresh
     }
 
+    private fun snapshot(
+        libraries: LibraryRepository = this.libraries,
+        audiobookRepository: AudiobookRepository = audiobooks,
+    ) = HomeShelvesSnapshot(
+        ObserveHomeShelvesUseCase(sessions, libraries, audiobookRepository, connectivity, CatalogRefreshTracker(), clock),
+        CoroutineScope(SupervisorJob() + unconfined),
+        unconfined,
+    )
+
     private fun homeViewModel(
-        books: List<Audiobook>,
         snackbar: SnackbarController = SnackbarController(),
         refresh: RefreshHomeCatalogUseCase = mockk(),
         selectLibrary: SelectLibraryUseCase = mockk(),
-        settings: FakeAppSettingsStore = FakeAppSettingsStore(),
-        selectedLibrary: Flow<AudiobookLibrary?> = flowOf(AudiobookLibrary(id = "lib-1", name = "Shelf", isSelected = true)),
-        booksOf: (String) -> Flow<List<Audiobook>> = { flowOf(books) },
-        continueListeningOf: (String) -> Flow<List<Audiobook>> = { flowOf(emptyList()) },
-        syncStatusOf: (String) -> Flow<SyncStatus> = { flowOf(SyncStatus.Idle) },
+        settings: AppSettingsStore = FakeAppSettingsStore(),
+        snapshot: HomeShelvesSnapshot = snapshot(),
+        settingsSnapshot: AppSettingsSnapshot = AppSettingsSnapshot(settings, CoroutineScope(SupervisorJob() + unconfined)),
     ): HomeViewModel {
-        val library = AudiobookLibrary(id = "lib-1", name = "Shelf", isSelected = true)
         val observeSession = mockk<ObserveSessionUseCase>()
-        every { observeSession() } returns flowOf(null)
-        val observeLibraries = mockk<ObserveLibrariesUseCase>()
-        every { observeLibraries() } returns flowOf(listOf(library))
-        val observeSelectedLibrary = mockk<ObserveSelectedLibraryUseCase>()
-        every { observeSelectedLibrary() } returns selectedLibrary
-        val observeHomeAudiobooks = mockk<ObserveHomeAudiobooksUseCase>()
-        every { observeHomeAudiobooks(any()) } answers { booksOf(firstArg()) }
-        val observeContinueListening = mockk<ObserveContinueListeningUseCase>()
-        every { observeContinueListening(any()) } answers { continueListeningOf(firstArg()) }
-        val observeSyncStatus = mockk<ObserveLibrarySyncStatusUseCase>()
-        every { observeSyncStatus(any()) } answers { syncStatusOf(firstArg()) }
+        every { observeSession() } returns sessions.session
         val playbackConnection = mockk<PlaybackConnection>(relaxUnitFun = true)
         every { playbackConnection.playbackState } returns MutableStateFlow(PlaybackState())
         return HomeViewModel(
             observeSessionUseCase = observeSession,
-            observeLibrariesUseCase = observeLibraries,
-            observeSelectedLibraryUseCase = observeSelectedLibrary,
-            observeHomeAudiobooksUseCase = observeHomeAudiobooks,
-            observeContinueListeningUseCase = observeContinueListening,
-            observeLibrarySyncStatusUseCase = observeSyncStatus,
+            homeShelves = snapshot,
             refreshHomeCatalogUseCase = refresh,
             selectLibraryUseCase = selectLibrary,
             appSettingsStore = settings,
+            settingsSnapshot = settingsSnapshot,
             playbackConnection = playbackConnection,
             snackbar = snackbar,
+            localNetworkPrompt = LocalNetworkPrompt(snackbar, FakeLocalNetworkAccess()),
         )
     }
+
+    private fun HomeUiState.shelves(): LibraryShelves = (content as ScreenState.Content).value
 
     private fun book(
         id: String,
@@ -254,4 +417,22 @@ class HomeViewModelTest {
         durationInSeconds = if (hasAudio) 3_600L else 0L,
         hasAudio = hasAudio,
     )
+
+    private companion object {
+        /** Noon on a day, where the device is. */
+        val NOON =
+            java.time.LocalDate
+                .of(2026, 12, 1)
+                .atTime(12, 0)
+                .atZone(java.time.ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli()
+    }
+}
+
+/** A database whose library query never answers. */
+private class NeverAnswering(
+    inner: LibraryRepository,
+) : LibraryRepository by inner {
+    override fun observeLibraries(): Flow<List<AudiobookLibrary>> = kotlinx.coroutines.flow.flow { kotlinx.coroutines.awaitCancellation() }
 }

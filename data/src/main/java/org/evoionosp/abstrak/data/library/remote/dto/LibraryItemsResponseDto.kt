@@ -15,22 +15,15 @@ data class LibraryItemDto(
     val mediaType: String? = null,
     @SerializedName("media")
     val media: LibraryItemMediaDto? = null,
-    @SerializedName("progressLastUpdate")
-    val progressLastUpdateMillis: Long? = null,
-    @SerializedName("userMediaProgress")
-    val userMediaProgress: UserMediaProgressDto? = null,
     /** Every file of the item together, in bytes. */
     @SerializedName("size")
     val size: Long? = null,
-)
-
-data class UserMediaProgressDto(
-    @SerializedName("currentTime")
-    val currentTime: Double? = null,
-    @SerializedName("duration")
-    val duration: Double? = null,
-    @SerializedName("isFinished")
-    val isFinished: Boolean? = null,
+    /** When the server last changed the item, epoch milliseconds on its clock. */
+    @SerializedName("updatedAt")
+    val updatedAt: Long? = null,
+    /** When the item was added to the library, epoch milliseconds on the server's clock. */
+    @SerializedName("addedAt")
+    val addedAt: Long? = null,
 )
 
 data class LibraryItemMediaDto(
