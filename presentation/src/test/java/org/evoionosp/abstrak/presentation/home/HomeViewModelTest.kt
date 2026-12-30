@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,14 +17,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeoutOrNull
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.catalog.CatalogRefreshTracker
+import org.evoionosp.abstrak.domain.catalog.model.LibrarySort
+import org.evoionosp.abstrak.domain.catalog.model.LibraryView
 import org.evoionosp.abstrak.domain.catalog.usecase.ObserveHomeShelvesUseCase
 import org.evoionosp.abstrak.domain.catalog.usecase.RefreshHomeCatalogResult
 import org.evoionosp.abstrak.domain.catalog.usecase.RefreshHomeCatalogUseCase
@@ -41,8 +46,11 @@ import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeConnectivityObserver
 import org.evoionosp.abstrak.domain.testing.FakeLibraryRepository
+import org.evoionosp.abstrak.domain.testing.FakeListeningStatsRepository
 import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
+import org.evoionosp.abstrak.domain.testing.testListeningHistory
+import org.evoionosp.abstrak.domain.testing.testRefreshListeningStatsUseCase
 import org.evoionosp.abstrak.domain.time.WallClock
 import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.playback.PlaybackState
@@ -51,6 +59,7 @@ import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.Snackb
 import org.evoionosp.abstrak.presentation.testing.CapturingTree
 import org.evoionosp.abstrak.presentation.ui.catalog.HomeShelvesSnapshot
 import org.evoionosp.abstrak.presentation.ui.catalog.LibraryShelves
+import org.evoionosp.abstrak.presentation.ui.catalog.LibraryViewAction
 import org.evoionosp.abstrak.presentation.ui.localnetwork.LocalNetworkPrompt
 import org.evoionosp.abstrak.presentation.ui.message.ShownErrors
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
@@ -58,10 +67,12 @@ import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 import org.evoionosp.abstrak.presentation.ui.message.UiText
 import org.evoionosp.abstrak.presentation.ui.settings.AppSettingsSnapshot
 import org.evoionosp.abstrak.presentation.ui.state.ScreenState
+import org.evoionosp.abstrak.presentation.ui.stats.ListeningSnapshot
 import org.evoionosp.abstrak.presentation.ui.sync.SyncIndicator
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -70,12 +81,15 @@ import timber.log.Timber
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModelTest {
     private val unconfined = UnconfinedTestDispatcher()
+    private var snapshotScope = CoroutineScope(SupervisorJob() + unconfined)
     private val shelf = AudiobookLibrary(id = "lib-1", name = "Shelf", isSelected = true)
     private val attic = AudiobookLibrary(id = "lib-2", name = "Attic", isSelected = false)
     private val synced = SyncStatus.Success(lastSyncedAtMillis = 1_000L)
     private val sessions = FakeSessionStore(LoginSession("token", null, "user-1", "demo", "https://example.com", signInId = "sign-in-1"))
     private val libraries = FakeLibraryRepository(libraries = listOf(shelf, attic), selectedLibrary = shelf)
     private val audiobooks = FakeAudiobookRepository()
+    private val listening = FakeListeningStatsRepository()
+    private val viewSettings = FakeAppSettingsStore()
     private val connectivity = FakeConnectivityObserver(initiallyConnected = true)
     private var clock = WallClock { NOON }
 
@@ -86,6 +100,7 @@ class HomeViewModelTest {
 
     @After
     fun tearDown() {
+        snapshotScope.cancel()
         Dispatchers.resetMain()
     }
 
@@ -116,8 +131,22 @@ class HomeViewModelTest {
         audiobooks.setAudiobooks("lib-1", listOf(book("dune"), book("manual", hasAudio = false), book("emma")))
         audiobooks.setSyncStatus("lib-1", synced)
         val state = homeViewModel().uiState.value
-        assertEquals(listOf("dune", "emma"), state.shelves().audiobooks.map { it.id })
-        assertEquals(listOf("manual"), state.shelves().ebooks.map { it.id })
+        assertEquals(
+            listOf("dune", "emma"),
+            state
+                .shelves()
+                .audiobooks
+                .flatMap { it.books }
+                .map { it.id },
+        )
+        assertEquals(
+            listOf("manual"),
+            state
+                .shelves()
+                .ebooks
+                .flatMap { it.books }
+                .map { it.id },
+        )
     }
 
     @Test
@@ -217,7 +246,14 @@ class HomeViewModelTest {
         // the new library's books haven't come yet: everything still shows the last library
         viewModel.uiState.value.let { state ->
             assertEquals("Shelf", state.selectedLibraryName)
-            assertEquals(listOf("dune"), state.shelves().audiobooks.map { it.id })
+            assertEquals(
+                listOf("dune"),
+                state
+                    .shelves()
+                    .audiobooks
+                    .flatMap { it.books }
+                    .map { it.id },
+            )
             assertEquals(SyncIndicator.Known(synced), state.syncIndicator)
         }
         runBlocking { atticBooks.emit(listOf(book("emma", libraryId = "lib-2"))) }
@@ -233,6 +269,7 @@ class HomeViewModelTest {
     @Test
     fun `a refresh while offline warns that it shows what's saved`() =
         runTest {
+            useBackgroundSnapshots()
             val snackbar = SnackbarController()
             val viewModel =
                 homeViewModel(snackbar = snackbar, refresh = failure(CatalogError.CONNECTIVITY_UNAVAILABLE))
@@ -246,6 +283,7 @@ class HomeViewModelTest {
     @Test
     fun `a refresh that fails leaves a breadcrumb of the error shown, once for repeats`() =
         runTest {
+            useBackgroundSnapshots()
             ShownErrors.forgetAll()
             val logged = CapturingTree().also(Timber::plant)
             try {
@@ -264,6 +302,7 @@ class HomeViewModelTest {
     @Test
     fun `a refresh the server doesn't answer, the phone online, says it couldn't reach the server`() =
         runTest {
+            useBackgroundSnapshots()
             val snackbar = SnackbarController()
             val viewModel = homeViewModel(snackbar = snackbar, refresh = failure(CatalogError.NETWORK))
             viewModel.refresh()
@@ -276,6 +315,7 @@ class HomeViewModelTest {
     @Test
     fun `a refresh Android held back for the want of local network access asks for it instead of a network error`() =
         runTest {
+            useBackgroundSnapshots()
             val snackbar = SnackbarController()
             val viewModel = homeViewModel(snackbar = snackbar, refresh = failure(CatalogError.LOCAL_NETWORK_ACCESS))
             viewModel.refresh()
@@ -288,6 +328,7 @@ class HomeViewModelTest {
     @Test
     fun `pull to refresh forces a library sync`() =
         runTest {
+            useBackgroundSnapshots()
             val refresh = succeeding()
             homeViewModel(refresh = refresh).refresh()
             coVerify(exactly = 1) { refresh(force = true) }
@@ -296,14 +337,48 @@ class HomeViewModelTest {
     @Test
     fun `coming back to the app syncs the library only when it is due`() =
         runTest {
+            useBackgroundSnapshots()
             val refresh = succeeding()
             homeViewModel(refresh = refresh).refreshSilently()
             coVerify(exactly = 1) { refresh(force = false) }
         }
 
     @Test
+    fun `the first state has the listening the splash read, and follows it from there`() {
+        val today = java.time.LocalDate.of(2026, 12, 1)
+        listening.history.value = testListeningHistory(today to 84L)
+        val snapshot = ListeningSnapshot(listening, snapshotScope)
+        Dispatchers.setMain(StandardTestDispatcher())
+        val viewModel = homeViewModel(listeningSnapshot = snapshot)
+        assertEquals(testListeningHistory(today to 84L), viewModel.uiState.value.listening)
+        Dispatchers.setMain(unconfined)
+        val following = homeViewModel(listeningSnapshot = snapshot)
+        listening.history.value = testListeningHistory(today to 90L)
+        assertEquals(testListeningHistory(today to 90L), following.uiState.value.listening)
+    }
+
+    @Test
+    fun `pull to refresh reads the listening stats too, whatever comes of the library, and coming back only old ones`() =
+        runTest {
+            useBackgroundSnapshots()
+            listening.history.value = testListeningHistory(readAtMillis = NOON)
+            listening.refreshResult = DomainResult.Failure(CatalogError.NETWORK)
+            val snackbar = SnackbarController()
+            val viewModel = homeViewModel(snackbar = snackbar, refresh = succeeding())
+            viewModel.refreshSilently()
+            assertEquals(0, listening.refreshes.size)
+            viewModel.refresh()
+            assertEquals(1, listening.refreshes.size)
+            // stats that can't be read say nothing: the ones on the device stay
+            assertNull(withTimeoutOrNull(1_000) { snackbar.messages.first() })
+            homeViewModel(refresh = failure(CatalogError.NETWORK)).refresh()
+            assertEquals(2, listening.refreshes.size)
+        }
+
+    @Test
     fun `switching library syncs it only when it is due`() =
         runTest {
+            useBackgroundSnapshots()
             val refresh = succeeding()
             val selectLibrary = mockk<SelectLibraryUseCase>()
             coEvery { selectLibrary("lib-2") } returns DomainResult.Success(Unit)
@@ -315,6 +390,7 @@ class HomeViewModelTest {
     @Test
     fun `pull to refresh in offline mode explains why it cannot sync instead of trying`() =
         runTest {
+            useBackgroundSnapshots()
             val snackbar = SnackbarController()
             val refresh = succeeding()
             val viewModel =
@@ -346,6 +422,36 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun `the library's options are saved, show in the state, and arrange the books`() {
+        audiobooks.setAudiobooks("lib-1", listOf(book("dune"), book("emma")))
+        audiobooks.setSyncStatus("lib-1", synced)
+        audiobooks.deviceProgress.value = mapOf("dune" to PlaybackProgress(3_600.0, 3_600.0, isFinished = true))
+        val viewModel = homeViewModel(settings = viewSettings)
+        assertFalse(viewModel.uiState.value.isHidingFinished)
+        viewModel.changeLibraryView(LibraryViewAction.ShowAsList(true))
+        viewModel.changeLibraryView(LibraryViewAction.GroupBySeries(true))
+        viewModel.changeLibraryView(LibraryViewAction.SortBy(LibrarySort.By.AUTHOR))
+        viewModel.changeLibraryView(LibraryViewAction.SortBy(LibrarySort.By.AUTHOR))
+        viewModel.changeLibraryView(LibraryViewAction.HideFinished(true))
+        val view = LibraryView(true, "lib-1", true, LibrarySort(LibrarySort.By.AUTHOR, isDescending = true))
+        assertEquals(view, viewModel.uiState.value.libraryView)
+        assertEquals(view, viewSettings.state.value.libraryView)
+        assertTrue(viewModel.uiState.value.isHidingFinished)
+        val shelves = viewModel.uiState.value.shelves()
+        assertEquals(listOf("emma"), shelves.audiobooks.flatMap { it.books }.map { it.id })
+        // the stats still speak of every book
+        assertEquals(listOf(2, 2, 2.0), listOf(shelves.bookCount, shelves.authorCount, shelves.durationHours))
+        viewModel.changeLibraryView(LibraryViewAction.HideFinished(false))
+        assertEquals(
+            2,
+            viewModel.uiState.value
+                .shelves()
+                .audiobooks
+                .sumOf { it.books.size },
+        )
+    }
+
+    @Test
     fun `the offline mode switch is saved and shows in the state`() {
         val settings = FakeAppSettingsStore()
         val viewModel = homeViewModel(settings = settings)
@@ -357,22 +463,26 @@ class HomeViewModelTest {
 
     private fun failure(error: CatalogError): RefreshHomeCatalogUseCase {
         val refresh = mockk<RefreshHomeCatalogUseCase>()
-        coEvery { refresh(any()) } returns RefreshHomeCatalogResult.Failure(error)
+        coEvery { refresh(any(), any()) } returns RefreshHomeCatalogResult.Failure(error)
         return refresh
     }
 
     private fun succeeding(): RefreshHomeCatalogUseCase {
         val refresh = mockk<RefreshHomeCatalogUseCase>()
-        coEvery { refresh(any()) } returns RefreshHomeCatalogResult.Success
+        coEvery { refresh(any(), any()) } returns RefreshHomeCatalogResult.Success
         return refresh
+    }
+
+    private fun TestScope.useBackgroundSnapshots() {
+        snapshotScope = CoroutineScope(backgroundScope.coroutineContext + unconfined)
     }
 
     private fun snapshot(
         libraries: LibraryRepository = this.libraries,
         audiobookRepository: AudiobookRepository = audiobooks,
     ) = HomeShelvesSnapshot(
-        ObserveHomeShelvesUseCase(sessions, libraries, audiobookRepository, connectivity, CatalogRefreshTracker(), clock),
-        CoroutineScope(SupervisorJob() + unconfined),
+        ObserveHomeShelvesUseCase(sessions, libraries, audiobookRepository, connectivity, CatalogRefreshTracker(), viewSettings, clock),
+        snapshotScope,
         unconfined,
     )
 
@@ -383,6 +493,7 @@ class HomeViewModelTest {
         settings: AppSettingsStore = FakeAppSettingsStore(),
         snapshot: HomeShelvesSnapshot = snapshot(),
         settingsSnapshot: AppSettingsSnapshot = AppSettingsSnapshot(settings, CoroutineScope(SupervisorJob() + unconfined)),
+        listeningSnapshot: ListeningSnapshot = ListeningSnapshot(listening, snapshotScope),
     ): HomeViewModel {
         val observeSession = mockk<ObserveSessionUseCase>()
         every { observeSession() } returns sessions.session
@@ -391,7 +502,9 @@ class HomeViewModelTest {
         return HomeViewModel(
             observeSessionUseCase = observeSession,
             homeShelves = snapshot,
+            listening = listeningSnapshot,
             refreshHomeCatalogUseCase = refresh,
+            refreshListeningStatsUseCase = testRefreshListeningStatsUseCase(sessions, listening, clock),
             selectLibraryUseCase = selectLibrary,
             appSettingsStore = settings,
             settingsSnapshot = settingsSnapshot,

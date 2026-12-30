@@ -47,7 +47,7 @@ class DownloadsViewModel
                 .flowOn(defaultDispatcher)
                 .stateIn(
                     viewModelScope,
-                    SharingStarted.WhileSubscribed(5_000),
+                    SharingStarted.Eagerly,
                     downloadedBooks.books.value?.let { downloadsUiState(it, emptySet(), emptySet()) }
                         ?: DownloadsUiState(),
                 )

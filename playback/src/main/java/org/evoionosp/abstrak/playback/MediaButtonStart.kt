@@ -28,29 +28,32 @@ internal class MediaButtonStart(
 ) {
     /** A media button started the service with nothing loaded, and nothing has come to play yet. */
     private var waiting = false
-    private var resumptions = 0
+    private val resumptions = mutableSetOf<Job>()
     private var settling: Job? = null
 
     /** The service was started for a media button: unless a book is loaded, something must come to play. */
     fun onMediaButton() {
-        if (hasMedia()) return
+        if (hasMedia() || waiting) return
         waiting = true
-        settling?.cancel()
         settling =
             scope.launch {
                 // longer than Media3 holds a play key to tell a double press, which plays nothing
                 delay(SETTLE_MILLIS)
-                stopUnlessPlaying()
+                if (resumptions.isNotEmpty()) delay(RESUMPTION_BUDGET_MILLIS - SETTLE_MILLIS)
+                stopUnlessPlaying(waitForResumption = false)
             }
     }
 
-    fun onResumptionStarted() {
-        resumptions++
+    fun onResumptionStarted(job: Job) {
+        resumptions += job
     }
 
     /** A resumption has its answer: with a book, Media3 plays it and shows the notification itself. */
-    fun onResumptionFinished(resumed: Boolean) {
-        resumptions--
+    fun onResumptionFinished(
+        job: Job,
+        resumed: Boolean,
+    ) {
+        if (!resumptions.remove(job)) return
         if (resumed) {
             waiting = false
             settling?.cancel()
@@ -59,14 +62,19 @@ internal class MediaButtonStart(
         }
     }
 
-    private fun stopUnlessPlaying() {
-        if (!waiting || resumptions > 0) return
+    private fun stopUnlessPlaying(waitForResumption: Boolean = true) {
+        if (!waiting || (waitForResumption && resumptions.isNotEmpty())) return
         waiting = false
-        if (!hasMedia()) stop()
+        if (hasMedia()) return
+        val pending = resumptions.toList()
+        resumptions.clear()
+        pending.forEach { it.cancel() }
+        stop()
     }
 
     companion object {
         const val SETTLE_MILLIS = 1_000L
+        const val RESUMPTION_BUDGET_MILLIS = 3_000L
     }
 }
 

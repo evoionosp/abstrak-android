@@ -64,11 +64,17 @@
     <string name="report_bug_intro">Something not working as it should? Describe what happened in a GitHub issue: what you did, what you expected, and what the app did instead.</string>
     <string name="report_bug_diagnostics_intro">Attaching the diagnostics file helps find the cause. It contains the app version, your device and Android version, where the app was installed from, recent app events such as playback starting or a sync finishing, and recent errors and crashes. The file stays on your phone until you share it.</string>
     <string name="report_bug_diagnostics_privacy">Your server address, username and passwords are never added to the file.</string>
+    <string name="report_bug_save">Save diagnostics</string>
+    <string name="report_bug_save_summary">Save the file to a folder you choose, then open it or attach it to your issue.</string>
     <string name="report_bug_share">Share diagnostics</string>
-    <string name="report_bug_share_summary">Save the file, or attach it to your issue.</string>
+    <string name="report_bug_share_summary">Send the file to another app.</string>
     <string name="report_bug_open_issue">Open an issue on GitHub</string>
     <string name="report_bug_open_issue_summary">Opens your browser, with the app version, Android version and device filled in.</string>
+    <string name="report_bug_saved">Diagnostics saved</string>
+    <string name="report_bug_open">Open</string>
     <string name="report_bug_share_failed">Couldn\'t write the diagnostics file</string>
+    <string name="report_bug_save_failed">Couldn\'t save the diagnostics file</string>
+    <string name="report_bug_open_failed">No app on this phone can open the file</string>
     <!-- What the app says after a long press copies a text, below Android 13 (from 13 on the system says so itself) -->
     <string name="copied">Copied</string>
     <string name="preferences_logout">Log out</string>
@@ -137,8 +143,26 @@
     <string name="authors_eyebrow">Browse authors</string>
     <string name="refresh_library">Refresh library</string>
     <string name="library_dropdown_label">Library</string>
-    <string name="library_show_list">Show as list</string>
-    <string name="library_show_grid">Show as grid</string>
+    <!-- The button beside the Library tab's Audiobooks title, and the sheet it opens -->
+    <string name="library_options">Library options</string>
+    <string name="library_show_as_list">Show as list items</string>
+    <string name="library_hide_finished">Hide finished books</string>
+    <string name="library_group_by_series">Group by series</string>
+    <!-- Followed by one of the four below; the arrow beside it reads as ascending or descending -->
+    <string name="library_sort_by">Sort by</string>
+    <string name="library_sort_title">Title</string>
+    <string name="library_sort_author">Author</string>
+    <string name="library_sort_added">Date of creation</string>
+    <string name="library_sort_updated">Date of update</string>
+    <string name="library_sort_ascending">Ascending</string>
+    <string name="library_sort_descending">Descending</string>
+    <!-- Under Sort by, which can't be changed then -->
+    <string name="library_sort_off_grouped">Off while books are grouped by series</string>
+    <!-- Over the books that are in no series, after all the series -->
+    <string name="library_no_series">Not in a series</string>
+    <!-- In place of the books when every one is finished and finished books are hidden -->
+    <string name="library_all_finished">You\'ve finished them all</string>
+    <string name="library_all_finished_hint">Finished books are hidden. Show them from the library options.</string>
     <plurals name="library_books_count">
         <item quantity="one">%d Book</item>
         <item quantity="other">%d Books</item>
@@ -476,4 +500,33 @@
     <string name="player_server_place_behind">You listened up to %1$s on another device.</string>
     <!-- The action on the message above: takes the book back to that place -->
     <string name="player_go_to_server_place">Go there</string>
+    <!-- The page of listening stats, and Home's card that opens it -->
+    <string name="stats_title">Your Stats</string>
+    <!-- Under the minutes listened, on Home's card: "560 min in the last 7 days" -->
+    <string name="stats_in_last_week">in the last 7 days</string>
+    <!-- The three small cards' labels, each under its number, on two lines -->
+    <string name="stats_items_finished">Items\nFinished</string>
+    <string name="stats_days_listened">Days\nListened</string>
+    <string name="stats_minutes_listening">Minutes\nListening</string>
+    <string name="stats_last_week">Last 7 days</string>
+    <string name="stats_last_year">Last 12 months</string>
+    <!-- %1$s is a number of minutes: "560 min" -->
+    <string name="stats_minutes">%1$s min</string>
+    <!-- The same for TalkBack -->
+    <plurals name="stats_minutes_desc">
+        <item quantity="one">%1$s minute</item>
+        <item quantity="other">%1$s minutes</item>
+    </plurals>
+    <!-- %1$s is a number of days listened to: "243 days" -->
+    <plurals name="stats_days">
+        <item quantity="one">%1$s day</item>
+        <item quantity="other">%1$s days</item>
+    </plurals>
+    <!-- One entry of what TalkBack reads for a chart: "Wednesday: 48 minutes", "March: 21 days" -->
+    <string name="stats_chart_entry">%1$s: %2$s</string>
+    <!-- The last day of the charts, and what its color in the year's chart means -->
+    <string name="stats_today">Today</string>
+    <!-- The two ends of the year chart's colors, from few minutes to many -->
+    <string name="stats_less">Less</string>
+    <string name="stats_more">More</string>
 </resources>

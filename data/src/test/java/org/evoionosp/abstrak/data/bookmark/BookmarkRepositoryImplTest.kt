@@ -1,17 +1,31 @@
 package org.evoionosp.abstrak.data.bookmark
 
+import android.content.Context
 import android.util.Log
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.evoionosp.abstrak.data.bookmark.local.BookmarkEntity
 import org.evoionosp.abstrak.data.bookmark.local.BookmarkSyncState
+import org.evoionosp.abstrak.data.bookmark.remote.dto.BookmarkDto
 import org.evoionosp.abstrak.data.bookmark.repository.BookmarkRepositoryImpl
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
+import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryApiService
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
+import org.evoionosp.abstrak.data.session.SessionDataStore
 import org.evoionosp.abstrak.data.test.CapturingTree
 import org.evoionosp.abstrak.data.test.FakeConnectivityObserver
 import org.evoionosp.abstrak.data.test.MockWebServerRule
@@ -19,6 +33,8 @@ import org.evoionosp.abstrak.data.test.TestDatabase
 import org.evoionosp.abstrak.data.test.testManagedClients
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.bookmark.repository.BookmarkSyncResult
+import org.evoionosp.abstrak.domain.session.AccountDataLock
+import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionOwnership
 import org.evoionosp.abstrak.domain.time.WallClock
 import org.json.JSONObject
@@ -41,6 +57,7 @@ class BookmarkRepositoryImplTest {
     @get:Rule
     val serverRule = MockWebServerRule()
     private val testDispatcher = StandardTestDispatcher()
+    private val accountDataLock = AccountDataLock()
     private val connectivity = FakeConnectivityObserver()
     private var now = 1_000L
     private lateinit var database: AbstrakDatabase
@@ -59,6 +76,7 @@ class BookmarkRepositoryImplTest {
                 connectivityObserver = connectivity,
                 clock = WallClock { now++ },
                 ioDispatcher = testDispatcher,
+                accountDataLock = accountDataLock,
                 sessionOwnership = SessionOwnership { true },
             )
     }
@@ -276,6 +294,7 @@ class BookmarkRepositoryImplTest {
                     connectivityObserver = connectivity,
                     clock = WallClock { now++ },
                     ioDispatcher = testDispatcher,
+                    accountDataLock = accountDataLock,
                     sessionOwnership = SessionOwnership { false },
                 )
             replaced.addBookmark(bookmark)
@@ -295,12 +314,136 @@ class BookmarkRepositoryImplTest {
                     connectivityObserver = connectivity,
                     clock = WallClock { now++ },
                     ioDispatcher = testDispatcher,
+                    accountDataLock = accountDataLock,
                     sessionOwnership = SessionOwnership { false },
                 )
             serverRule.enqueueJson(200, """{"bookmarks":[{"libraryItemId":"book","time":42,"title":"Theirs","createdAt":9}]}""")
             assertEquals(BookmarkSyncResult.SIGNED_OUT, signedOut.sync(serverRule.baseUrl(), "token", pull = true))
             assertNull(row(42.0))
         }
+
+    @Test
+    fun `a bookmark send uses no account lock but its acknowledgement waits for it`() =
+        runTest(testDispatcher) {
+            database.close()
+            database =
+                Room
+                    .inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AbstrakDatabase::class.java)
+                    .allowMainThreadQueries()
+                    .setQueryExecutor { it.run() }
+                    .setTransactionExecutor { it.run() }
+                    .build()
+            val sent = CompletableDeferred<Unit>()
+            val service = mockk<AudiobookshelfLibraryApiService>()
+            val factory = mockk<AudiobookshelfLibraryServiceFactory>()
+            every { factory.create(any()) } returns service
+            coEvery { service.createBookmark(any(), any(), any()) } coAnswers {
+                sent.complete(Unit)
+                BookmarkDto("book", "Mine", 252.0, 900L)
+            }
+            val owned =
+                BookmarkRepositoryImpl(
+                    database = database,
+                    bookmarkDao = database.bookmarkDao(),
+                    serviceFactory = factory,
+                    connectivityObserver = connectivity,
+                    clock = WallClock { now++ },
+                    ioDispatcher = testDispatcher,
+                    accountDataLock = accountDataLock,
+                    sessionOwnership = SessionOwnership { true },
+                )
+            owned.addBookmark(bookmark)
+            val holding = CompletableDeferred<Unit>()
+            val finish = CompletableDeferred<Unit>()
+            val publish =
+                launch {
+                    accountDataLock.withLock {
+                        holding.complete(Unit)
+                        finish.await()
+                    }
+                }
+            holding.await()
+            val syncing = async { owned.sync(serverRule.baseUrl(), "token", pull = false) }
+            sent.await()
+            runCurrent()
+            assertFalse(syncing.isCompleted)
+            assertEquals(BookmarkSyncState.PENDING_CREATE, row()?.syncState)
+            finish.complete(Unit)
+            publish.join()
+            assertEquals(BookmarkSyncResult.DONE, syncing.await())
+            assertEquals(BookmarkSyncState.SYNCED, row()?.syncState)
+        }
+
+    @Test
+    fun `a create acknowledged after the same account signs in again stays queued`() =
+        runTest(testDispatcher) {
+            lateReplyCannotSettle(BookmarkSyncState.PENDING_CREATE, 200)
+        }
+
+    @Test
+    fun `a delete acknowledged after the same account signs in again stays queued`() =
+        runTest(testDispatcher) {
+            lateReplyCannotSettle(BookmarkSyncState.PENDING_DELETE, 200)
+        }
+
+    @Test
+    fun `a rename refused after the same account signs in again stays queued`() =
+        runTest(testDispatcher) {
+            lateReplyCannotSettle(BookmarkSyncState.PENDING_RENAME, 400)
+        }
+
+    @Test
+    fun `a missing bookmark reply after the same account signs in again leaves its delete queued`() =
+        runTest(testDispatcher) {
+            lateReplyCannotSettle(BookmarkSyncState.PENDING_DELETE, 404)
+        }
+
+    private suspend fun lateReplyCannotSettle(
+        state: BookmarkSyncState,
+        status: Int,
+    ) {
+        val session = LoginSession("token", "refresh", "user", "demo", "https://example.com", signInId = "first")
+        val preferences =
+            ApplicationProvider.getApplicationContext<Context>().getSharedPreferences(
+                "bookmark_session_test",
+                Context.MODE_PRIVATE,
+            )
+        val sessions = SessionDataStore(preferences)
+        sessions.saveSession(session)
+        var checkedInTransaction = false
+        val owned =
+            BookmarkRepositoryImpl(
+                database = database,
+                bookmarkDao = database.bookmarkDao(),
+                serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
+                connectivityObserver = connectivity,
+                clock = WallClock { now++ },
+                ioDispatcher = testDispatcher,
+                accountDataLock = accountDataLock,
+                sessionOwnership =
+                    SessionOwnership { token ->
+                        if (database.inTransaction()) checkedInTransaction = true
+                        sessions.session.first()?.accessToken == token
+                    },
+            )
+        val sent = BookmarkEntity("book", 252.0, "Mine", 900L, state, 1L)
+        database.bookmarkDao().upsert(sent)
+        serverRule.server.dispatcher =
+            object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    runBlocking {
+                        sessions.clearSession()
+                        sessions.saveSession(session.copy(accessToken = "new-token", signInId = "second"))
+                    }
+                    return MockResponse().setResponseCode(status).setBody("{}")
+                }
+            }
+        val result = owned.sync(serverRule.baseUrl(), session.accessToken, pull = false)
+        assertEquals(sent, row())
+        assertEquals(BookmarkSyncResult.SIGNED_OUT, result)
+        assertTrue(checkedInTransaction)
+        assertEquals(1, serverRule.server.requestCount)
+    }
 
     @Test
     fun `changes go out before the read, so the read reflects them`() =

@@ -36,5 +36,13 @@ sealed interface ShelvesContent {
         val recentlyAdded: List<Audiobook>,
         /** The day's pick of books not started (`ShelfPicks.discover`). */
         val discover: List<Audiobook>,
+        /** [books] as the Library tab shows them ([LibraryView]). */
+        val library: List<BookGroup>,
     ) : ShelvesContent
 }
+
+/** Books shown together: a series', in its order, or all those outside any while [series] is null. */
+data class BookGroup(
+    val series: String?,
+    val books: List<Audiobook>,
+)

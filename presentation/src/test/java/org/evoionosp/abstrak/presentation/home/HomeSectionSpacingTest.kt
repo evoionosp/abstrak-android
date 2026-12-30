@@ -120,6 +120,7 @@ class HomeSectionSpacingTest {
                     onOpenAudiobook = {},
                     onPlayAudiobook = {},
                     onLibrarySelected = {},
+                    onOpenStats = {},
                 )
             }
         }

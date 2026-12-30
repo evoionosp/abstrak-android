@@ -13,6 +13,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import java.io.IOException
+import org.evoionosp.abstrak.data.diagnostics.LogSanitizer
 import org.evoionosp.abstrak.data.diagnostics.LogThrottle
 import org.evoionosp.abstrak.data.diagnostics.causeClasses
 import org.evoionosp.abstrak.data.diagnostics.heldBackNote
@@ -35,7 +36,13 @@ internal class PlaybackEventLog(
         eventTime: EventTime,
         error: PlaybackException,
     ) {
-        Timber.e(error, "Playback failed: %s at %s%s", error.errorCodeName, placeOf(eventTime), error.httpStatusNote())
+        Timber.e(
+            "%s",
+            LogSanitizer.sanitize(
+                "Playback failed: ${error.errorCodeName} at ${placeOf(eventTime)}${error.httpStatusNote()}",
+                error,
+            ),
+        )
     }
 
     override fun onLoadError(

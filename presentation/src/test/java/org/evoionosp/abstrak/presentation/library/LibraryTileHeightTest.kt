@@ -128,12 +128,11 @@ class LibraryTileHeightTest {
             ) {
                 LibraryScreen(
                     state = libraryOf(books),
-                    isGridView = true,
                     bottomBarPadding = 0.dp,
                     nowMillis = NOW,
                     onRefresh = {},
                     onLibrarySelected = {},
-                    onToggleLayout = {},
+                    onViewAction = {},
                     onOfflineModeChange = {},
                     onOpenProfile = {},
                     onOpenAudiobook = {},

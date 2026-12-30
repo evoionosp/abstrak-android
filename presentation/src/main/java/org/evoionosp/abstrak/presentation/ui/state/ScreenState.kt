@@ -21,3 +21,5 @@ sealed interface ScreenState<out T> {
         val reason: CatalogError,
     ) : ScreenState<Nothing>
 }
+
+fun <T> ScreenState<T>.contentOrNull(): T? = (this as? ScreenState.Content)?.value

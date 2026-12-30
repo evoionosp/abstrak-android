@@ -20,8 +20,10 @@ import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -103,6 +105,45 @@ class MediaButtonStartTest {
         assertEquals(0, stops)
         answer.complete(null)
         idle()
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `a stuck resumption stops within the foreground budget and a late answer installs nothing`() {
+        val answer = CompletableDeferred<MediaSession.MediaItemsWithStartPosition?>()
+        resume = { withContext(NonCancellable) { answer.await() } }
+        start.onMediaButton()
+        controller.play()
+        idleFor(Duration.ofSeconds(4))
+        assertEquals(1, stops)
+        answer.complete(MediaSession.MediaItemsWithStartPosition(listOf(MediaItem.Builder().setMediaId("0").build()), 0, 0L))
+        idle()
+        assertEquals(0, player.mediaItemCount)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `repeated keys cannot extend a stuck resumption's foreground budget`() {
+        resume = { CompletableDeferred<MediaSession.MediaItemsWithStartPosition?>().await() }
+        start.onMediaButton()
+        controller.play()
+        repeat(4) {
+            idleFor(Duration.ofMillis(800))
+            start.onMediaButton()
+        }
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `a new media button can resume after an earlier empty start stopped the service`() {
+        start.onMediaButton()
+        controller.play()
+        idleUntil { stops == 1 }
+        resume = { MediaSession.MediaItemsWithStartPosition(listOf(MediaItem.Builder().setMediaId("0").build()), 0, 0L) }
+        start.onMediaButton()
+        controller.play()
+        idle()
+        assertEquals(1, player.mediaItemCount)
         assertEquals(1, stops)
     }
 

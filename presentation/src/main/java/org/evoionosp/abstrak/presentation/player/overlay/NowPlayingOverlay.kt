@@ -4,10 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -46,6 +48,7 @@ import org.evoionosp.abstrak.presentation.player.gesture.miniSwipeGesture
 import org.evoionosp.abstrak.presentation.player.gesture.sheetDragGesture
 import org.evoionosp.abstrak.presentation.player.theme.PlayerTheme
 import org.evoionosp.abstrak.presentation.player.theme.rememberPlayerColorScheme
+import org.evoionosp.abstrak.presentation.ui.nowplaying.miniPlayerPanePadding
 
 @Composable
 internal fun NowPlayingOverlay(
@@ -77,15 +80,18 @@ internal fun NowPlayingOverlay(
     PlayerTheme(colorScheme = rememberPlayerColorScheme(playingAudiobook, themeFromCover)) {
         BoxWithConstraints(modifier = modifier.fillMaxSize()) {
             val density = LocalDensity.current
-            val fullHeight = maxHeight
-            val maxHeightPx = with(density) { fullHeight.toPx() }
+            val screen = constraints
+            val miniPane = miniPlayerPanePadding(maxWidth)
+            val miniPaneStart = miniPane.calculateStartPadding(LocalLayoutDirection.current)
+            val miniPaneEnd = miniPane.calculateEndPadding(LocalLayoutDirection.current)
             val metrics =
                 with(density) {
                     SheetMorphMetrics(
-                        maxHeightPx = maxHeightPx,
+                        maxHeightPx = screen.maxHeight.toFloat(),
                         miniHeightPx = miniHeight.toPx(),
                         bottomInsetPx = (bottomInset() + MINI_BOTTOM_GAP).toPx(),
-                        miniSidePaddingPx = MINI_SIDE_PADDING.toPx(),
+                        miniStartPaddingPx = (miniPaneStart + MINI_SIDE_PADDING).toPx(),
+                        miniEndPaddingPx = (miniPaneEnd + MINI_SIDE_PADDING).toPx(),
                         miniCornerRadiusPx = MINI_CORNER_RADIUS.toPx(),
                         miniShadowElevationPx = MINI_SHADOW_ELEVATION.toPx(),
                         parallaxDistancePx = FULL_PARALLAX_DISTANCE.toPx(),
@@ -109,7 +115,8 @@ internal fun NowPlayingOverlay(
             }
             val miniSwipeScope = rememberCoroutineScope()
             val miniSwipe = remember { MiniSwipeState(miniSwipeScope) { currentOnDismissMini() } }
-            val maxWidthPx = constraints.maxWidth.toFloat()
+            // as far as takes the mini player off the screen
+            val miniSwipeDistancePx = screen.maxWidth - with(density) { miniPaneStart.toPx() }
             val dismissLabel = stringResource(R.string.now_playing_dismiss)
             val outlineColor = MaterialTheme.colorScheme.outlineVariant
             val outlineWidthPx = with(density) { MINI_OUTLINE_WIDTH.toPx() }
@@ -119,22 +126,27 @@ internal fun NowPlayingOverlay(
                     Modifier
                         .layout { measurable, constraints ->
                             val g = geometry()
-                            val sidePx = g.sidePaddingPx.roundToInt()
+                            val startPx = g.startPaddingPx.roundToInt()
+                            val endPx = g.endPaddingPx.roundToInt()
                             val placeable =
                                 measurable.measure(
                                     Constraints.fixed(
-                                        width = (constraints.maxWidth - 2 * sidePx).coerceAtLeast(0),
+                                        width = (constraints.maxWidth - startPx - endPx).coerceAtLeast(0),
                                         height = g.cardHeightPx.roundToInt(),
                                     ),
                                 )
                             layout(constraints.maxWidth, constraints.maxHeight) {
-                                placeable.placeRelative(sidePx, g.cardTopPx.roundToInt())
+                                placeable.placeRelative(startPx, g.cardTopPx.roundToInt())
                             }
-                        }.graphicsLayer {
+                        }
+                        // outside the layer they move: a drag measured from the moving card loses half its way
+                        .sheetDragGesture(sheetDrag)
+                        .miniSwipeGesture(miniSwipe, enabled = miniSwipeEnabled, distancePx = miniSwipeDistancePx)
+                        .graphicsLayer {
                             val g = geometry()
                             translationY = -sheetDrag.overshootPx
                             translationX = miniSwipe.offsetPx
-                            alpha = (1f - abs(miniSwipe.offsetPx) / maxWidthPx).coerceIn(0f, 1f)
+                            alpha = (1f - abs(miniSwipe.offsetPx) / miniSwipeDistancePx).coerceIn(0f, 1f)
                             shadowElevation = g.shadowElevationPx
                             shape = RoundedCornerShape(g.cornerRadiusPx)
                             clip = true
@@ -153,18 +165,24 @@ internal fun NowPlayingOverlay(
                                     style = Stroke(width = outlineWidthPx),
                                 )
                             }
-                        }.semantics { isTraversalGroup = true }
-                        .sheetDragGesture(sheetDrag)
-                        .miniSwipeGesture(miniSwipe, enabled = miniSwipeEnabled, distancePx = maxWidthPx),
+                        }.semantics { isTraversalGroup = true },
             ) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                     if (showFull) {
                         Box(
                             modifier =
                                 Modifier
-                                    .fillMaxWidth()
-                                    .requiredHeight(fullHeight)
-                                    .graphicsLayer {
+                                    // laid out once, as it fills the screen: the card uncovers it as it widens
+                                    .layout { measurable, card ->
+                                        val placeable =
+                                            measurable.measure(Constraints.fixed(screen.maxWidth, screen.maxHeight))
+                                        layout(card.maxWidth, card.maxHeight) {
+                                            placeable.placeRelative(
+                                                x = -geometry().startPaddingPx.roundToInt(),
+                                                y = (card.maxHeight - placeable.height) / 2,
+                                            )
+                                        }
+                                    }.graphicsLayer {
                                         val g = geometry()
                                         alpha = g.fullAlpha
                                         translationY = g.parallaxPx

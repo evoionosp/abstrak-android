@@ -17,6 +17,7 @@ import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.audiobook.repository.LastBookStore
 import org.evoionosp.abstrak.domain.audiobook.repository.PendingProgressStore
 import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSyncScheduler
+import org.evoionosp.abstrak.domain.catalog.model.LibraryView
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
 import org.evoionosp.abstrak.domain.download.model.BookDownloadSummary
 import org.evoionosp.abstrak.domain.download.model.DownloadStatus
@@ -26,6 +27,7 @@ import org.evoionosp.abstrak.domain.download.model.TrackDownload
 import org.evoionosp.abstrak.domain.download.repository.DownloadRepository
 import org.evoionosp.abstrak.domain.library.model.AudiobookLibrary
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.library.model.LibraryListRefresh
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.domain.library.repository.LibraryRepository
 import org.evoionosp.abstrak.domain.server.ServerReachability
@@ -39,7 +41,7 @@ import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 class FakeLibraryRepository(
     libraries: List<AudiobookLibrary> = emptyList(),
     selectedLibrary: AudiobookLibrary? = null,
-    var refreshResult: DomainResult<Unit> = DomainResult.Success(Unit),
+    var refreshResult: DomainResult<LibraryListRefresh> = DomainResult.Success(LibraryListRefresh.Ready),
     var selectResultOverride: DomainResult<Unit>? = null,
 ) : LibraryRepository {
     val librariesFlow = MutableStateFlow(libraries)
@@ -58,7 +60,7 @@ class FakeLibraryRepository(
     override suspend fun refreshLibraries(
         baseUrl: String,
         accessToken: String,
-    ): DomainResult<Unit> {
+    ): DomainResult<LibraryListRefresh> {
         refreshCallCount++
         onRefresh?.invoke()
         return refreshResult
@@ -157,6 +159,9 @@ class FakeAudiobookRepository(
         deviceProgress
             .map { records -> records.filterValues { it.isFinished || it.currentTimeSeconds > 0.0 }.keys }
             .distinctUntilChanged()
+
+    override fun observeFinishedBooks(): Flow<Set<String>> =
+        deviceProgress.map { records -> records.filterValues { it.isFinished }.keys }.distinctUntilChanged()
 
     override suspend fun refreshAudiobookDetail(
         baseUrl: String,
@@ -497,6 +502,10 @@ class FakeAppSettingsStore(
 
     override suspend fun setMediaButtonsSkipChapters(enabled: Boolean) {
         state.value = state.value.copy(mediaButtonsSkipChapters = enabled)
+    }
+
+    override suspend fun updateLibraryView(change: (LibraryView) -> LibraryView) {
+        state.update { it.copy(libraryView = change(it.libraryView)) }
     }
 }
 

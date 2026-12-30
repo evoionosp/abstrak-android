@@ -2,19 +2,24 @@ package org.evoionosp.abstrak.data.network
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
 import org.evoionosp.abstrak.domain.auth.TokenRefreshResult
+import org.evoionosp.abstrak.domain.server.AskedByUser
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TokenAuthenticatorTest {
     private val coordinator = mockk<SessionRefreshCoordinator>()
-    private val authenticator = TokenAuthenticator(coordinator)
+    private val authenticator = TokenAuthenticator(coordinator, CoroutineScope(Dispatchers.Unconfined))
 
     @Test
     fun `refresh success replays the request with the new token`() {
@@ -30,6 +35,18 @@ class TokenAuthenticatorTest {
         assertNull(authenticator.authenticate(null, response(requestToken = "stale")))
         coEvery { coordinator.refresh(any()) } returns TokenRefreshResult.Retryable
         assertNull(authenticator.authenticate(null, response(requestToken = "stale")))
+    }
+
+    @Test
+    fun `a short request keeps its short limit after a 401 starts token renewal`() {
+        coEvery { coordinator.refresh("stale") } coAnswers {
+            assertTrue(AskedByUser.needsShortTry { false })
+            TokenRefreshResult.Retryable
+        }
+        val budget = ShortServerTry(System.nanoTime() + TimeUnit.SECONDS.toNanos(5))
+        val short = request("stale").newBuilder().tag(ShortServerTry::class.java, budget).build()
+        val refused = response("stale").newBuilder().request(short).build()
+        assertNull(authenticator.authenticate(null, refused))
     }
 
     @Test

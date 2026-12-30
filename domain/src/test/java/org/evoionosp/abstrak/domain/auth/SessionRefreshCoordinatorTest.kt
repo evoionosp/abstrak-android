@@ -8,6 +8,7 @@ import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginData
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.auth.repository.AuthRepository
+import org.evoionosp.abstrak.domain.server.AskedByUser
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.testing.FakeAuthRepository
@@ -48,6 +49,23 @@ class SessionRefreshCoordinatorTest {
             username = "kim",
             baseUrl = "https://abs.example",
         )
+
+    @Test
+    fun `a user waiting on token renewal does not wait out a background renewal`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val store = FakeSessionStore(session(refreshToken = "refresh-1"))
+            val auth = GatedAuthRepository()
+            val coordinator = SessionRefreshCoordinator(store, auth, reachability = { true })
+            val background = async { coordinator.refresh(staleAccessToken = "access-1") }
+            val user = async { AskedByUser.run { coordinator.refresh(staleAccessToken = "access-1") } }
+            testScheduler.advanceTimeBy(5_001)
+            assertTrue(user.isCompleted)
+            assertEquals(TokenRefreshResult.Unreachable, user.await())
+            assertEquals("access-1", store.session.first()?.accessToken)
+            assertEquals(1, auth.refreshCallCount)
+            auth.answer.complete(rotated)
+            assertEquals("access-2", (background.await() as TokenRefreshResult.Refreshed).session.accessToken)
+        }
 
     @Test
     fun `a refresh answered after a logout doesn't sign the old session back in`() =

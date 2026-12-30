@@ -1,9 +1,12 @@
 package org.evoionosp.abstrak.presentation.settings
+import androidx.lifecycle.viewModelScope
 import app.cash.turbine.test
 import java.net.URLDecoder
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -27,10 +30,13 @@ import org.junit.Test
 class ReportBugViewModelTest {
     private val diagnostics = FakeDiagnosticsRepository()
     private val snackbar = SnackbarController()
+    private val dispatcher = UnconfinedTestDispatcher()
+
+    private fun viewModel() = ReportBugViewModel(diagnostics, snackbar, CoroutineScope(dispatcher), dispatcher)
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setMain(dispatcher)
     }
 
     @After
@@ -43,7 +49,7 @@ class ReportBugViewModelTest {
         runTest {
             val report = CompletableDeferred<String?>()
             diagnostics.report = { report.await() }
-            val viewModel = ReportBugViewModel(diagnostics, snackbar)
+            val viewModel = viewModel()
             viewModel.events.test {
                 viewModel.shareDiagnostics()
                 assertTrue(viewModel.uiState.value.isWritingReport)
@@ -61,7 +67,7 @@ class ReportBugViewModelTest {
     fun `a report that can't be written says so instead of sharing`() =
         runTest {
             diagnostics.report = { null }
-            val viewModel = ReportBugViewModel(diagnostics, snackbar)
+            val viewModel = viewModel()
             viewModel.events.test {
                 viewModel.shareDiagnostics()
                 expectNoEvents()
@@ -74,9 +80,63 @@ class ReportBugViewModelTest {
         }
 
     @Test
+    fun `saving writes the report to the picked file, then offers the device's copy to open`() =
+        runTest {
+            val saved = CompletableDeferred<String?>()
+            diagnostics.save = { saved.await() }
+            val viewModel = viewModel()
+            viewModel.events.test {
+                viewModel.saveDiagnostics(PICKED_URI)
+                assertTrue(viewModel.uiState.value.isWritingReport)
+                viewModel.saveDiagnostics(PICKED_URI)
+                viewModel.shareDiagnostics()
+                expectNoEvents()
+                saved.complete(SHARED_URI)
+                assertEquals(ReportBugEvent.ReportSaved(SHARED_URI), awaitItem())
+                expectNoEvents()
+            }
+            assertFalse(viewModel.uiState.value.isWritingReport)
+            assertEquals(listOf(PICKED_URI), diagnostics.savedTo)
+            assertEquals(0, diagnostics.reportsWritten)
+        }
+
+    @Test
+    fun `a report that can't be saved says so`() =
+        runTest {
+            diagnostics.save = { null }
+            val viewModel = viewModel()
+            viewModel.events.test {
+                viewModel.saveDiagnostics(PICKED_URI)
+                expectNoEvents()
+            }
+            assertEquals(
+                SnackbarMessage(UiText.Resource(R.string.report_bug_save_failed), SnackbarType.ERROR),
+                snackbar.messages.first(),
+            )
+            assertFalse(viewModel.uiState.value.isWritingReport)
+        }
+
+    @Test
+    fun `leaving the page doesn't cut a save short`() =
+        runTest {
+            val writing = CompletableDeferred<Unit>()
+            var finished = false
+            diagnostics.save = {
+                writing.await()
+                finished = true
+                SHARED_URI
+            }
+            val viewModel = viewModel()
+            viewModel.saveDiagnostics(PICKED_URI)
+            viewModel.viewModelScope.cancel()
+            writing.complete(Unit)
+            assertTrue(finished)
+        }
+
+    @Test
     fun `opening an issue asks for the bug report form with this build and device`() =
         runTest {
-            val viewModel = ReportBugViewModel(diagnostics, snackbar)
+            val viewModel = viewModel()
             viewModel.events.test {
                 viewModel.openIssue()
                 assertEquals(ReportBugEvent.OpenIssue(newIssueUrl(diagnostics.environment)), awaitItem())
@@ -126,15 +186,25 @@ class ReportBugViewModelTest {
                 installer = null,
             )
         var report: suspend () -> String? = { SHARED_URI }
+        var save: suspend () -> String? = { SHARED_URI }
         var reportsWritten = 0
+        val savedTo = mutableListOf<String>()
 
         override suspend fun writeReport(): String? {
             reportsWritten++
             return report()
         }
+
+        override fun reportFileName() = "abstrak-diagnostics-20261130-234501.log"
+
+        override suspend fun saveReport(uri: String): String? {
+            savedTo += uri
+            return save()
+        }
     }
 
     private companion object {
-        const val SHARED_URI = "content://org.evoionosp.abstrak.diagnostics/diagnostics/abstrak-diagnostics-20261130-234501.txt"
+        const val SHARED_URI = "content://org.evoionosp.abstrak.diagnostics/diagnostics/abstrak-diagnostics-20261130-234501.log"
+        const val PICKED_URI = "content://com.android.providers.downloads.documents/document/42"
     }
 }

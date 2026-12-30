@@ -9,5 +9,8 @@ enum class CatalogError {
     CONNECTIVITY_UNAVAILABLE,
     NO_AUDIOBOOK_LIBRARIES,
     NOT_FOUND,
+
+    /** A progress answer predates a removal or belongs to a sign-in that has been replaced. */
+    SUPERSEDED,
     UNKNOWN,
 }

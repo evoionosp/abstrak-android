@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -28,13 +29,17 @@ import androidx.navigation.compose.rememberNavController
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
+import org.evoionosp.abstrak.domain.testing.testListeningHistory
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.testing.horizontalScroll
 import org.evoionosp.abstrak.presentation.testing.isHorizontallyScrollable
+import org.evoionosp.abstrak.presentation.ui.catalog.BookGroupUiModel
 import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.catalog.LibraryShelves
 import org.evoionosp.abstrak.presentation.ui.catalog.LocalCatalogAvailability
@@ -75,6 +80,7 @@ class HomeScreenTest {
                 onOpenAudiobook = {},
                 onPlayAudiobook = {},
                 onLibrarySelected = {},
+                onOpenStats = {},
             )
         }
         val greeting = textLayoutResult("Hi, $name")
@@ -102,6 +108,23 @@ class HomeScreenTest {
         showHome(syncedHoursAgo(3), availability = CatalogAvailability(isOnline = false))
         val offline = string(R.string.library_sync_offline_label, plural(R.plurals.library_sync_hours_ago, 3))
         composeRule.onNodeWithContentDescription(string(R.string.library_sync_status_desc, offline)).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h2000dp")
+    fun `below Discover, a card says how much was listened to this week and opens the stats`() {
+        var opened = 0
+        val today = Instant.ofEpochMilli(NOW).atZone(ZoneId.systemDefault()).toLocalDate()
+        var state by mutableStateOf(content(shelvesOf(books = listOf(book("b0", "Dune")))))
+        showHome({ state }, onOpenStats = { opened++ })
+        composeRule.onNodeWithText("Your Stats").assertDoesNotExist()
+        state = state.copy(listening = testListeningHistory(today to 84L, today.minusDays(6) to 476L, today.minusDays(7) to 30L))
+        composeRule.waitForIdle()
+        val card = composeRule.onNode(hasClickAction() and hasText("Your Stats") and hasText("in the last 7 days"))
+        card.assert(hasText("560 min") and hasContentDescription("560 minutes"))
+        assertTrue(card.getUnclippedBoundsInRoot().top > composeRule.onNodeWithText("Discover").getUnclippedBoundsInRoot().bottom)
+        card.performClick()
+        assertEquals(1, opened)
     }
 
     @Test
@@ -190,6 +213,7 @@ class HomeScreenTest {
         onOfflineModeChange: (Boolean) -> Unit = {},
         availability: CatalogAvailability = CatalogAvailability(),
         onLibrarySelected: (String) -> Unit = {},
+        onOpenStats: () -> Unit = {},
     ) {
         composeRule.setContent {
             CompositionLocalProvider(
@@ -206,6 +230,7 @@ class HomeScreenTest {
                     onOpenAudiobook = {},
                     onPlayAudiobook = {},
                     onLibrarySelected = onLibrarySelected,
+                    onOpenStats = onOpenStats,
                 )
             }
         }
@@ -252,6 +277,7 @@ class HomeScreenTest {
                     onSessionExpired = {},
                     onOpenAudiobook = {},
                     onOpenPlayer = { playerOpened++ },
+                    onOpenStats = {},
                     bottomBarPadding = 0.dp,
                     viewModel = viewModel,
                 )
@@ -283,6 +309,14 @@ class HomeScreenTest {
         composeRule.onNodeWithText(string(R.string.home_recently_added)).assertIsDisplayed()
         composeRule.onAllNodesWithText(string(R.string.home_discover)).assertCountEquals(0)
         books.forEach { assertEquals("${it.title} on two shelves", 2, cardTexts(it.title).size) }
+    }
+
+    @Test
+    fun `an ebook-only library shows no Recently Added section`() {
+        val ebook = book("b0", "Emma").copy(hasAudio = false, durationInSeconds = null, durationLabel = "")
+        showHome(content(shelvesOf(books = listOf(ebook)).copy(recentlyAdded = emptyList(), discover = emptyList())))
+        composeRule.onNodeWithText(string(R.string.home_continue_listening)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.home_recently_added)).assertDoesNotExist()
     }
 
     @Test
@@ -337,6 +371,7 @@ class HomeScreenTest {
                             onOpenAudiobook = { controller.navigate("book") },
                             onPlayAudiobook = { controller.navigate("book") },
                             onLibrarySelected = {},
+                            onOpenStats = {},
                         )
                     }
                     composable("book") { Text("A book") }
@@ -444,16 +479,19 @@ class HomeScreenTest {
     }
 }
 
+private fun ungrouped(books: List<AudiobookUiModel>) = listOf(BookGroupUiModel(series = null, books)).filter { it.books.isNotEmpty() }
+
 /** Shelves made of [books], with [continueListening] on its own shelf. */
 internal fun shelvesOf(
     books: List<AudiobookUiModel> = emptyList(),
     continueListening: List<AudiobookUiModel> = emptyList(),
 ) = LibraryShelves(
-    audiobooks = books.filter { it.hasAudio },
-    ebooks = books.filterNot { it.hasAudio },
+    audiobooks = ungrouped(books.filter { it.hasAudio }),
+    ebooks = ungrouped(books.filterNot { it.hasAudio }),
     continueListening = continueListening,
     recentlyAdded = books,
     discover = books,
+    bookCount = books.size,
     authorCount = books.flatMap { it.authorNames }.distinct().size,
     durationHours = books.sumOf { it.durationInSeconds ?: 0L } / 3600.0,
 )

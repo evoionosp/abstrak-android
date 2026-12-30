@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.presentation.splash
 import android.util.Log
+import androidx.lifecycle.viewModelScope
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
@@ -7,11 +8,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -36,12 +39,14 @@ import org.evoionosp.abstrak.domain.download.usecase.ObserveDownloadedBooksUseCa
 import org.evoionosp.abstrak.domain.library.model.AudiobookLibrary
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.library.model.LibraryListRefresh
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.domain.library.repository.LibraryRepository
 import org.evoionosp.abstrak.domain.library.usecase.ObserveLibrariesUseCase
 import org.evoionosp.abstrak.domain.library.usecase.ObserveSelectedLibraryUseCase
 import org.evoionosp.abstrak.domain.library.usecase.RefreshLibrariesUseCase
 import org.evoionosp.abstrak.domain.library.usecase.SyncLibraryBooksUseCase
+import org.evoionosp.abstrak.domain.server.AskedByUser
 import org.evoionosp.abstrak.domain.server.ServerReachability
 import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.CoverArtCache
@@ -49,17 +54,22 @@ import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.PlayerLogoutHandler
+import org.evoionosp.abstrak.domain.session.SessionChangeLock
 import org.evoionosp.abstrak.domain.session.usecase.ClearAccountDataUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
+import org.evoionosp.abstrak.domain.stats.model.ListeningHistory
+import org.evoionosp.abstrak.domain.stats.repository.ListeningStatsRepository
+import org.evoionosp.abstrak.domain.stats.sync.PendingListeningFlusher
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeConnectivityObserver
 import org.evoionosp.abstrak.domain.testing.FakeDownloadRepository
 import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
 import org.evoionosp.abstrak.domain.testing.FakeLibraryRepository
+import org.evoionosp.abstrak.domain.testing.FakeListeningStatsRepository
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.evoionosp.abstrak.domain.testing.testAudiobook
 import org.evoionosp.abstrak.domain.time.WallClock
@@ -73,9 +83,11 @@ import org.evoionosp.abstrak.presentation.ui.download.DownloadedBooksSnapshot
 import org.evoionosp.abstrak.presentation.ui.message.ShownErrors
 import org.evoionosp.abstrak.presentation.ui.nowplaying.NowPlayingReadiness
 import org.evoionosp.abstrak.presentation.ui.state.ScreenState
+import org.evoionosp.abstrak.presentation.ui.stats.ListeningSnapshot
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -85,9 +97,11 @@ import timber.log.Timber
 @OptIn(ExperimentalCoroutinesApi::class)
 class SplashViewModelTest {
     private val dispatcher = StandardTestDispatcher()
+    private val applicationScope = CoroutineScope(dispatcher)
     private val settings = FakeAppSettingsStore()
     private val connectivity = FakeConnectivityObserver(initiallyConnected = true)
     private val audiobooks = FakeAudiobookRepository()
+    private var listening: ListeningStatsRepository = FakeListeningStatsRepository()
     private val tracker = CatalogRefreshTracker()
     private var downloads: DownloadRepository = FakeDownloadRepository()
     private val main = AudiobookLibrary(id = "lib-1", name = "Main", isSelected = true)
@@ -99,6 +113,7 @@ class SplashViewModelTest {
 
     @After
     fun tearDown() {
+        applicationScope.cancel()
         Dispatchers.resetMain()
     }
 
@@ -148,6 +163,37 @@ class SplashViewModelTest {
             assertEquals(StartupState.Starting, viewModel.uiState.value.startup)
             advanceTimeBy(2)
             assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+        }
+
+    @Test
+    fun `the splash waits for the listening on Home's card, none included, but no longer than its budget`() =
+        runTest(dispatcher) {
+            audiobooks.setAudiobooks("lib-1", listOf(testAudiobook("dune")))
+            audiobooks.setSyncStatus("lib-1", SyncStatus.Success(lastSyncedAtMillis = 1L))
+            val read = CompletableDeferred<Unit>()
+            val device = listening
+            listening =
+                object : ListeningStatsRepository by device {
+                    override fun observeHistory() = device.observeHistory().onStart { read.await() }
+                }
+            val session = session()
+            val viewModel = startup(FakeSessionStore(session), cachedLibrary())
+            viewModel.onThemeLoaded()
+            advanceTimeBy(1_000)
+            assertEquals(StartupState.Starting, viewModel.uiState.value.startup)
+            read.complete(Unit)
+            runCurrent()
+            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            listening =
+                object : ListeningStatsRepository by device {
+                    override fun observeHistory() = flow<ListeningHistory?> { awaitCancellation() }
+                }
+            val slow = startup(FakeSessionStore(session), cachedLibrary())
+            slow.onThemeLoaded()
+            advanceTimeBy(STARTUP_BUDGET_MILLIS - 1)
+            assertEquals(StartupState.Starting, slow.uiState.value.startup)
+            advanceTimeBy(2)
+            assertEquals(StartupState.Ready(session), slow.uiState.value.startup)
         }
 
     @Test
@@ -322,6 +368,7 @@ class SplashViewModelTest {
             libraries.answer = CompletableDeferred()
             viewModel.retryCatalogBootstrap()
             runCurrent()
+            assertTrue(libraries.askedByUser)
             assertEquals(setOf(StartupAction.LOAD_CATALOG), viewModel.uiState.value.runningActions)
             assertTrue(viewModel.uiState.value.startup is StartupState.CatalogLoadError)
             libraries.inner.librariesFlow.value = listOf(main)
@@ -365,10 +412,15 @@ class SplashViewModelTest {
             advanceUntilIdle()
             assertTrue(viewModel.uiState.value.startup is StartupState.CatalogLoadError)
             assertTrue(viewModel.uiState.value.isOfflineMode)
-            libraries.onRefresh = { libraries.librariesFlow.value = listOf(main) }
+            var asked = false
+            libraries.onRefresh = {
+                asked = AskedByUser.isCurrent()
+                libraries.librariesFlow.value = listOf(main)
+            }
             viewModel.turnOffOfflineModeAndRetry()
             connectivity.setConnected(true)
             advanceUntilIdle()
+            assertTrue(asked)
             assertFalse(settings.state.value.useOfflineMode)
             assertFalse(viewModel.uiState.value.isOfflineMode)
             assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
@@ -498,6 +550,33 @@ class SplashViewModelTest {
             assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
         }
 
+    @Test
+    fun `startup logout finishes cleanup after the activity's view model is destroyed`() =
+        runTest(dispatcher) {
+            val sessions = FakeSessionStore(session())
+            val cleaning = CompletableDeferred<Unit>()
+            val finish = CompletableDeferred<Unit>()
+            val viewModel =
+                startup(
+                    sessions,
+                    cachedLibrary(),
+                    logoutDownloadStore =
+                        DownloadStore {
+                            cleaning.complete(Unit)
+                            finish.await()
+                        },
+                )
+            viewModel.onThemeLoaded()
+            advanceUntilIdle()
+            viewModel.logout()
+            cleaning.await()
+            assertNull(sessions.session.first())
+            viewModel.viewModelScope.cancel()
+            finish.complete(Unit)
+            advanceUntilIdle()
+            assertNull(sessions.dataOwner())
+        }
+
     private lateinit var snapshot: HomeShelvesSnapshot
 
     private fun TestScope.startup(
@@ -507,20 +586,22 @@ class SplashViewModelTest {
         auth: AuthRepository = SlowAuthRepository(answersAfterMillis = 0),
         lastBook: LastBookRestore = LastBookRestore { },
         nowPlaying: NowPlayingReadiness = nowPlaying(MutableStateFlow(PlaybackState())),
+        logoutDownloadStore: DownloadStore = DownloadStore { },
     ): SplashViewModel {
         // the device answers at once, as Room does on its own threads, rather than queued behind the test
         val device = UnconfinedTestDispatcher(testScheduler)
         snapshot =
             HomeShelvesSnapshot(
-                ObserveHomeShelvesUseCase(sessions, libraries, audiobooks, connectivity, tracker, WallClock.System),
+                ObserveHomeShelvesUseCase(sessions, libraries, audiobooks, connectivity, tracker, settings, WallClock.System),
                 CoroutineScope(backgroundScope.coroutineContext + device),
                 device,
             )
         return SplashViewModel(
             observeSessionUseCase = ObserveSessionUseCase(sessions),
-            logoutUserUseCase = logoutUseCase(sessions, playerLogoutHandler),
+            logoutUserUseCase = logoutUseCase(sessions, playerLogoutHandler, logoutDownloadStore),
             refreshHomeCatalogUseCase = refresh(sessions, libraries, auth),
             homeShelves = snapshot,
+            listening = ListeningSnapshot(listening, CoroutineScope(backgroundScope.coroutineContext + device)),
             catalogAvailability =
                 CatalogAvailabilitySource(
                     connectivity,
@@ -535,6 +616,8 @@ class SplashViewModelTest {
             connectivityObserver = connectivity,
             lastBookRestore = lastBook,
             nowPlaying = nowPlaying,
+            applicationScope = applicationScope,
+            mainDispatcher = dispatcher,
         )
     }
 
@@ -619,11 +702,14 @@ private class GatedLibraries(
     val inner: FakeLibraryRepository,
 ) : LibraryRepository by inner {
     var answer: CompletableDeferred<Unit>? = null
+    var askedByUser = false
+        private set
 
     override suspend fun refreshLibraries(
         baseUrl: String,
         accessToken: String,
-    ): DomainResult<Unit> {
+    ): DomainResult<LibraryListRefresh> {
+        askedByUser = AskedByUser.isCurrent()
         val result = inner.refreshLibraries(baseUrl, accessToken)
         answer?.await()
         return result
@@ -633,10 +719,13 @@ private class GatedLibraries(
 private fun logoutUseCase(
     sessions: FakeSessionStore,
     playerLogoutHandler: PlayerLogoutHandler,
+    downloadStore: DownloadStore = DownloadStore { },
 ) = LogoutUserUseCase(
     playerLogoutHandler = playerLogoutHandler,
     sessionStore = sessions,
     pendingBookmarksFlusher = PendingBookmarksFlusher { },
+    pendingListeningFlusher = PendingListeningFlusher { },
+    sessionChangeLock = SessionChangeLock(),
     clearAccountData =
-        ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, LocalCatalogCleaner { }, AccountDataLock(), FakeLastBookStore()),
+        ClearAccountDataUseCase(downloadStore, CoverArtCache { }, LocalCatalogCleaner { }, AccountDataLock(), FakeLastBookStore()),
 )

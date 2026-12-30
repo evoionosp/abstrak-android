@@ -9,6 +9,7 @@ import javax.inject.Inject
 import javax.inject.Named
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -19,11 +20,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
@@ -166,9 +164,6 @@ internal fun resolveDetailsProgress(
     savedProgressSeconds: Double,
 ): Double = if (isPlayingBook) livePositionSeconds else savedProgressSeconds
 
-/** [first], when known, then this flow's own values: the page opens on what the device had, read as these will be. */
-private fun <T : Any> Flow<T>.startingWith(first: T?): Flow<T> = if (first == null) this else onStart { emit(first) }
-
 @HiltViewModel
 class BookDetailsViewModel
     @Inject
@@ -203,21 +198,24 @@ class BookDetailsViewModel
         /** The book as the device had it just before the page opened: the first frame draws it. */
         private val opened: BookOnDevice? = snapshot.take(libraryId, audiobookId)
         private val onDevice: BookOnDevice? = opened?.takeIf { it.isRead }
-        private val book = MutableStateFlow(opened?.audiobook)
-
-        /**
-         * The cover the catalog has, which the tap that opened the page decoded: the details on the device can be of an
-         * older version of the book, whose cover had another address.
-         */
-        private var catalogCover: String? = opened?.audiobook?.coverUrl
+        private var catalogBook = opened?.audiobook
+        private val book = MutableStateFlow(catalogBook)
         private val chapters = MutableStateFlow<List<AudiobookChapter>>(emptyList())
         private val tracks = MutableStateFlow<List<AudiobookTrack>>(emptyList())
-        private val downloads = chapterDownloads.observe(audiobookId).startingWith(onDevice?.downloads)
+        private val downloads =
+            chapterDownloads
+                .observe(
+                    audiobookId,
+                ).stateIn(viewModelScope, SharingStarted.Eagerly, onDevice?.downloads.orEmpty())
         private val savedProgress = MutableStateFlow(0.0)
 
         /** When the place [savedProgress] and [isFinished] show is from: the record's lastUpdate, or the page's edit. */
         private val savedPlaceAt = MutableStateFlow(0L)
-        private val totalSeconds = MutableStateFlow(0.0)
+        private val totalSeconds =
+            MutableStateFlow(catalogBook?.durationInSeconds?.takeIf { it > 0 }?.toDouble() ?: 0.0)
+        private var detail: AudiobookDetail? = null
+        private var detailDuration: Double? = null
+        private var recordDuration: Double? = null
         private val isFinished = MutableStateFlow(false)
         private val finishedAt = MutableStateFlow<Long?>(null)
         private val pendingDelete = MutableStateFlow<DeleteDownloadTarget?>(null)
@@ -246,6 +244,11 @@ class BookDetailsViewModel
         }
 
         private val bookmarkList = BookmarkListController(bookmarkInteractions, viewModelScope, undoScope = appScope)
+        private val bookmarks =
+            bookmarkInteractions
+                .observe(
+                    audiobookId,
+                ).stateIn(viewModelScope, SharingStarted.Eagerly, onDevice?.bookmarks.orEmpty())
 
         /** What renaming or deleting a bookmark says, shown in the bookmarks sheet while it's open. */
         val bookmarkMessages: Flow<SnackbarMessage> = bookmarkList.messages
@@ -265,7 +268,7 @@ class BookDetailsViewModel
         private val extras =
             combine(
                 info,
-                bookmarkList.withRenaming(bookmarkInteractions.observe(audiobookId).startingWith(onDevice?.bookmarks)),
+                bookmarkList.withRenaming(bookmarks),
                 playFrom.target,
                 combine(finishedAt, loadFailed, hasDetail, ::Triple),
                 combine(actions.running, offline, ::Pair),
@@ -284,6 +287,9 @@ class BookDetailsViewModel
         private val _events = MutableSharedFlow<BookDetailsUiEvent>(extraBufferCapacity = 1)
         val events: SharedFlow<BookDetailsUiEvent> = _events.asSharedFlow()
         private var loadJob: Job? = null
+        private var catalogChangedDuringLoad = false
+        private var recoveredDuringLoad = false
+        private var followedInFlightRecovery = false
 
         private data class DownloadInputs(
             val tracks: List<AudiobookTrack>,
@@ -310,7 +316,7 @@ class BookDetailsViewModel
             ) { trackList, downloadList, total, finished, deleteTarget ->
                 DownloadInputs(trackList, downloadList, total, finished, deleteTarget)
             }.combine(chapterDownloadStates) { inputs, states -> inputs.copy(chapterStates = states) }
-                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), openedDownloadInputs())
+                .stateIn(viewModelScope, SharingStarted.Eagerly, openedDownloadInputs())
 
         /** The place the device keeps for the book, dated. */
         private data class SavedPlace(
@@ -330,7 +336,7 @@ class BookDetailsViewModel
                 downloadInputs,
                 ::pageState,
             ).combine(extras, ::withExtras)
-                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), openedState())
+                .stateIn(viewModelScope, SharingStarted.Eagerly, openedState())
 
         private fun pageState(
             playback: PlaybackState,
@@ -418,7 +424,7 @@ class BookDetailsViewModel
 
         /** The downloads' part of [openedState], as the reads that follow will make it. */
         private fun openedDownloadInputs(): DownloadInputs {
-            val downloadList = onDevice?.downloads.orEmpty()
+            val downloadList = downloads.value
             return DownloadInputs(
                 tracks = tracks.value,
                 downloads = downloadList,
@@ -441,7 +447,7 @@ class BookDetailsViewModel
                 ),
                 extrasOf(
                     info.value,
-                    BookmarkListState(bookmarks = onDevice?.bookmarks.orEmpty()),
+                    BookmarkListState(bookmarks = bookmarks.value),
                     playFrom.target.value,
                     finishedAt.value,
                     loadFailed.value,
@@ -452,16 +458,26 @@ class BookDetailsViewModel
             )
 
         init {
+            viewModelScope.launch {
+                serverReachability.backInReach.collect { recoverDetails(networkReturned = false) }
+            }
             loadBook()
+            viewModelScope.launch {
+                observeAudiobook(libraryId, audiobookId).collect { summary ->
+                    if (summary != null) showCatalogBook(summary)
+                }
+            }
+            viewModelScope.launch {
+                observeAudiobookDetail(libraryId, audiobookId).collect { detail ->
+                    if (detail != null) showDetail(detail)
+                }
+            }
+            viewModelScope.launch { observeBookProgress(audiobookId).collect(::showRecord) }
             viewModelScope.launch {
                 availability.map { it.offline() }.distinctUntilChanged().collect { now ->
                     val wasOffline = offline.value != null
+                    if (wasOffline && now == null) recoverDetails(networkReturned = true)
                     offline.value = now
-                    // back in reach with the details still missing, they load by themselves, shown loading meanwhile
-                    if (wasOffline && now == null && !hasDetail.value) {
-                        loadFailed.value = false
-                        loadBook()
-                    }
                 }
             }
         }
@@ -735,74 +751,113 @@ class BookDetailsViewModel
 
         fun retry() = loadBook(asked = true)
 
+        private fun recoverDetails(networkReturned: Boolean) {
+            if (!detailsNeedRefresh() || availability.value.offline() != null) return
+            if (loadJob?.isActive == true) {
+                if (networkReturned) followedInFlightRecovery = false
+                // The request's own headers can signal recovery before its body times out.
+                if (!followedInFlightRecovery) recoveredDuringLoad = true
+            } else if (networkReturned || !serverReachability.isUnreachable()) {
+                loadBook(withProgressAndBookmarks = networkReturned)
+            }
+        }
+
         /** [asked]: the user's retry, which tries the server even while it's out of reach, once and briefly. */
-        private fun loadBook(asked: Boolean = false) {
-            loadJob?.cancel()
-            // a retry shows the details loading again; the page's first load keeps what it opened on
-            if (asked) loadFailed.value = false
+        private fun loadBook(
+            asked: Boolean = false,
+            withProgressAndBookmarks: Boolean = true,
+        ) {
+            if (asked) {
+                loadJob?.cancel()
+            } else if (loadJob?.isActive == true) {
+                return
+            }
+            catalogChangedDuringLoad = false
+            recoveredDuringLoad = false
+            followedInFlightRecovery = false
             loadJob =
-                viewModelScope.launch {
-                    launch {
-                        // the catalog's copy shows the page at once, for a book never opened, while its details load
-                        observeAudiobook(libraryId, audiobookId).collect { summary ->
-                            if (summary == null) return@collect
-                            catalogCover = summary.coverUrl
-                            book.value = if (hasDetail.value) book.value?.withCover(summary.coverUrl) else summary
-                        }
-                    }
-                    launch {
-                        observeAudiobookDetail(libraryId, audiobookId).collect { detail ->
-                            if (detail != null) showDetail(detail)
-                        }
-                    }
-                    // where the user is in the book, from the device at once, offline too; the fetch below updates it
-                    launch { observeBookProgress(audiobookId).collect(::showRecord) }
-                    val cached = observeAudiobookDetail(libraryId, audiobookId).first() != null
-                    // offline, nothing is asked of the server: the details, if missing, load once it's in reach again
-                    offline.value?.let { reason ->
-                        if (!cached) {
-                            ShownErrors.warning(reason.name, BOOK_DETAILS)
-                            loadFailed.value = true
-                        }
-                        return@launch
-                    }
-                    // with the server out of reach, the details say at once they can't come; they're asked for anyway
-                    if (!asked && !cached && serverReachability.isUnreachable()) {
-                        ShownErrors.error("SERVER_UNREACHABLE", BOOK_DETAILS)
-                        loadFailed.value = true
-                    }
-                    val session = getValidSessionUseCase()
-                    if (session == null) {
-                        if (!cached) ShownErrors.error("NO_SESSION", BOOK_DETAILS)
-                        loadFailed.value = !cached
-                        return@launch
-                    }
-                    launch { bookmarkInteractions.refresh() }
-                    // the server's record lands in the device's when it's newer, and the page follows the device's
-                    launch { fetchPlaybackProgress(session.baseUrl, session.accessToken, audiobookId) }
-                    val refresh =
-                        suspend {
-                            refreshAudiobookDetail(
-                                baseUrl = session.baseUrl,
-                                accessToken = session.accessToken,
-                                libraryId = libraryId,
-                                audiobookId = audiobookId,
-                            )
-                        }
-                    val refreshed = if (asked) AskedByUser.run(refresh) else refresh()
-                    if (refreshed is DomainResult.Failure && !cached) {
-                        ShownErrors.error(refreshed.error.name, BOOK_DETAILS)
-                        loadFailed.value = true
-                        // a retry that fails says why: the server didn't answer, or the phone is offline
-                        if (asked) refreshed.error.retryMessage()?.let { snackbar.error(it) }
+                viewModelScope.launch(start = CoroutineStart.LAZY) {
+                    var loaded = refreshDetails(asked, withProgressAndBookmarks)
+                    // A successful read is already on the device, even if its observer hasn't run yet.
+                    while (availability.value.offline() == null &&
+                        (
+                            (catalogChangedDuringLoad && catalogHasChanged()) ||
+                                (recoveredDuringLoad && !loaded && detailsNeedRefresh())
+                        )
+                    ) {
+                        followedInFlightRecovery = !(catalogChangedDuringLoad && catalogHasChanged())
+                        catalogChangedDuringLoad = false
+                        recoveredDuringLoad = false
+                        loaded = refreshDetails(asked = false, withProgressAndBookmarks = false)
                     }
                 }
+            loadJob?.start()
         }
+
+        private suspend fun refreshDetails(
+            asked: Boolean,
+            withProgressAndBookmarks: Boolean,
+        ): Boolean {
+            val offlineNow = availability.value.offline()
+            if (offlineNow != null) {
+                if (!hasDetail.value) {
+                    ShownErrors.warning(offlineNow.name, BOOK_DETAILS)
+                    loadFailed.value = true
+                }
+                return false
+            }
+            loadFailed.value = !asked && !hasDetail.value && serverReachability.isUnreachable()
+            if (loadFailed.value) ShownErrors.error("SERVER_UNREACHABLE", BOOK_DETAILS)
+            val session = getValidSessionUseCase()
+            if (session == null) {
+                if (!hasDetail.value) ShownErrors.error("NO_SESSION", BOOK_DETAILS)
+                loadFailed.value = !hasDetail.value
+                return false
+            }
+            if (withProgressAndBookmarks) {
+                viewModelScope.launch { bookmarkInteractions.refresh() }
+                viewModelScope.launch { fetchPlaybackProgress(session.baseUrl, session.accessToken, audiobookId) }
+            }
+            val refresh =
+                suspend { refreshAudiobookDetail(session.baseUrl, session.accessToken, libraryId, audiobookId) }
+            val refreshed = if (asked) AskedByUser.run(refresh) else refresh()
+            if (refreshed is DomainResult.Failure) {
+                if (detailsNeedRefresh()) ShownErrors.error(refreshed.error.name, BOOK_DETAILS)
+                if (!hasDetail.value) {
+                    loadFailed.value = true
+                    if (asked) refreshed.error.retryMessage()?.let { snackbar.error(it) }
+                }
+                return false
+            }
+            return true
+        }
+
+        private fun showCatalogBook(summary: Audiobook) {
+            val previous = catalogBook
+            catalogBook = summary
+            book.value = summary
+            updateTotalSeconds()
+            if (previous != null && summary.updatedAtMillis != previous.updatedAtMillis && catalogHasChanged() &&
+                availability.value.offline() == null
+            ) {
+                if (loadJob?.isActive == true) {
+                    catalogChangedDuringLoad = true
+                } else {
+                    loadBook(withProgressAndBookmarks = false)
+                }
+            }
+        }
+
+        private fun detailsNeedRefresh(): Boolean = !hasDetail.value || catalogHasChanged()
+
+        private fun catalogHasChanged(): Boolean =
+            catalogBook?.updatedAtMillis != null && detail?.isCurrentFor(catalogBook) != true
 
         /** Shows the book's [detail], from the device: its description, chapters, tracks and the rest. */
         private fun showDetail(detail: AudiobookDetail) {
+            this.detail = detail
             hasDetail.value = true
-            book.value = detail.audiobook.withCover(catalogCover)
+            book.value = catalogBook ?: detail.audiobook
             info.value =
                 BookInfo(
                     description = detail.description,
@@ -817,14 +872,17 @@ class BookDetailsViewModel
                 )
             chapters.value = detail.chapters
             tracks.value = detail.tracks
-            val total =
+            detailDuration =
                 scopeCalculator.totalDurationSeconds(
                     tracks = detail.tracks,
                     declaredDurationSeconds = detail.audiobook.durationInSeconds,
                 )
-            if (total != null && total > 0) {
-                totalSeconds.update { total }
-            }
+            updateTotalSeconds()
+        }
+
+        private fun updateTotalSeconds() {
+            val catalogDuration = catalogBook?.durationInSeconds?.takeIf { it > 0 }?.toDouble()
+            totalSeconds.value = detailDuration ?: catalogDuration ?: recordDuration ?: 0.0
         }
 
         /** What a failed retry says; nothing where the local network's own prompt or the session's end says it. */
@@ -843,20 +901,18 @@ class BookDetailsViewModel
                 else -> Offline.NO_CONNECTION
             }
 
-        private fun Audiobook.withCover(url: String?): Audiobook =
-            if (url == null || url == coverUrl) this else copy(coverUrl = url)
-
         /** Shows the device's [record] of the book, unless it's older than the page's own change, which it can't undo. */
         private fun showRecord(record: PlaybackProgress?) {
             val edit = localEdit
             if (edit != null && (record == null || ProgressMerge.isDeviceNewer(edit, record))) return
             savedPlaceAt.value = record?.lastUpdateMillis ?: 0L
             val resume = record?.resumeSeconds
+            recordDuration = record?.durationSeconds?.takeIf { it > 0 }
+            updateTotalSeconds()
             if (record != null && resume != null) {
                 savedProgress.value = resume
                 isFinished.value = false
                 finishedAt.value = null
-                if (totalSeconds.value <= 0) totalSeconds.value = record.durationSeconds ?: 0.0
             } else {
                 // the date first, so a book showing finished never shows it without its date
                 finishedAt.value = record?.finishedAtMillis.takeIf { record?.isFinished == true }

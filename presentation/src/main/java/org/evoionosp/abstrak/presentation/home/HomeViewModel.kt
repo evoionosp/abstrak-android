@@ -9,9 +9,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.catalog.usecase.RefreshHomeCatalogResult
@@ -20,17 +18,22 @@ import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.usecase.SelectLibraryUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
+import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
+import org.evoionosp.abstrak.domain.stats.usecase.RefreshListeningStatsUseCase
 import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.ui.catalog.CatalogShelves
 import org.evoionosp.abstrak.presentation.ui.catalog.HomeShelvesSnapshot
+import org.evoionosp.abstrak.presentation.ui.catalog.LibraryViewAction
 import org.evoionosp.abstrak.presentation.ui.localnetwork.LocalNetworkPrompt
 import org.evoionosp.abstrak.presentation.ui.message.ShownErrors
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 import org.evoionosp.abstrak.presentation.ui.model.toDomain
 import org.evoionosp.abstrak.presentation.ui.settings.AppSettingsSnapshot
+import org.evoionosp.abstrak.presentation.ui.state.contentOrNull
+import org.evoionosp.abstrak.presentation.ui.stats.ListeningSnapshot
 
 @HiltViewModel
 class HomeViewModel
@@ -38,7 +41,9 @@ class HomeViewModel
     constructor(
         private val observeSessionUseCase: ObserveSessionUseCase,
         homeShelves: HomeShelvesSnapshot,
+        listening: ListeningSnapshot,
         private val refreshHomeCatalogUseCase: RefreshHomeCatalogUseCase,
+        private val refreshListeningStatsUseCase: RefreshListeningStatsUseCase,
         private val selectLibraryUseCase: SelectLibraryUseCase,
         private val appSettingsStore: AppSettingsStore,
         settingsSnapshot: AppSettingsSnapshot,
@@ -46,11 +51,12 @@ class HomeViewModel
         private val snackbar: SnackbarController,
         private val localNetworkPrompt: LocalNetworkPrompt,
     ) : ViewModel() {
-        // from the shelves the splash waited for, so the first frame shows the library, not a placeholder for it, and
+        // from the shelves and the listening the splash waited for, so the first frame shows them, not placeholders, and
         // from the settings in memory, so offline mode's note is there from the first frame too
         private val _uiState =
             MutableStateFlow(
-                HomeUiState(isOfflineMode = settingsSnapshot.settings.value?.useOfflineMode ?: false)
+                HomeUiState(listening = listening.history.value.contentOrNull())
+                    .following(settingsSnapshot.settings.value)
                     .showing(homeShelves.shelves.value),
             )
         val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -75,13 +81,19 @@ class HomeViewModel
                 homeShelves.shelves.filterNotNull().collect { shelves -> _uiState.update { it.showing(shelves) } }
             }
             viewModelScope.launch {
-                settingsSnapshot.settings
-                    .filterNotNull()
-                    .map { it.useOfflineMode }
-                    .distinctUntilChanged()
-                    .collect { isOfflineMode -> _uiState.update { it.copy(isOfflineMode = isOfflineMode) } }
+                listening.history.collect { read -> _uiState.update { it.copy(listening = read.contentOrNull()) } }
+            }
+            viewModelScope.launch {
+                settingsSnapshot.settings.collect { settings -> _uiState.update { it.following(settings) } }
             }
         }
+
+        private fun HomeUiState.following(settings: AppSettings?): HomeUiState =
+            if (settings == null) {
+                this
+            } else {
+                copy(libraryView = settings.libraryView, isOfflineMode = settings.useOfflineMode)
+            }
 
         /** One state per library, so a switch never shows the new library's name over the last one's books. */
         private fun HomeUiState.showing(shelves: CatalogShelves?): HomeUiState =
@@ -147,13 +159,42 @@ class HomeViewModel
             }
         }
 
+        fun changeLibraryView(action: LibraryViewAction) {
+            val libraryId = _uiState.value.selectedLibraryId
+            viewModelScope.launch {
+                appSettingsStore.updateLibraryView { view ->
+                    when (action) {
+                        is LibraryViewAction.ShowAsList -> {
+                            view.copy(asList = action.enabled)
+                        }
+
+                        is LibraryViewAction.HideFinished -> {
+                            view.copy(
+                                finishedHiddenIn = libraryId.takeIf { action.enabled },
+                            )
+                        }
+
+                        is LibraryViewAction.GroupBySeries -> {
+                            view.copy(groupBySeries = action.enabled)
+                        }
+
+                        is LibraryViewAction.SortBy -> {
+                            view.copy(sort = view.sort.choosing(action.by))
+                        }
+                    }
+                }
+            }
+        }
+
         private fun performRefresh(silent: Boolean) {
+            // on its own: the library's refresh neither waits for the stats nor fails with them
+            viewModelScope.launch { refreshListeningStatsUseCase(force = !silent) }
             viewModelScope.launch {
                 if (!silent) {
                     _uiState.update { it.copy(isRefreshing = true) }
                 }
                 when (val result = refreshHomeCatalogUseCase(force = !silent)) {
-                    is RefreshHomeCatalogResult.Success -> {
+                    RefreshHomeCatalogResult.Success, RefreshHomeCatalogResult.Superseded -> {
                     }
 
                     is RefreshHomeCatalogResult.SessionExpired -> {
@@ -215,7 +256,7 @@ class HomeViewModel
                 CatalogError.CONNECTIVITY_UNAVAILABLE -> R.string.error_network
                 CatalogError.NO_AUDIOBOOK_LIBRARIES -> R.string.home_no_libraries
                 CatalogError.NOT_FOUND -> R.string.error_home_library_select
-                CatalogError.UNKNOWN -> R.string.error_unknown
+                CatalogError.SUPERSEDED, CatalogError.UNKNOWN -> R.string.error_unknown
             }
 
         private companion object {

@@ -3,6 +3,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import javax.inject.Named
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -10,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.presentation.ui.action.InFlightActions
@@ -23,6 +27,8 @@ class ProfileViewModel
         observeSessionUseCase: ObserveSessionUseCase,
         private val logoutUserUseCase: LogoutUserUseCase,
         private val snackbar: SnackbarController,
+        @param:Named("application_scope") private val applicationScope: CoroutineScope,
+        @param:Named("main") private val mainDispatcher: CoroutineDispatcher,
     ) : ViewModel() {
         /**
          * Null while no one is signed in, and until the session is read: read as the view model is made, from memory, so
@@ -44,10 +50,12 @@ class ProfileViewModel
         val loggedOut: Flow<Unit> = _loggedOut.receiveAsFlow()
 
         fun logout() {
-            actions.launch(Work.LOG_OUT) {
-                logoutUserUseCase().failures.forEach { Timber.w(it.cause, "Logging out: %s failed", it.step) }
-                snackbar.clear()
-                _loggedOut.send(Unit)
+            actions.track(Work.LOG_OUT) {
+                applicationScope.launch(mainDispatcher) {
+                    logoutUserUseCase().failures.forEach { Timber.w(it.cause, "Logging out: %s failed", it.step) }
+                    snackbar.clear()
+                    _loggedOut.send(Unit)
+                }
             }
         }
 

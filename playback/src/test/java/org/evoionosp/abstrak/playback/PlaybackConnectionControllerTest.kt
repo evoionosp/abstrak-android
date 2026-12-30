@@ -27,12 +27,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
@@ -52,14 +54,18 @@ import org.evoionosp.abstrak.domain.download.usecase.DeleteFinishedChapterDownlo
 import org.evoionosp.abstrak.domain.download.usecase.DeleteFinishedChapterDownloadsUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ResolveLocalTracksUseCase
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
+import org.evoionosp.abstrak.domain.stats.usecase.RecordListeningUseCase
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
+import org.evoionosp.abstrak.domain.testing.FakeListeningSessionStore
+import org.evoionosp.abstrak.domain.testing.FakeListeningSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.junit.After
@@ -88,8 +94,13 @@ class PlaybackConnectionControllerTest {
     private lateinit var controller: MediaController
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val saveProgress = mockk<SavePlaybackProgressUseCase>()
+    private val getValidSession = mockk<GetValidSessionUseCase>()
+    private val signedIn = LoginSession("access-1", "refresh-1", "user-1", "demo", "https://example.com", signInId = "sign-in-1")
+    private val sessions = MutableStateFlow<LoginSession?>(signedIn)
     private val resolveResume = mockk<ResolveResumePositionUseCase>()
     private val lastBook = FakeLastBookStore()
+    private val listeningStore = FakeListeningSessionStore()
+    private val listeningSync = FakeListeningSyncScheduler()
     private val catalog = FakeAudiobookRepository()
     private val streamHealth = StreamHealth(scope)
     private var nowMs = 1_000_000L
@@ -143,6 +154,147 @@ class PlaybackConnectionControllerTest {
         idle()
         assertEquals(false, player.playWhenReady)
         coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `the time listened is kept as the book plays, at any speed, and a pause ends nothing yet`() {
+        val before = listened()
+        controller.setPlaybackSpeed(2f)
+        idleFor(Duration.ofSeconds(20))
+        connection.pause()
+        idleFor(Duration.ofSeconds(2))
+        assertEquals(20.0, (listened() - before) / 1_000.0, 1.5)
+        assertEquals("book-1", listening().single().audiobookId)
+        assertEquals(1, listeningSync.scheduledAfterPause)
+        assertEquals(0, listeningSync.scheduled)
+    }
+
+    @Test
+    fun `a seek isn't listening`() {
+        val before = listened()
+        connection.seekToBookSeconds(250.0)
+        idleFor(Duration.ofSeconds(10))
+        connection.pause()
+        idleFor(Duration.ofSeconds(2))
+        assertEquals(10.0, (listened() - before) / 1_000.0, 1.5)
+        assertEquals(1, listening().size)
+    }
+
+    @Test
+    fun `another book ends the first one's listening, and stopping ends the second's`() {
+        connection.playAudiobook(oneFileBook)
+        idleUntil { connection.playbackState.value.let { it.audiobook?.id == "book-2" && !it.isPreparing } }
+        assertEquals(1, listeningSync.scheduled)
+        // the controller tells the old book's place for a few seconds more
+        idleFor(Duration.ofSeconds(20))
+        connection.stopPlayback()
+        idle()
+        assertEquals(2, listeningSync.scheduled)
+        assertEquals(listOf("book-1", "book-2"), listening().map { it.audiobookId })
+    }
+
+    @Test
+    fun `a sign-out keeps the last of the listening before the player stops`() {
+        idleFor(Duration.ofSeconds(8))
+        val before = listened()
+        val stopping = scope.async { connection.stopForLogout() }
+        idleUntil { stopping.isCompleted }
+        assertTrue(listened() - before >= 5_000L)
+        assertEquals(1, listeningSync.scheduled)
+    }
+
+    @Test
+    fun `a queued pause save cannot use a new sign-in to the same account`() {
+        sessions.value = signedIn.copy(accessToken = "access-2", signInId = "sign-in-2")
+        connection.pause()
+        idle()
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a queued pause save cannot use another account's sign-in`() {
+        sessions.value = signedIn.copy(accessToken = "access-2", userId = "user-2", signInId = "sign-in-2")
+        connection.pause()
+        idle()
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `an outside stop save waiting for a session cannot use a replacement sign-in`() {
+        val answer = CompletableDeferred<LoginSession?>()
+        var saving = false
+        coEvery { getValidSession() } coAnswers {
+            saving = true
+            answer.await()
+        }
+        val car = connect()
+        car.stop()
+        idleUntil { saving }
+        val replacement = signedIn.copy(accessToken = "access-2", signInId = "sign-in-2")
+        sessions.value = replacement
+        answer.complete(replacement)
+        idle()
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        car.release()
+    }
+
+    @Test
+    fun `a token refresh of the loaded sign-in still sends its save`() {
+        sessions.value = signedIn.copy(accessToken = "access-2", refreshToken = "refresh-2")
+        connection.pause()
+        idle()
+        coVerify(exactly = 1) { saveProgress("https://example.com", "access-2", "lib-1", "book-1", any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a stop from a car saves once and keeps the last book restorable`() {
+        val car = connect()
+        val stoppedAt = player.currentPosition / 1_000.0
+        car.stop()
+        idle()
+        assertEquals(Player.STATE_IDLE, player.playbackState)
+        assertTrue(player.playWhenReady)
+        coVerify(exactly = 1) {
+            saveProgress(any(), any(), "lib-1", "book-1", match { it in stoppedAt..stoppedAt + 1.0 }, any(), any(), any())
+        }
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        car.stop()
+        idle()
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        assertEquals("book-1", lastBook.lastBook?.audiobookId)
+        car.release()
+    }
+
+    @Test
+    fun `the app's stop saves once and forgets the last book`() {
+        connection.stopPlayback()
+        idle()
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        assertEquals(null, lastBook.lastBook)
+    }
+
+    @Test
+    fun `stopping a playing book without saving suppresses its idle event`() {
+        connection.stopWithoutSaving()
+        idle()
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a stop that also pauses saves only once`() {
+        player.stopAndPause()
+        idle()
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `stopping without saving and an error's idle transition save nothing`() {
+        player.fail(streamTimedOut())
+        idle()
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        connection.stopWithoutSaving()
+        idle()
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -1033,10 +1185,12 @@ class PlaybackConnectionControllerTest {
         check(condition()) { "still waiting" }
     }
 
+    private fun listening() = runBlocking { listeningStore.getAll() }
+
+    private fun listened() = listening().sumOf { it.listenedMillis }
+
     private fun connection(): PlaybackConnection {
-        val getValidSession = mockk<GetValidSessionUseCase>()
-        val signedIn = LoginSession("access-1", "refresh-1", "user-1", "demo", "https://example.com")
-        coEvery { getValidSession() } returns signedIn
+        coEvery { getValidSession() } coAnswers { sessions.value }
         val prepare = mockk<PreparePlaybackUseCase>()
         coEvery { prepare(any(), any(), any(), "book-1") } returns PlaybackPreparation.Ready(detail)
         coEvery { prepare(any(), any(), any(), "book-2") } answers {
@@ -1047,7 +1201,7 @@ class PlaybackConnectionControllerTest {
         coEvery { resolveResume.fromServer(any(), any(), any()) } returns null
         every { resolveResume.serverWaitMillis() } returns ResolveResumePositionUseCase.SERVER_WAIT_MILLIS
         val observeSession = mockk<ObserveSessionUseCase>()
-        every { observeSession() } returns MutableStateFlow(signedIn)
+        every { observeSession() } returns sessions
         val settings = mockk<AppSettingsStore>()
         every { settings.settings } returns MutableStateFlow(AppSettings())
         val deleteFinished = mockk<DeleteFinishedChapterDownloadsUseCase>()
@@ -1064,6 +1218,8 @@ class PlaybackConnectionControllerTest {
             preparePlayback = prepare,
             resolveResumePosition = resolveResume,
             savePlaybackProgress = saveProgress,
+            recordListening =
+                RecordListeningUseCase(listeningStore, listeningSync, FakeSessionStore(signedIn), AccountDataLock()),
             controllerConnector =
                 object : MediaControllerConnector {
                     override suspend fun connect(onDisconnected: () -> Unit): Player = controller
@@ -1203,7 +1359,22 @@ class PlaybackConnectionControllerTest {
         }
 
         override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters) =
-            change { setPlaybackParameters(playbackParameters) }
+            change {
+                // from where it is now, at the new speed
+                setContentPositionMs(state.contentPositionMsSupplier.get())
+                setPlaybackParameters(playbackParameters)
+            }
+
+        fun stopAndPause() {
+            state =
+                state
+                    .buildUpon()
+                    .setContentPositionMs(currentPosition)
+                    .setPlaybackState(Player.STATE_IDLE)
+                    .setPlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                    .build()
+            invalidateState()
+        }
 
         override fun handleStop() = change { setPlaybackState(Player.STATE_IDLE) }
 

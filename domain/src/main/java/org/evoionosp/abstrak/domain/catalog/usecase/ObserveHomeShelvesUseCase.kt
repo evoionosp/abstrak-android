@@ -1,13 +1,16 @@
 package org.evoionosp.abstrak.domain.catalog.usecase
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
@@ -15,7 +18,10 @@ import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.catalog.CatalogRefreshTracker
 import org.evoionosp.abstrak.domain.catalog.CatalogRefreshes
 import org.evoionosp.abstrak.domain.catalog.ShelfPicks
+import org.evoionosp.abstrak.domain.catalog.arrange
+import org.evoionosp.abstrak.domain.catalog.model.BookGroup
 import org.evoionosp.abstrak.domain.catalog.model.HomeShelves
+import org.evoionosp.abstrak.domain.catalog.model.LibraryView
 import org.evoionosp.abstrak.domain.catalog.model.ShelvesContent
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
 import org.evoionosp.abstrak.domain.library.model.AudiobookLibrary
@@ -23,18 +29,40 @@ import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.domain.library.repository.LibraryRepository
 import org.evoionosp.abstrak.domain.session.SessionStore
+import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.domain.time.WallClock
 
 class ObserveHomeShelvesUseCase
-    @Inject
-    constructor(
+    internal constructor(
         private val sessionStore: SessionStore,
         private val libraryRepository: LibraryRepository,
         private val audiobookRepository: AudiobookRepository,
         private val connectivityObserver: ConnectivityObserver,
         private val refreshTracker: CatalogRefreshTracker,
+        private val appSettingsStore: AppSettingsStore,
         private val clock: WallClock,
+        private val zone: () -> ZoneId,
     ) {
+        @Inject
+        constructor(
+            sessionStore: SessionStore,
+            libraryRepository: LibraryRepository,
+            audiobookRepository: AudiobookRepository,
+            connectivityObserver: ConnectivityObserver,
+            refreshTracker: CatalogRefreshTracker,
+            appSettingsStore: AppSettingsStore,
+            clock: WallClock,
+        ) : this(
+            sessionStore,
+            libraryRepository,
+            audiobookRepository,
+            connectivityObserver,
+            refreshTracker,
+            appSettingsStore,
+            clock,
+            ZoneId::systemDefault,
+        )
+
         /**
          * Home's shelves for whoever is signed in, read from the device alone: never waiting for the network or a token
          * refresh. Null while no one is signed in; each sign-in reads them afresh.
@@ -56,6 +84,7 @@ class ObserveHomeShelvesUseCase
                     if (library == null) withoutLibrary(signInKey) else ofLibrary(signInKey, libraries, library)
                 }
 
+        @OptIn(ExperimentalCoroutinesApi::class)
         private fun ofLibrary(
             signInKey: String,
             libraries: List<AudiobookLibrary>,
@@ -66,30 +95,53 @@ class ObserveHomeShelvesUseCase
                 audiobookRepository.observeContinueListening(library.id),
                 audiobookRepository.observeLibrarySyncStatus(library.id),
                 connectivityObserver.observe(),
-                audiobookRepository.observeStartedBooks(),
-            ) { books, continueListening, syncStatus, canSync, started ->
-                HomeShelves(
-                    signInKey = signInKey,
-                    libraries = libraries,
-                    library = library,
-                    syncStatus = syncStatus,
-                    content =
-                        libraryContent(
-                            books = books,
-                            continueListening = continueListening,
-                            syncStatus = syncStatus,
-                            canSync = canSync,
-                            picks = ShelfPicks(library.id, today(), started),
-                        ),
-                )
-            }
+                usersOwn(),
+            ) { books, continueListening, syncStatus, canSync, own ->
+                days().map { day ->
+                    HomeShelves(
+                        signInKey = signInKey,
+                        libraries = libraries,
+                        library = library,
+                        syncStatus = syncStatus,
+                        content =
+                            libraryContent(
+                                books = books,
+                                continueListening = continueListening,
+                                syncStatus = syncStatus,
+                                canSync = canSync,
+                                picks = ShelfPicks(library.id, day, own.started),
+                                arrange = { own.view.arrange(library.id, it, own.finished) },
+                            ),
+                    )
+                }
+            }.flatMapLatest { it }
 
-        /** The device's date now: Discover's pick lasts the day. */
-        private fun today(): LocalDate =
-            Instant
-                .ofEpochMilli(clock.nowMillis())
-                .atZone(ZoneId.systemDefault())
-                .toLocalDate()
+        /** What the user did with the books, and how they have them shown. */
+        private class UsersOwn(
+            val started: Set<String>,
+            val finished: Set<String>,
+            val view: LibraryView,
+        )
+
+        private fun usersOwn(): Flow<UsersOwn> =
+            combine(
+                audiobookRepository.observeStartedBooks(),
+                audiobookRepository.observeFinishedBooks(),
+                appSettingsStore.settings.map { it.libraryView }.distinctUntilChanged(),
+                ::UsersOwn,
+            )
+
+        private fun days(): Flow<LocalDate> =
+            flow {
+                while (true) {
+                    val now = Instant.ofEpochMilli(clock.nowMillis())
+                    val localZone = zone()
+                    val today = now.atZone(localZone).toLocalDate()
+                    val tomorrow = today.plusDays(1).atStartOfDay(localZone).toInstant()
+                    emit(today)
+                    delay(Duration.between(now, tomorrow).toMillis().coerceAtLeast(1L))
+                }
+            }.distinctUntilChanged()
 
         private fun withoutLibrary(signInKey: String): Flow<HomeShelves> =
             combine(refreshTracker.refreshes, connectivityObserver.observe()) { refreshes, canSync ->
@@ -113,13 +165,20 @@ internal fun libraryContent(
     syncStatus: SyncStatus,
     canSync: Boolean,
     picks: ShelfPicks,
+    arrange: (List<Audiobook>) -> List<BookGroup>,
 ): ShelvesContent =
     when {
         syncStatus.lastSyncedAtMillis != null -> {
             if (books.isEmpty()) {
                 ShelvesContent.Empty
             } else {
-                ShelvesContent.Books(books, continueListening, picks.recentlyAdded(books), picks.discover(books))
+                ShelvesContent.Books(
+                    books = books,
+                    continueListening = continueListening,
+                    recentlyAdded = picks.recentlyAdded(books),
+                    discover = picks.discover(books),
+                    library = arrange(books),
+                )
             }
         }
 

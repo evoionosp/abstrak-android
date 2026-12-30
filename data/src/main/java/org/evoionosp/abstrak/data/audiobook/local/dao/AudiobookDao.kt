@@ -27,6 +27,9 @@ interface AudiobookDao {
     )
     suspend fun getAudiobooks(libraryId: String): List<AudiobookEntity>
 
+    @Query("SELECT * FROM audiobooks WHERE id IN (:audiobookIds)")
+    suspend fun getAudiobooks(audiobookIds: Set<String>): List<AudiobookEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAudiobooks(audiobooks: List<AudiobookEntity>)
 

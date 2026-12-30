@@ -33,6 +33,7 @@ internal data class SessionSkip(
 internal class SessionPlayer(
     player: Player,
     private val navigator: ChapterNavigator,
+    private val onStop: () -> Unit = {},
 ) : ForwardingSimpleBasePlayer(player) {
     var skip = SessionSkip()
         set(value) {
@@ -61,6 +62,11 @@ internal class SessionPlayer(
             .setSeekBackIncrementMs(skip.backwardMs)
             .setSeekForwardIncrementMs(skip.forwardMs)
             .build()
+    }
+
+    override fun handleStop(): ListenableFuture<*> {
+        onStop()
+        return super.handleStop()
     }
 
     override fun handleSeek(

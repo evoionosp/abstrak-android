@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.domain.settings
 import kotlinx.coroutines.flow.Flow
+import org.evoionosp.abstrak.domain.catalog.model.LibraryView
 
 interface AppSettingsStore {
     val settings: Flow<AppSettings>
@@ -37,4 +38,7 @@ interface AppSettingsStore {
     suspend fun setSkipForwardSeconds(seconds: Int)
 
     suspend fun setMediaButtonsSkipChapters(enabled: Boolean)
+
+    /** Changes the stored view in one step, so two changes made together both stay. */
+    suspend fun updateLibraryView(change: (LibraryView) -> LibraryView)
 }

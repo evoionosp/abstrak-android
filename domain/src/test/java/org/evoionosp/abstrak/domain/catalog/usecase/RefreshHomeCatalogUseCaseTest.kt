@@ -11,6 +11,7 @@ import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.catalog.CatalogRefreshTracker
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.library.model.LibraryListRefresh
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.domain.library.repository.LibraryRepository
 import org.evoionosp.abstrak.domain.library.sync.LibrarySyncPolicy
@@ -146,7 +147,23 @@ class RefreshHomeCatalogUseCaseTest {
                     selected = testLibrary(isSelected = true),
                     progressRefresh = DomainResult.Failure(CatalogError.AUTH),
                 )
-            assertTrue(graph.useCase(force = true) != RefreshHomeCatalogResult.SessionExpired)
+            assertEquals(RefreshHomeCatalogResult.Failure(CatalogError.AUTH), graph.useCase(force = true))
+        }
+
+    @Test
+    fun `a superseded library list starts no book sync and leaves the last refresh result alone`() =
+        runTest {
+            val selected = testLibrary(isSelected = true)
+            val graph = graph(libraries = listOf(selected), selected = selected)
+            assertEquals(RefreshHomeCatalogResult.Success, graph.useCase(force = true))
+            graph.libraries.refreshResult = DomainResult.Success(LibraryListRefresh.Superseded)
+            assertEquals(RefreshHomeCatalogResult.Superseded, graph.useCase(force = true))
+            assertEquals(listOf(selected.id), graph.audiobooks.refreshedBookLibraries)
+            assertEquals(
+                RefreshHomeCatalogResult.Success,
+                graph.tracker.refreshes.value
+                    .lastFor(session.signInKey),
+            )
         }
 
     @Test
@@ -369,7 +386,7 @@ class RefreshHomeCatalogUseCaseTest {
         session: LoginSession? = this.session,
         libraries: List<org.evoionosp.abstrak.domain.library.model.AudiobookLibrary> = emptyList(),
         selected: org.evoionosp.abstrak.domain.library.model.AudiobookLibrary? = null,
-        libraryRefresh: DomainResult<Unit> = DomainResult.Success(Unit),
+        libraryRefresh: DomainResult<LibraryListRefresh> = DomainResult.Success(LibraryListRefresh.Ready),
         booksRefresh: DomainResult<Unit> = DomainResult.Success(Unit),
         progressRefresh: DomainResult<Unit> = DomainResult.Success(Unit),
         syncStatus: SyncStatus = SyncStatus.Idle,
@@ -413,6 +430,7 @@ class RefreshHomeCatalogUseCaseTest {
                     accessToken: String,
                 ) = audiobookRepository.refreshProgress(baseUrl, accessToken).endingSession()
             }
+        val tracker = CatalogRefreshTracker()
         val useCase =
             RefreshHomeCatalogUseCase(
                 getValidSessionUseCase = GetValidSessionUseCase(store, SessionRefreshCoordinator(store, auth)),
@@ -421,10 +439,10 @@ class RefreshHomeCatalogUseCaseTest {
                 observeLibrariesUseCase = ObserveLibrariesUseCase(libraryRepository),
                 syncLibraryBooksUseCase = SyncLibraryBooksUseCase(audiobooks) { NOW },
                 refreshProgressUseCase = RefreshProgressUseCase(audiobooks),
-                refreshTracker = CatalogRefreshTracker(),
+                refreshTracker = tracker,
                 serverReachability = reachability,
             )
-        return Graph(useCase, libraryRepository, audiobookRepository)
+        return Graph(useCase, libraryRepository, audiobookRepository, tracker)
     }
 
     private companion object {
@@ -435,5 +453,6 @@ class RefreshHomeCatalogUseCaseTest {
         val useCase: RefreshHomeCatalogUseCase,
         val libraries: FakeLibraryRepository,
         val audiobooks: FakeAudiobookRepository,
+        val tracker: CatalogRefreshTracker,
     )
 }

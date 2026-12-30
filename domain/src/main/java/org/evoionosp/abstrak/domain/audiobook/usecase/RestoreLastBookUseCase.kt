@@ -37,7 +37,10 @@ class RestoreLastBookUseCase
         private val sessionStore: SessionStore,
         private val audiobookRepository: AudiobookRepository,
     ) {
-        suspend operator fun invoke(): RestoredBook? {
+        /** [placeOnDevice] reads the shown place after the device reads, so a seek waiting to be written counts. */
+        suspend operator fun invoke(
+            placeOnDevice: (audiobookId: String) -> PlaybackProgress? = { null },
+        ): RestoredBook? {
             val last = lastBookStore.get() ?: return null
             val session = sessionStore.session.first() ?: return null
             if (last.accountKey != session.accountKey) {
@@ -49,13 +52,15 @@ class RestoreLastBookUseCase
                     lastBookStore.forget(last.audiobookId)
                     return null
                 }
-            // the book's record may be newer, a refresh's from another device: finished there, it doesn't come back
+            val detail = audiobookRepository.observeAudiobookDetail(last.libraryId, last.audiobookId).first()
+            // read progress last: another device can finish the book while its details are read
             val recorded = audiobookRepository.observeProgress(last.audiobookId).first()
-            val place = recorded?.takeUnless { ProgressMerge.isDeviceNewer(last.place, it) } ?: last.place
+            val remembered = ProgressMerge.newest(last.place, placeOnDevice(last.audiobookId)) ?: last.place
+            val place = recorded?.takeUnless { ProgressMerge.isDeviceNewer(remembered, it) } ?: remembered
             if (place.isFinished) return null
             return RestoredBook(
                 audiobook = audiobook,
-                detail = audiobookRepository.observeAudiobookDetail(last.libraryId, last.audiobookId).first(),
+                detail = detail,
                 positionSeconds = place.currentTimeSeconds.coerceAtLeast(0.0),
                 placeUpdatedAtMillis = place.lastUpdateMillis,
             )

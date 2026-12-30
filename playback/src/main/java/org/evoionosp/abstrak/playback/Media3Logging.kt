@@ -3,6 +3,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.util.Log
 import androidx.media3.common.util.UnstableApi
 import java.util.concurrent.ConcurrentHashMap
+import org.evoionosp.abstrak.data.diagnostics.LogSanitizer
 import org.evoionosp.abstrak.data.diagnostics.LogThrottle
 import org.evoionosp.abstrak.data.diagnostics.heldBackNote
 import timber.log.Timber
@@ -47,7 +48,10 @@ internal class TimberMedia3Logger(
         throwable: Throwable?,
     ) {
         val heldBack = throttleOf(tag, message).pass() ?: return
-        Timber.tag(Media3Logging.TAG).w(throwable, "%s: %s%s", tag, message, heldBackNote(heldBack))
+        Timber
+            .tag(
+                Media3Logging.TAG,
+            ).w("%s", LogSanitizer.sanitize("$tag: $message${heldBackNote(heldBack)}", throwable))
     }
 
     /** A warning's kind is its tag and what it says before its details ("Failed to load bitmap: …"). */
@@ -67,7 +71,7 @@ internal class TimberMedia3Logger(
         if (tag == PLAYER_TAG && message == PLAYER_ERROR) {
             debug(tag, message, throwable)
         } else {
-            Timber.tag(Media3Logging.TAG).e(throwable, "%s: %s", tag, message)
+            Timber.tag(Media3Logging.TAG).e("%s", LogSanitizer.sanitize("$tag: $message", throwable))
         }
     }
 
@@ -76,7 +80,7 @@ internal class TimberMedia3Logger(
         message: String,
         throwable: Throwable?,
     ) {
-        Timber.tag(Media3Logging.TAG).d(throwable, "%s: %s", tag, message)
+        Timber.tag(Media3Logging.TAG).d("%s", LogSanitizer.sanitize("$tag: $message", throwable))
     }
 
     private companion object {

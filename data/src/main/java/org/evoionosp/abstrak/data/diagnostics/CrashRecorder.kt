@@ -41,14 +41,14 @@ class CrashRecorder internal constructor(
             }
         val text = "Crashed: ${DIAGNOSTICS_TIME.format(
             now,
-        )}\n${build}Thread: ${thread.name}\n${throwable.stackTraceToString()}"
+        )}\n${build}Thread: ${thread.name}"
         synchronized(LOCK) {
             directory.mkdirs()
             val millis = now.toInstant().toEpochMilli()
             var file = File(directory, "$PREFIX$millis$SUFFIX")
             var clash = 0
             while (file.exists()) file = File(directory, "$PREFIX$millis-${++clash}$SUFFIX")
-            file.writeText(LogSanitizer.sanitize(text))
+            file.writeText(LogSanitizer.sanitize(text, throwable))
             records(directory).dropLast(KEPT).forEach { it.delete() }
         }
     }

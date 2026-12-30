@@ -84,7 +84,7 @@ class ConnectionSettingsDataStore(
     private fun readHeaders(): List<ServerRequestHeader> {
         val json = preferences.getString(Keys.CUSTOM_HEADERS, null) ?: return emptyList()
         return try {
-            gson.fromJson(json, Array<ServerRequestHeader>::class.java).toList()
+            gson.fromJson(json, Array<ServerRequestHeader>::class.java).toList().filter { it.isValidForRequest }
         } catch (exception: RuntimeException) {
             // only the exception's kind: the headers can hold secrets
             Timber.w("The stored custom headers can't be read: %s", exception.javaClass.simpleName)

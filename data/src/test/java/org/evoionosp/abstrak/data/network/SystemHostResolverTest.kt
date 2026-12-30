@@ -1,26 +1,34 @@
 package org.evoionosp.abstrak.data.network
-import kotlinx.coroutines.Dispatchers
+import java.net.InetAddress
+import java.net.UnknownHostException
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.server.localnetwork.IpAddress
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SystemHostResolverTest {
-    private val resolver = SystemHostResolver(Dispatchers.Unconfined)
-
     @Test
-    fun `an IP address is itself, and a name resolves through the system`() =
+    fun `the lookup's IPv4 and IPv6 answers are mapped without using system DNS`() =
         runTest {
-            assertEquals(listOf(IpAddress.parse("192.168.1.10")), resolver.resolve("192.168.1.10"))
-            val loopback = setOf(IpAddress.parse("127.0.0.1"), IpAddress.parse("::1"))
-            val localhost = resolver.resolve("localhost")
-            assertTrue("localhost resolved to $localhost", localhost.isNotEmpty() && localhost.all { it in loopback })
+            val names = mutableListOf<String>()
+            val resolver =
+                SystemHostResolver(StandardTestDispatcher(testScheduler)) { host ->
+                    names += host
+                    arrayOf(
+                        InetAddress.getByAddress(byteArrayOf(192.toByte(), 168.toByte(), 1, 10)),
+                        InetAddress.getByAddress(ByteArray(16).apply { this[15] = 1 }),
+                    )
+                }
+            assertEquals(listOf(IpAddress.parse("192.168.1.10"), IpAddress.parse("::1")), resolver.resolve("example.org"))
+            assertEquals(listOf("example.org"), names)
         }
 
     @Test
     fun `a name that doesn't resolve gives no address`() =
         runTest {
+            val resolver =
+                SystemHostResolver(StandardTestDispatcher(testScheduler)) { throw UnknownHostException("not found") }
             assertEquals(emptyList<IpAddress>(), resolver.resolve("audiobooks.invalid"))
         }
 }

@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.designsystem.component.header.CollapsingTitleScaffold
 import org.evoionosp.abstrak.presentation.designsystem.component.list.AbstrakListItem
 import org.evoionosp.abstrak.presentation.designsystem.component.list.AbstrakListItemDefaults
 import org.evoionosp.abstrak.presentation.designsystem.component.list.GroupDivider
@@ -32,7 +33,7 @@ fun StorageDownloadsScreen(
     modifier: Modifier = Modifier,
     miniTrailPadding: Dp = 0.dp,
 ) {
-    SettingsScaffold(
+    CollapsingTitleScaffold(
         title = stringResource(R.string.preferences_storage_downloads),
         onBack = onBackClick,
         modifier = modifier,

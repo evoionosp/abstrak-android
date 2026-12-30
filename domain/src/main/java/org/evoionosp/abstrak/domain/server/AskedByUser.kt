@@ -8,11 +8,21 @@ import kotlinx.coroutines.withContext
  * doesn't wait for the same request on its way from background work, which keeps the usual limits.
  */
 object AskedByUser {
+    const val SHORT_TRY_MILLIS = 5_000L
     private val asked = ThreadLocal<Boolean>()
 
     /** Runs [block] as what the user asked for, the coroutines it starts included. */
-    suspend fun <T> run(block: suspend () -> T): T = withContext(asked.asContextElement(true)) { block() }
+    suspend fun <T> run(block: suspend () -> T): T = run(shortTry = false, block)
+
+    /** Keep a refresh's short try even if one of its requests puts the server back in reach. */
+    suspend fun <T> run(
+        shortTry: Boolean,
+        block: suspend () -> T,
+    ): T = withContext(asked.asContextElement(shortTry || asked.get() == true)) { block() }
 
     /** Whether the work running on this thread is what the user asked for. */
-    fun isCurrent(): Boolean = asked.get() == true
+    fun isCurrent(): Boolean = asked.get() != null
+
+    fun needsShortTry(reachability: ServerReachability): Boolean =
+        asked.get()?.let { it || reachability.isUnreachable() } == true
 }

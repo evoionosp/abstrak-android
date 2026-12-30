@@ -85,33 +85,49 @@ class SyncPendingProgressUseCase
                 }
             // the fetch kept the server's newer record as the device's
             if (server != null && !ProgressMerge.isDeviceNewer(pending.progress, server)) {
-                accountDataLock.withLock {
-                    // a save made since owns the book now; the server's older place must not undo it
-                    if (pendingProgressStore.remove(pending)) lastBookStore.recordPlace(pending.audiobookId, server)
-                }
-                return ProgressSyncResult.DONE
+                val owned =
+                    accountDataLock.withLock {
+                        if (!sessionOwnership.isCurrent(session.accessToken)) return@withLock false
+                        // a save made since owns the book now; the server's older place must not undo it
+                        if (pendingProgressStore.remove(pending)) lastBookStore.recordPlace(pending.audiobookId, server)
+                        true
+                    }
+                return if (owned) ProgressSyncResult.DONE else ProgressSyncResult.RETRY
             }
             // Audiobookshelf drops the place sent with an un-finish: one send un-finishes, a second sets the place.
             if (server?.isFinished == true && !pending.progress.isFinished &&
                 pending.progress.currentTimeSeconds > 0.0
             ) {
-                send(session, pending)?.let { return it }
+                send(session, pending, unfinishFirst = true)?.let { return it }
             }
-            return send(session, pending) ?: ProgressSyncResult.DONE.also { pendingProgressStore.remove(pending) }
+            return send(session, pending) ?: accountDataLock.withLock {
+                if (!sessionOwnership.isCurrent(session.accessToken)) return@withLock ProgressSyncResult.RETRY
+                pendingProgressStore.remove(pending)
+                ProgressSyncResult.DONE
+            }
         }
 
         /** Sends [pending]: null once the server has it, else what the sync comes to. */
         private suspend fun send(
             session: LoginSession,
             pending: PendingProgress,
-        ): ProgressSyncResult? =
-            when (
+            unfinishFirst: Boolean = false,
+        ): ProgressSyncResult? {
+            if (!sessionOwnership.isCurrent(session.accessToken)) return ProgressSyncResult.RETRY
+            return when (
                 val result =
                     audiobookRepository.saveProgress(
                         session.baseUrl,
                         session.accessToken,
                         pending.audiobookId,
-                        pending.progress,
+                        if (unfinishFirst) {
+                            pending.progress.copy(
+                                lastUpdateMillis =
+                                    pending.progress.lastUpdateMillis - 1L,
+                            )
+                        } else {
+                            pending.progress
+                        },
                     )
             ) {
                 is DomainResult.Success -> {
@@ -122,16 +138,23 @@ class SyncPendingProgressUseCase
                     if (result.error == CatalogError.NOT_FOUND) {
                         // turned down for good (gone, or no longer the user's): neither queued nor recorded
                         accountDataLock.withLock {
+                            if (!sessionOwnership.isCurrent(
+                                    session.accessToken,
+                                )
+                            ) {
+                                return@withLock ProgressSyncResult.RETRY
+                            }
                             if (pendingProgressStore.remove(pending)) {
                                 audiobookRepository.dropProgress(pending.audiobookId)
                             }
+                            ProgressSyncResult.DONE
                         }
-                        ProgressSyncResult.DONE
                     } else {
                         result.error.toSyncResult()
                     }
                 }
             }
+        }
 
         /** A 401 means signed out only once the session is gone: a refresh that failed for now leaves it in place. */
         private suspend fun CatalogError.toSyncResult(): ProgressSyncResult =

@@ -313,6 +313,28 @@ class DownloadsViewModelTest {
         }
 
     @Test
+    fun `the first state on return shows downloads changed while the tab was away`() =
+        runTest {
+            val viewModel = viewModel()
+            val screen = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+            assertEquals(
+                listOf("dune", "hail-mary", "dracula"),
+                viewModel.uiState.value.books
+                    .ids(),
+            )
+            screen.cancel()
+            advanceTimeBy(10_000)
+            books.value = listOf(hailMary)
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf("hail-mary"),
+                viewModel.uiState.value.books
+                    .ids(),
+            )
+        }
+
+    @Test
     fun `the list mapping runs on the injected default dispatcher`() =
         runTest {
             val viewModel = subscribedViewModel(defaultDispatcher = StandardTestDispatcher(testScheduler))

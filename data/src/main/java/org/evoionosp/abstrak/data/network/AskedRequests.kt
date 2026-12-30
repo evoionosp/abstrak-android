@@ -11,4 +11,4 @@ internal suspend fun <K : Any, V> SingleFlight<K, V>.joinOrTry(
     reachability: ServerReachability,
     key: K,
     block: suspend () -> V,
-): V = if (AskedByUser.isCurrent() && reachability.isUnreachable()) block() else run(key, block)
+): V = if (AskedByUser.needsShortTry(reachability)) block() else run(key, block)

@@ -79,6 +79,7 @@ class HomeShelfFrontBookTest {
                     onOpenAudiobook = {},
                     onPlayAudiobook = {},
                     onLibrarySelected = {},
+                    onOpenStats = {},
                 )
             }
         }

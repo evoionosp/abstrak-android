@@ -52,6 +52,13 @@ class ProgressMergeTest {
         assertNull(ProgressMerge.newest(device = null, server = null))
     }
 
+    @Test
+    fun `an equal-dated server reset keeps the ordinary tie rule`() {
+        val queued = at(120.0, lastUpdateMillis = 5L)
+        val reset = at(0.0, lastUpdateMillis = 5L)
+        assertEquals(reset, ProgressMerge.newest(queued, reset))
+    }
+
     private fun at(
         seconds: Double,
         lastUpdateMillis: Long = 0L,

@@ -1,15 +1,18 @@
 package org.evoionosp.abstrak.data.download.work
 
 interface DownloadWorkScheduler {
-    fun scheduleBook(
+    suspend fun scheduleBook(
         audiobookId: String,
         trackIndexes: List<Int>,
         wifiOnly: Boolean,
+        accountKey: String,
     )
 
-    suspend fun allowAnyNetwork(
+    suspend fun resumeBook(
         audiobookId: String,
         trackIndexes: List<Int>,
+        wifiOnly: Boolean,
+        accountKey: String,
     )
 
     fun cancelBook(audiobookId: String)

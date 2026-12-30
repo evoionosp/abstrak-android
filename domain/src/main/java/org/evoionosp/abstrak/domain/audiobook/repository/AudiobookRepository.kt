@@ -33,6 +33,9 @@ interface AudiobookRepository {
     /** The books the device's records say were started or finished, of any library. */
     fun observeStartedBooks(): Flow<Set<String>>
 
+    /** Those of them that were finished. */
+    fun observeFinishedBooks(): Flow<Set<String>>
+
     suspend fun refreshAudiobookDetail(
         baseUrl: String,
         accessToken: String,
@@ -57,7 +60,10 @@ interface AudiobookRepository {
         accessToken: String,
     ): DomainResult<Unit>
 
-    /** The server's record of the book, null when it has none; the device keeps it when it's the newer. */
+    /**
+     * The server's record, null when it has none; the device keeps the newer place.
+     * A superseded or unapplied answer is a failure, never a place to act on or settle queued saves with.
+     */
     suspend fun fetchProgress(
         baseUrl: String,
         accessToken: String,

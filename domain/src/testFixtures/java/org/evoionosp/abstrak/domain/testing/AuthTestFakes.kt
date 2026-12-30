@@ -15,9 +15,13 @@ import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
 import org.evoionosp.abstrak.domain.session.LoginSession
+import org.evoionosp.abstrak.domain.session.SessionChangeLock
 import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.session.usecase.ClearAccountDataUseCase
 import org.evoionosp.abstrak.domain.session.usecase.SaveSessionUseCase
+import org.evoionosp.abstrak.domain.stats.repository.ListeningSessionStore
+import org.evoionosp.abstrak.domain.stats.sync.ListeningSyncScheduler
+import org.evoionosp.abstrak.domain.stats.usecase.SchedulePendingListeningSyncUseCase
 
 class FakeSessionStore(
     initialSession: LoginSession?,
@@ -77,16 +81,22 @@ fun testSaveSessionUseCase(
     progressSyncScheduler: ProgressSyncScheduler = FakeProgressSyncScheduler(),
     bookmarkRepository: BookmarkRepository = FakeBookmarkRepository(),
     bookmarkSyncScheduler: BookmarkSyncScheduler = FakeBookmarkSyncScheduler(),
+    listeningSessionStore: ListeningSessionStore = FakeListeningSessionStore(),
+    listeningSyncScheduler: ListeningSyncScheduler = FakeListeningSyncScheduler(),
     lastBookStore: LastBookStore = FakeLastBookStore(),
+    sessionChangeLock: SessionChangeLock = SessionChangeLock(),
+    accountDataLock: AccountDataLock = AccountDataLock(),
 ): SaveSessionUseCase =
     SaveSessionUseCase(
         sessionStore = sessionStore,
+        sessionChangeLock = sessionChangeLock,
+        accountDataLock = accountDataLock,
         clearAccountData =
             ClearAccountDataUseCase(
                 DownloadStore { },
                 CoverArtCache { },
                 catalogCleaner,
-                AccountDataLock(),
+                accountDataLock,
                 lastBookStore,
             ),
         schedulePendingProgressSync =
@@ -95,4 +105,6 @@ fun testSaveSessionUseCase(
                 progressSyncScheduler,
             ),
         schedulePendingBookmarkSync = SchedulePendingBookmarkSyncUseCase(bookmarkRepository, bookmarkSyncScheduler),
+        schedulePendingListeningSync =
+            SchedulePendingListeningSyncUseCase(listeningSessionStore, listeningSyncScheduler),
     )

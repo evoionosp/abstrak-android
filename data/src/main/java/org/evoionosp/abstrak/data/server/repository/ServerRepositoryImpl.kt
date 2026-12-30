@@ -7,6 +7,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
+import org.evoionosp.abstrak.data.diagnostics.causeClasses
 import org.evoionosp.abstrak.data.network.LocalNetworkAccessException
 import org.evoionosp.abstrak.data.server.remote.api.ServerCheckServiceFactory
 import org.evoionosp.abstrak.data.server.remote.mapper.toDomain
@@ -94,7 +95,11 @@ class ServerRepositoryImpl
                 }
 
                 is IllegalArgumentException -> {
-                    Timber.w(exception, "The server check's %s failed: the server address is invalid", step)
+                    Timber.w(
+                        "The server check's %s failed: the server address is invalid (%s)",
+                        step,
+                        exception.causeClasses(),
+                    )
                     ServerCheckResult.Failure(ServerError.INVALID_BASE_URL)
                 }
 
@@ -106,9 +111,9 @@ class ServerRepositoryImpl
                 is IOException -> {
                     val online = connectivityObserver.isConnected()
                     if (online) {
-                        Timber.w(exception, "The server check's %s failed", step)
+                        Timber.w("The server check's %s failed (%s)", step, exception.causeClasses())
                     } else {
-                        Timber.d(exception, "The server check's %s failed: no connection", step)
+                        Timber.d("The server check's %s failed: no connection (%s)", step, exception.causeClasses())
                     }
                     when {
                         exception is UnknownHostException -> unknownHostError()

@@ -27,7 +27,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +43,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -73,9 +76,12 @@ import org.evoionosp.abstrak.domain.download.usecase.ResolveLocalTracksUseCase
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.server.localnetwork.LocalNetworkAccess
 import org.evoionosp.abstrak.domain.session.CoverArtCache
+import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
+import org.evoionosp.abstrak.domain.stats.model.Heard
+import org.evoionosp.abstrak.domain.stats.usecase.RecordListeningUseCase
 import timber.log.Timber
 
 interface MediaControllerConnector {
@@ -117,6 +123,7 @@ class PlaybackConnection
         private val preparePlayback: PreparePlaybackUseCase,
         private val resolveResumePosition: ResolveResumePositionUseCase,
         private val savePlaybackProgress: SavePlaybackProgressUseCase,
+        private val recordListening: RecordListeningUseCase,
         private val controllerConnector: MediaControllerConnector,
         private val connectionScope: CoroutineScope,
         private val observeSessionUseCase: ObserveSessionUseCase,
@@ -144,10 +151,12 @@ class PlaybackConnection
         val notices: Flow<PlaybackNotice> = merge(_notices.receiveAsFlow(), momentaryNotices)
         private var mediaController: Player? = null
         private var currentAudiobookId: String? = null
+        private var currentSignInKey: String? = null
         private var currentLibraryId: String? = null
         private var currentChapters: List<AudiobookChapter> = emptyList()
         private var currentTracks: List<AudiobookTrack> = emptyList()
         private var currentTotalDurationSeconds: Double = 0.0
+        private var listening: ListeningMeter? = null
         private var secondsSinceServerSave: Int = 0
         private var secondsPlayedSinceLoad: Int = 0
         private var sleepJob: Job? = null
@@ -193,11 +202,15 @@ class PlaybackConnection
         /** The last book, shown paused where it was left; nothing is loaded for it until it plays. */
         private var restored: RestoredBook? = null
 
+        /** The shown place, including a seek's Finished flag, before its store write completes. */
+        private var restoredProgress: PlaybackProgress? = null
+
         /** While the last book shows: follows Continue Listening's place for it, and the catalog in case it goes. */
         private var restoredJob: Job? = null
 
         /** True from handing the session the last book for a controller outside the app until the player has it. */
         private var resuming = false
+        private val resumptionJobs = mutableSetOf<Job>()
 
         /** Where the book resumed for a controller outside the app started: the device's place, until the player has it. */
         private var resumedFrom: PlaybackProgress? = null
@@ -477,7 +490,9 @@ class PlaybackConnection
 
         private suspend fun lastBookOnDevice(): RestoredBook? =
             try {
-                restoreLastBook()
+                restoreLastBook { audiobookId ->
+                    if (restoredShowing()?.audiobook?.id == audiobookId) restoredProgress else null
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -485,8 +500,12 @@ class PlaybackConnection
                 null
             }
 
-        private fun showRestored(book: RestoredBook) {
+        private fun showRestored(
+            book: RestoredBook,
+            place: PlaybackProgress = book.place(),
+        ) {
             restored = book
+            restoredProgress = place
             markPositionUpdated(book.placeUpdatedAtMillis)
             val tracks = book.detail?.tracks.orEmpty()
             chapterNavigator.use(
@@ -527,6 +546,7 @@ class PlaybackConnection
                 Timber.i("Last book %s is gone from the catalog", book.audiobook.id)
                 if (restoredShowing() != null) {
                     restored = null
+                    restoredProgress = null
                     positionUpdatedAtMs = 0L
                     chapterNavigator.clear()
                     _playbackState.value = PlaybackState()
@@ -543,7 +563,7 @@ class PlaybackConnection
             val seconds = place.resumeSeconds ?: return
             positionUpdatedAtMs = place.lastUpdateMillis
             if (abs(seconds - book.positionSeconds) < SAME_POSITION_SECONDS) return
-            showRestored(book.copy(positionSeconds = seconds, placeUpdatedAtMillis = place.lastUpdateMillis))
+            showRestored(book.copy(positionSeconds = seconds, placeUpdatedAtMillis = place.lastUpdateMillis), place)
             Timber.i("Book %s moved to the server's place, %d s", book.audiobook.id, seconds.toLong())
             momentaryNotices.tryEmit(PlaybackNotice.MovedToServerProgress(seconds))
         }
@@ -556,15 +576,18 @@ class PlaybackConnection
             val total = calculator.totalDurationSeconds(book.audiobook, book.detail?.tracks.orEmpty()).takeIf { it > 0 }
             val target = seconds.coerceIn(0.0, total ?: Double.MAX_VALUE)
             val nowMs = clock.nowMs()
-            markPositionUpdated(nowMs)
-            showRestored(book.copy(positionSeconds = target, placeUpdatedAtMillis = nowMs))
             val place = PlaybackProgress(target, total, calculator.isFinished(target, total), nowMs)
+            markPositionUpdated(nowMs)
+            showRestored(book.copy(positionSeconds = target, placeUpdatedAtMillis = nowMs), place)
             connectionScope.launch { lastBookStore.recordPlace(book.audiobook.id, place) }
         }
 
         /** Stopped by the listener, or gone: [audiobookId] doesn't come back. */
         private fun forgetLastBook(audiobookId: String) {
-            if (restored?.audiobook?.id == audiobookId) restored = null
+            if (restored?.audiobook?.id == audiobookId) {
+                restored = null
+                restoredProgress = null
+            }
             connectionScope.launch { lastBookStore.forget(audiobookId) }
         }
 
@@ -573,9 +596,11 @@ class PlaybackConnection
             accountKey: String,
             audiobook: Audiobook,
             startSeconds: Double,
+            placeDatedAtMs: Long,
         ) {
             val total = currentTotalDurationSeconds.takeIf { it > 0 }
-            val place = PlaybackProgress(startSeconds, total, calculator.isFinished(startSeconds, total), clock.nowMs())
+            val place =
+                PlaybackProgress(startSeconds, total, calculator.isFinished(startSeconds, total), placeDatedAtMs)
             lastBookStore.put(LastBook(accountKey, audiobook.libraryId, audiobook.id, place))
         }
 
@@ -585,51 +610,95 @@ class PlaybackConnection
          * [forPlayback] false the system only asks what it is, for its resumption controls, and nothing is loaded.
          */
         @OptIn(UnstableApi::class)
-        suspend fun resumeLastBook(forPlayback: Boolean): MediaSession.MediaItemsWithStartPosition? {
-            observeSessionUseCase().first()?.let { awaitLastBook(it.signInKey) }
-            if (somethingElseIsLoaded()) return null
-            val book = restoredShowing() ?: lastBookOnDevice() ?: return null
+        suspend fun resumeLastBook(forPlayback: Boolean): MediaSession.MediaItemsWithStartPosition? =
+            coroutineScope {
+                val request = coroutineContext.job
+                resumptionJobs += request
+                try {
+                    resumeLastBookIfCurrent(forPlayback)
+                } finally {
+                    resumptionJobs -= request
+                }
+            }
+
+        @OptIn(UnstableApi::class)
+        private suspend fun resumeLastBookIfCurrent(forPlayback: Boolean): MediaSession.MediaItemsWithStartPosition? {
+            val session = observeSessionUseCase().first() ?: return null
+            awaitLastBook(session.signInKey)
+            if (!resumptionIsCurrent(session.signInKey) || somethingElseIsLoaded()) return null
+            val book = lastBookOnDevice() ?: return null
+            if (!resumptionIsCurrent(session.signInKey) || somethingElseIsLoaded()) return null
             val detail =
                 book.detail?.takeIf { book.canStartAtOnce } ?: return null.also {
                     Timber.i("Book %s can't resume: the device doesn't know its tracks", book.audiobook.id)
                 }
-            val start = calculator.resolveSeekPosition(book.positionSeconds, detail.tracks)
-            val startTrack = detail.tracks[start.trackIndex]
             if (!forPlayback) {
                 val cover = coverArtCache.cachedCover(book.audiobook.coverUrl)
-                val item = resumptionItem(book.audiobook, startTrack, detail.chapters, book.positionSeconds, cover)
+                val latest = resumptionBookAfterWait(session.signInKey, book) ?: return null
+                val start = calculator.resolveSeekPosition(latest.positionSeconds, detail.tracks)
+                val item =
+                    resumptionItem(
+                        latest.audiobook,
+                        detail.tracks[start.trackIndex],
+                        detail.chapters,
+                        latest.positionSeconds,
+                        cover,
+                    )
                 return MediaSession.MediaItemsWithStartPosition(listOf(item), 0, start.offsetMs)
             }
-            val session = observeSessionUseCase().first() ?: return null
             // the book is followed, and saved, through this class's own controller
             controller() ?: return null
+            if (!resumptionIsCurrent(session.signInKey)) return null
             val localTracks = resolveLocalTracks(book.audiobook.id, detail.tracks)
-            if (somethingElseIsLoaded()) return null
+            val latest = resumptionBookAfterWait(session.signInKey, book) ?: return null
+            val start = calculator.resolveSeekPosition(latest.positionSeconds, detail.tracks)
+            val startTrack = detail.tracks[start.trackIndex]
             prepareJob?.cancel()
             pickedStart = null
             val items =
                 takeBook(
-                    book.audiobook,
+                    latest.audiobook,
                     detail.chapters,
                     detail.tracks,
                     localTracks,
-                    book.positionSeconds,
-                    placeDatedAtMs = book.placeUpdatedAtMillis,
+                    latest.positionSeconds,
+                    placeDatedAtMs = latest.placeUpdatedAtMillis,
+                    session = session,
                 )
             resuming = true
-            resumedFrom = book.place()
+            resumedFrom = latest.place()
             _playbackState.update {
                 it.copy(
-                    audiobook = book.audiobook,
+                    audiobook = latest.audiobook,
                     isRestored = false,
                     isPreparing = true,
                     isBuffering = false,
-                    currentBookPositionSeconds = book.positionSeconds,
+                    currentBookPositionSeconds = latest.positionSeconds,
                 )
             }
-            logLoaded(book.audiobook.id, book.positionSeconds, startTrack, detail.tracks.size, localTracks.size)
-            rememberLastBook(session.accountKey, book.audiobook, book.positionSeconds)
+            logLoaded(latest.audiobook.id, latest.positionSeconds, startTrack, detail.tracks.size, localTracks.size)
             return MediaSession.MediaItemsWithStartPosition(items, start.trackIndex, start.offsetMs)
+        }
+
+        private suspend fun resumptionBookAfterWait(
+            signInKey: String,
+            book: RestoredBook,
+        ): RestoredBook? {
+            val latest = lastBookOnDevice() ?: return null
+            if (!resumptionIsCurrent(signInKey) || somethingElseIsLoaded()) return null
+            if (latest.audiobook.id != book.audiobook.id || latest.detail?.tracks != book.detail?.tracks) return null
+            return latest
+        }
+
+        private suspend fun resumptionIsCurrent(signInKey: String): Boolean {
+            val session = observeSessionUseCase().first()
+            currentCoroutineContext().ensureActive()
+            return session?.signInKey == signInKey
+        }
+
+        /** A stop ends even a resumption whose player is still empty and already idle. */
+        internal fun cancelResumption() {
+            resumptionJobs.toList().forEach { it.cancel() }
         }
 
         /** Another book is in the player, or on its way: a play plays that, with no resumption. */
@@ -684,6 +753,7 @@ class PlaybackConnection
         private fun onControllerLost() {
             Timber.i("The playback service disconnected")
             mediaController = null
+            cancelResumption()
             // the last book, shown with nothing loaded, lost nothing
             if (_playbackState.value.isRestored) return
             stopNow()
@@ -740,7 +810,7 @@ class PlaybackConnection
                         pickedStart = null
                         val lastBook = restored
                         if (loadedAudiobook == null && lastBook != null) {
-                            showRestored(lastBook)
+                            showRestored(lastBook, restoredProgress ?: lastBook.place())
                         } else {
                             _playbackState.update { it.copy(audiobook = loadedAudiobook, isPreparing = false) }
                             updateState()
@@ -807,7 +877,15 @@ class PlaybackConnection
             // a place picked, here or while it prepared, is the device's newest; a resumed one is its record's
             val placeDatedAtMs = resume?.place?.lastUpdateMillis?.takeIf { picked == null } ?: clock.nowMs()
             val mediaItems =
-                takeBook(audiobook, detail.chapters, detail.tracks, localTracks, startSeconds, placeDatedAtMs)
+                takeBook(
+                    audiobook,
+                    detail.chapters,
+                    detail.tracks,
+                    localTracks,
+                    startSeconds,
+                    placeDatedAtMs,
+                    session,
+                )
             controller.setMediaItems(mediaItems, startAt.trackIndex, startAt.offsetMs)
             controller.prepare()
             controller.play()
@@ -823,7 +901,7 @@ class PlaybackConnection
                     serverPlace.cancel()
                 }
             }
-            rememberLastBook(session.accountKey, audiobook, startSeconds)
+            rememberLastBook(session.accountKey, audiobook, startSeconds, placeDatedAtMs)
             return true
         }
 
@@ -873,8 +951,12 @@ class PlaybackConnection
             localTracks: Map<Int, String>,
             startSeconds: Double,
             placeDatedAtMs: Long,
+            session: LoginSession,
         ): List<MediaItem> {
+            endListening()
+            listening = ListeningMeter(session.accountKey, audiobook.libraryId, audiobook.id)
             restored = null
+            restoredProgress = null
             restoredJob?.cancel()
             restoredJob = null
             resuming = false
@@ -882,6 +964,7 @@ class PlaybackConnection
             lateServerPlace?.cancel()
             longPauseAsk = null
             currentAudiobookId = audiobook.id
+            currentSignInKey = session.signInKey
             currentLibraryId = audiobook.libraryId
             currentChapters = chapters
             currentTracks = tracks
@@ -940,7 +1023,7 @@ class PlaybackConnection
                 CatalogError.LOCAL_NETWORK_ACCESS -> PlaybackFailure.LOCAL_NETWORK_ACCESS
                 CatalogError.NOT_FOUND -> PlaybackFailure.NOT_FOUND
                 CatalogError.AUTH, CatalogError.NETWORK, CatalogError.UNKNOWN -> PlaybackFailure.SERVER
-                CatalogError.NO_AUDIOBOOK_LIBRARIES -> PlaybackFailure.UNKNOWN
+                CatalogError.NO_AUDIOBOOK_LIBRARIES, CatalogError.SUPERSEDED -> PlaybackFailure.UNKNOWN
             }
 
         /** The controller gets a stream's error without what caused it: the clients' refusals tell local network access. */
@@ -1106,6 +1189,7 @@ class PlaybackConnection
         }
 
         private data class ProgressSnapshot(
+            val signInKey: String,
             val libraryId: String,
             val audiobookId: String,
             val absoluteSeconds: Double,
@@ -1120,6 +1204,7 @@ class PlaybackConnection
             if (resuming) return null
             val controller = mediaController ?: return null
             val audiobookId = currentAudiobookId ?: return null
+            val signInKey = currentSignInKey ?: return null
             val libraryId = currentLibraryId ?: return null
             if (currentTracks.isEmpty()) return null
             if (controller.currentMediaItemIndex == C.INDEX_UNSET) return null
@@ -1134,6 +1219,7 @@ class PlaybackConnection
             ownSaves.addLast(PlaybackProgress(absoluteSeconds, null, false, lastUpdateMillis = takenAtMs))
             while (ownSaves.size > MAX_OWN_SAVES) ownSaves.removeFirst()
             return ProgressSnapshot(
+                signInKey = signInKey,
                 libraryId = libraryId,
                 audiobookId = audiobookId,
                 absoluteSeconds = absoluteSeconds,
@@ -1145,6 +1231,7 @@ class PlaybackConnection
 
         private suspend fun save(snapshot: ProgressSnapshot) {
             val session = getValidSessionUseCase() ?: return
+            if (session.signInKey != snapshot.signInKey) return
             if (session.baseUrl.isBlank() || session.accessToken.isBlank()) return
             savePlaybackProgress(
                 baseUrl = session.baseUrl,
@@ -1344,12 +1431,16 @@ class PlaybackConnection
             try {
                 // the sign-out's flush tries the server even while it's out of reach: there's no later for it
                 SignOutFlush.run { saveCurrentProgressNow() }
+                // recorded before the sign-out sends what's left of it
+                listening?.end()?.let { record(it) }
+                listening = null
             } finally {
                 stopNow()
             }
         }
 
         private fun stopNow() {
+            cancelResumption()
             (currentAudiobookId ?: _playbackState.value.audiobook?.id)?.let { Timber.i("Playback of %s stopped", it) }
             prepareJob?.cancel()
             prepareJob = null
@@ -1359,11 +1450,13 @@ class PlaybackConnection
             localTracksJob = null
             localTrackPaths = emptyMap()
             loadedAudiobook = null
+            endListening()
             mediaController?.stop()
             mediaController?.clearMediaItems()
             sleepJob?.cancel()
             sleepJob = null
             currentAudiobookId = null
+            currentSignInKey = null
             currentLibraryId = null
             currentChapters = emptyList()
             currentTracks = emptyList()
@@ -1372,6 +1465,7 @@ class PlaybackConnection
             atPulledPlace = false
             pickedStart = null
             restored = null
+            restoredProgress = null
             restoredJob?.cancel()
             restoredJob = null
             resuming = false
@@ -1741,7 +1835,8 @@ class PlaybackConnection
                 )
             }
             val elapsedMs = nowMs - lastTickAtMs
-            val speed = _playbackState.value.playbackSpeed
+            // the player's own: a car or a watch can change it too
+            val speed = controller.playbackParameters.speed
             markChaptersFinished(
                 calculator.chaptersPlayedThrough(
                     lastTickBookSeconds,
@@ -1756,7 +1851,9 @@ class PlaybackConnection
                 sampledWhileListening =
                     absoluteSeconds > lastTickBookSeconds &&
                     calculator.couldBeListening(lastTickBookSeconds, absoluteSeconds, elapsedMs, speed)
+                if (sampledWhileListening) listening?.heard(lastTickBookSeconds, absoluteSeconds, speed, nowMs)
             }
+            listening?.due(isPlaying = controller.isPlaying)?.let(::recordAsync)
             lastTickBookSeconds = absoluteSeconds
             lastTickAtMs = nowMs
             when (val sleep = _playbackState.value.sleepTimer) {
@@ -1781,6 +1878,26 @@ class PlaybackConnection
                     secondsSinceServerSave = 0
                     saveCurrentProgressAsync()
                 }
+            }
+        }
+
+        /** The loaded book is on its way out of the player: what was heard of it and not recorded yet is recorded. */
+        private fun endListening() {
+            listening?.end()?.let(::recordAsync)
+            listening = null
+        }
+
+        private fun recordAsync(heard: Heard) {
+            connectionScope.launch { record(heard) }
+        }
+
+        private suspend fun record(heard: Heard) {
+            try {
+                recordListening(heard)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Recording the time listened to %s failed", heard.audiobookId)
             }
         }
 
@@ -1931,6 +2048,19 @@ class PlaybackConnection
                     )
                 ) {
                     updateState()
+                    if (player.playbackState == Player.STATE_IDLE &&
+                        events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) &&
+                        player.playerError == null &&
+                        !_playbackState.value.isPreparing &&
+                        currentAudiobookId != null
+                    ) {
+                        pausedAtMs = clock.nowMs()
+                        lateServerPlace?.cancel()
+                        // a stop that also paused already saved for that pause
+                        if (!events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) || player.playWhenReady) {
+                            saveCurrentProgressAsync()
+                        }
+                    }
                     if (player.playbackState == Player.STATE_ENDED) {
                         markChaptersPlayedToEnd(player)
                         saveCurrentProgressAsync(force = true)

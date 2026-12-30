@@ -5,8 +5,9 @@
     <exclude domain="file" path="downloads"/>
     <!-- Android's answers about local network access belong to this device -->
     <exclude domain="file" path="datastore/local_network.preferences_pb"/>
-    <!-- the catalog, progress and bookmarks belong to an account whose session isn't restored -->
+    <!-- the catalog, progress, bookmarks and listening stats belong to an account whose session isn't restored -->
     <exclude domain="database" path="abstrak.db"/>
     <exclude domain="database" path="abstrak.db-wal"/>
     <exclude domain="database" path="abstrak.db-shm"/>
+    <exclude domain="file" path="datastore/listening_stats.preferences_pb"/>
 </full-backup-content>

@@ -3,12 +3,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.audiobook.model.LastBook
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
+import org.evoionosp.abstrak.domain.audiobook.playback.ProgressMerge
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSendGate
 import org.evoionosp.abstrak.domain.audiobook.sync.SignOutFlush
@@ -259,6 +261,73 @@ class SavePlaybackProgressUseCaseTest {
         }
 
     @Test
+    fun `a fresh un-finish interrupted after its first send keeps the place for a later sync`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val server = AudiobookshelfProgressServer(currentTimeSeconds = TOTAL, isFinished = true)
+            val secondSend = CompletableDeferred<Unit>()
+            val network =
+                object : AudiobookRepository by server.over(repository) {
+                    override suspend fun saveProgress(
+                        baseUrl: String,
+                        accessToken: String,
+                        audiobookId: String,
+                        progress: PlaybackProgress,
+                    ): DomainResult<Unit> {
+                        if (server.history.isNotEmpty()) {
+                            secondSend.complete(Unit)
+                            awaitCancellation()
+                        }
+                        return server.over(repository).saveProgress(baseUrl, accessToken, audiobookId, progress)
+                    }
+                }
+            val saving =
+                launch { useCase(network)(BASE_URL, TOKEN, "lib-1", "book-1", 150.0, TOTAL, SAVED_AT, readOrder = 1, unfinishFirst = true) }
+            secondSend.await()
+            saving.cancel()
+            saving.join()
+            assertEquals(at(150.0, SAVED_AT), store.queued.single().progress)
+            assertEquals(0.0, server.currentTimeSeconds, 0.0)
+            assertEquals(ProgressSyncResult.DONE, syncUseCase(server.over(repository))())
+            assertEquals(listOf(0.0, 150.0), server.history)
+            assertTrue(store.queued.isEmpty())
+        }
+
+    @Test
+    fun `a fresh un-finish whose second send fails keeps the place for a later sync`() =
+        runTest {
+            val server = AudiobookshelfProgressServer(currentTimeSeconds = TOTAL, isFinished = true)
+            val network =
+                object : AudiobookRepository by server.over(repository) {
+                    override suspend fun saveProgress(
+                        baseUrl: String,
+                        accessToken: String,
+                        audiobookId: String,
+                        progress: PlaybackProgress,
+                    ): DomainResult<Unit> {
+                        if (server.history.isNotEmpty()) return DomainResult.Failure(CatalogError.NETWORK)
+                        return server.over(repository).saveProgress(baseUrl, accessToken, audiobookId, progress)
+                    }
+                }
+            assertEquals(
+                ProgressSaveResult.QUEUED,
+                useCase(network)(BASE_URL, TOKEN, "lib-1", "book-1", 150.0, TOTAL, SAVED_AT, readOrder = 1, unfinishFirst = true),
+            )
+            assertEquals(1, scheduler.scheduleCount)
+            val resume = ResolveResumePositionUseCase(server.over(repository), store, reachability)
+            val onDevice =
+                resume.onDevice(
+                    org.evoionosp.abstrak.domain.testing
+                        .testAudiobook(),
+                )
+            val onServer = resume.fromServer(BASE_URL, TOKEN, "book-1")
+            assertEquals(150.0, ProgressMerge.newest(onDevice, onServer)!!.currentTimeSeconds, 0.0)
+            assertEquals(SAVED_AT - 1L, server.lastUpdateMillis)
+            assertEquals(ProgressSyncResult.DONE, syncUseCase(server.over(repository))())
+            assertEquals(listOf(0.0, 150.0), server.history)
+            assertTrue(store.queued.isEmpty())
+        }
+
+    @Test
     fun `without the two steps the server would drop the place`() =
         runTest {
             val server = AudiobookshelfProgressServer(currentTimeSeconds = TOTAL, isFinished = true)
@@ -366,6 +435,79 @@ class SavePlaybackProgressUseCaseTest {
             assertEquals(ProgressSaveResult.NOT_SAVED, save(absoluteSeconds = 60.0, totalSeconds = TOTAL))
             assertTrue(store.queued.isEmpty())
             assertTrue(repository.deviceProgress.value.isEmpty())
+        }
+
+    @Test
+    fun `a successful save answered across a same-account sign-in leaves the queue alone`() =
+        runTest { assertLateSaveDoesNotSettle(DomainResult.Success(Unit)) }
+
+    @Test
+    fun `a rejected save answered across a same-account sign-in leaves the queue and record alone`() =
+        runTest { assertLateSaveDoesNotSettle(DomainResult.Failure(CatalogError.NOT_FOUND)) }
+
+    private suspend fun TestScope.assertLateSaveDoesNotSettle(answer: DomainResult<Unit>) {
+        val requested = CompletableDeferred<Unit>()
+        val reply = CompletableDeferred<Unit>()
+        val network =
+            object : AudiobookRepository by repository {
+                override suspend fun saveProgress(
+                    baseUrl: String,
+                    accessToken: String,
+                    audiobookId: String,
+                    progress: PlaybackProgress,
+                ): DomainResult<Unit> {
+                    requested.complete(Unit)
+                    reply.await()
+                    return answer
+                }
+            }
+        val saving = async { useCase(network)(BASE_URL, TOKEN, "lib-1", "book-1", 120.0, TOTAL, SAVED_AT, readOrder = 1) }
+        requested.await()
+        val locked = CompletableDeferred<Unit>()
+        val replace = CompletableDeferred<Unit>()
+        val signingIn =
+            launch {
+                lock.withLock {
+                    locked.complete(Unit)
+                    replace.await()
+                    sessionStore.saveSession(testSession().copy(accessToken = "next-token", signInId = "next-sign-in"))
+                }
+            }
+        locked.await()
+        reply.complete(Unit)
+        advanceUntilIdle()
+        replace.complete(Unit)
+        signingIn.join()
+        assertEquals(ProgressSaveResult.QUEUED, saving.await())
+        assertEquals(at(120.0, SAVED_AT), store.queued.single().progress)
+        assertEquals(at(120.0, SAVED_AT), repository.deviceProgress.value["book-1"])
+        assertTrue(repository.droppedProgress.isEmpty())
+        assertEquals(1, scheduler.scheduleCount)
+    }
+
+    @Test
+    fun `a fresh un-finish stops before its second send when another sign-in takes over`() =
+        runTest {
+            var sends = 0
+            val network =
+                object : AudiobookRepository by repository {
+                    override suspend fun saveProgress(
+                        baseUrl: String,
+                        accessToken: String,
+                        audiobookId: String,
+                        progress: PlaybackProgress,
+                    ): DomainResult<Unit> {
+                        sends++
+                        sessionStore.saveSession(testSession().copy(accessToken = "next-token", signInId = "next-sign-in"))
+                        return DomainResult.Success(Unit)
+                    }
+                }
+            assertEquals(
+                ProgressSaveResult.QUEUED,
+                useCase(network)(BASE_URL, TOKEN, "lib-1", "book-1", 120.0, TOTAL, SAVED_AT, readOrder = 1, unfinishFirst = true),
+            )
+            assertEquals(1, sends)
+            assertEquals(at(120.0, SAVED_AT), store.queued.single().progress)
         }
 
     @Test

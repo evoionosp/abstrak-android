@@ -269,23 +269,41 @@ class BookDetailsFirstFrameTest {
     }
 
     @Test
-    fun `the book's details are asked of the server again only once the catalog's copy is newer than the device's`() {
+    fun `an open page follows the catalog's new edition and refreshes its details`() {
         val book = openedBefore(title = "The Same Edition")
-        var page by mutableStateOf(open(book))
-        show({ page }, mutableListOf())
+        val page = open(book)
+        show(page, mutableListOf())
         composeRule.mainClock.autoAdvance = true
-        // the page reads the book's progress, and would ask for its details alongside
         pumpUntil { progressRequests == 2 }
         settle()
         assertEquals(1, detailRequests)
-        // the library's next sync finds the book changed on the server since
+
+        val updatedAt = UPDATED_AT + 60_000L
+        val answer = CompletableDeferred<LibraryItemDto>()
+        coEvery { api.item(any(), BOOK_ID, any()) } coAnswers {
+            detailRequests++
+            answer.await()
+        }
         runBlocking {
             database.audiobookDao().upsertAudiobooks(
-                listOf(catalogEntity("The Same Edition").copy(updatedAtMillis = UPDATED_AT + 60_000L)),
+                listOf(catalogEntity("The New Edition").copy(author = "New Author", updatedAtMillis = updatedAt)),
             )
         }
-        page = open(book)
-        pumpUntil { detailRequests >= 2 }
+        pumpUntil {
+            page.uiState.value.audiobook
+                ?.title == "The New Edition" && detailRequests == 2
+        }
+        val refreshing = page.uiState.value
+        assertEquals("New Author", refreshing.audiobook?.author)
+        assertEquals(DetailsState.LOADED, refreshing.details)
+        assertEquals(3, refreshing.chapters.size)
+
+        val item = itemDto("The New Edition")
+        answer.complete(item.copy(updatedAt = updatedAt, media = item.media?.copy(chapters = emptyList())))
+        pumpUntil {
+            page.uiState.value.chapters
+                .isEmpty()
+        }
         settle()
         assertEquals(2, detailRequests)
     }

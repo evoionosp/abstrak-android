@@ -19,6 +19,7 @@ import org.evoionosp.abstrak.presentation.ui.clipboard.rememberCopyToClipboard
 @Composable
 internal fun AboutListItem(
     modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
     confirmsCopy: Boolean = appConfirmsCopy(Build.VERSION.SDK_INT),
 ) {
     val version = stringResource(R.string.preferences_about_version, rememberAppVersionName().orEmpty()).trim()
@@ -27,6 +28,7 @@ internal fun AboutListItem(
     AbstrakListItem(
         headline = version,
         supporting = stringResource(R.string.preferences_about_copyright),
+        leading = leading,
         modifier =
             modifier
                 // a long press and nothing else: without a click, a tap shows no ripple and TalkBack offers none

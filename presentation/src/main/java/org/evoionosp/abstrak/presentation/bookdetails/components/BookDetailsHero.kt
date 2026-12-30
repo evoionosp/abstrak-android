@@ -8,9 +8,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.TaskAlt
@@ -24,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -31,6 +35,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
@@ -46,6 +51,7 @@ import org.evoionosp.abstrak.presentation.designsystem.theme.hyphenated
 import org.evoionosp.abstrak.presentation.ui.book.BookCover
 import org.evoionosp.abstrak.presentation.ui.book.BookProgressBar
 
+/** A square [size] wide, or as wide as there's room for. */
 @Composable
 internal fun BookHeroCover(
     audiobook: Audiobook,
@@ -58,13 +64,17 @@ internal fun BookHeroCover(
         author = audiobook.author,
         modifier =
             modifier
-                .size(size)
+                .sizeIn(maxWidth = size, maxHeight = size)
+                .aspectRatio(1f)
                 .shadow(elevation = 12.dp, shape = AbstrakShapes.cover)
                 .clip(AbstrakShapes.cover),
     )
 }
 
-/** Title and subtitle. Who wrote the book and who reads it are in its credits, under the chips. */
+/**
+ * Title and subtitle. Who wrote the book and who reads it are in its credits, under the chips. In a height that doesn't
+ * hold them, the subtitle goes first, then the title's last lines.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun BookHeadline(
@@ -86,7 +96,6 @@ internal fun BookHeadline(
             overflow = TextOverflow.Ellipsis,
         )
         info.subtitle?.let { subtitle ->
-            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.titleSmall.hyphenated(),
@@ -94,10 +103,22 @@ internal fun BookHeadline(
                 textAlign = textAlign,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.wholeOrNone().padding(top = 2.dp),
             )
         }
     }
 }
+
+/** Leaves it out where all of it doesn't fit, rather than cut it short. */
+private fun Modifier.wholeOrNone(): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints.copy(maxHeight = Constraints.Infinity))
+        if (placeable.height > constraints.maxHeight) {
+            layout(0, 0) {}
+        } else {
+            layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+        }
+    }
 
 @Composable
 internal fun BookProgressSummary(
