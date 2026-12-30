@@ -13,11 +13,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.evoionosp.abstrak.domain.stats.model.ListeningHistory
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.header.CollapsingTitleScaffold
-import org.evoionosp.abstrak.presentation.stats.components.StatFigures
-import org.evoionosp.abstrak.presentation.stats.components.StatsBlockDefaults
+import org.evoionosp.abstrak.presentation.stats.components.ListeningFigures
 import org.evoionosp.abstrak.presentation.stats.components.WeekCard
 import org.evoionosp.abstrak.presentation.stats.components.YearCard
 import org.evoionosp.abstrak.presentation.ui.event.ForegroundRefreshEffect
+import org.evoionosp.abstrak.presentation.ui.stats.StatsBlockDefaults
 import org.evoionosp.abstrak.presentation.ui.stats.rememberListeningStats
 import org.evoionosp.abstrak.presentation.ui.time.rememberCurrentTimeMillis
 
@@ -57,7 +57,7 @@ fun StatsScreen(
         if (stats != null) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(StatsBlockDefaults.Gap)) {
-                    StatFigures(stats = stats)
+                    ListeningFigures(stats = stats)
                     WeekCard(stats = stats)
                     YearCard(stats = stats)
                 }

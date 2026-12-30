@@ -24,7 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -279,14 +278,6 @@ private fun LazyGridScope.shelves(
             booksCount = shelves.bookCount,
             authorsCount = shelves.authorCount,
             hoursCount = shelves.durationHours,
-            modifier =
-                Modifier.layout { measurable, constraints ->
-                    val bleed = AbstrakSpacing.catalog.roundToPx()
-                    val width = constraints.maxWidth + bleed * 2
-                    val placeable =
-                        measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-                    layout(constraints.maxWidth, placeable.height) { placeable.place(-bleed, 0) }
-                },
         )
     }
 }

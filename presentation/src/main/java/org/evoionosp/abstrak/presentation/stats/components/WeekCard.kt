@@ -42,6 +42,7 @@ import org.evoionosp.abstrak.presentation.designsystem.component.text.rememberSh
 import org.evoionosp.abstrak.presentation.designsystem.component.text.sizeAtDefaultScale
 import org.evoionosp.abstrak.presentation.ui.format.formatList
 import org.evoionosp.abstrak.presentation.ui.stats.StatMinutes
+import org.evoionosp.abstrak.presentation.ui.stats.StatsBlockDefaults
 import org.evoionosp.abstrak.presentation.ui.stats.StatsColors
 import org.evoionosp.abstrak.presentation.ui.stats.StatsDefaults
 import org.evoionosp.abstrak.presentation.ui.stats.minutesDescription

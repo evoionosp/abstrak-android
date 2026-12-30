@@ -1,4 +1,4 @@
-package org.evoionosp.abstrak.presentation.stats.components
+package org.evoionosp.abstrak.presentation.ui.stats
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -10,14 +10,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
@@ -32,29 +29,35 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.RoundedPolygon
-import org.evoionosp.abstrak.domain.stats.model.ListeningStats
-import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.text.rememberSharedLabelSize
 import org.evoionosp.abstrak.presentation.designsystem.component.text.rememberWidestLabel
-import org.evoionosp.abstrak.presentation.ui.stats.statCount
+
+/** A total and what it counts. A line break in [label] holds only while the cards are side by side. */
+internal data class StatFigure(
+    val number: String,
+    val label: String,
+    val icon: ImageVector,
+)
 
 /**
- * The all-time totals, three small cards side by side whose numbers share one size, the largest that fits. Where their
- * labels are too wide for that (large text, a narrow window), the cards go one under the other.
+ * Three totals, small cards side by side whose numbers share one size, the largest that fits. Where their labels are too
+ * wide for that (large text, a narrow window), the cards go one under the other. They make a block of their own, or the
+ * top of one that [continuesBelow].
  */
 @Composable
 internal fun StatFigures(
-    stats: ListeningStats,
+    figures: List<StatFigure>,
     modifier: Modifier = Modifier,
+    continuesBelow: Boolean = false,
 ) {
-    val figures = statFigures(stats)
+    val looks = figureLooks()
     val numberStyle = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
     val numbers = figures.map { it.number }
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -75,23 +78,42 @@ internal fun StatFigures(
                 horizontalArrangement = Arrangement.spacedBy(StatsBlockDefaults.Gap),
             ) {
                 figures.forEachIndexed { index, figure ->
+                    val isFirst = index == 0
+                    val isLast = index == figures.lastIndex
                     StatFigureCard(
                         figure = figure,
+                        look = looks[index],
                         numberStyle = numberStyle.copy(fontSize = numberSize),
                         labelBesideShape = labelBesideShape,
-                        shape = StatsBlockDefaults.shape(topStart = index == 0, topEnd = index == figures.lastIndex),
+                        shape =
+                            StatsBlockDefaults.shape(
+                                topStart = isFirst,
+                                topEnd = isLast,
+                                bottomStart = isFirst && !continuesBelow,
+                                bottomEnd = isLast && !continuesBelow,
+                            ),
                         modifier = Modifier.weight(1f).fillMaxHeight(),
+                        labelMinHeight = if (labelBesideShape) StatFigureDefaults.LabelRoomBesideShape else 0.dp,
                     )
                 }
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(StatsBlockDefaults.Gap)) {
                 figures.forEachIndexed { index, figure ->
+                    val isFirst = index == 0
+                    val endsBlock = index == figures.lastIndex && !continuesBelow
                     StatFigureCard(
                         figure = figure.copy(label = figure.label.replace('\n', ' ')),
+                        look = looks[index],
                         numberStyle = numberStyle.copy(fontSize = numberSize),
                         labelBesideShape = labelBesideShape,
-                        shape = StatsBlockDefaults.shape(topStart = index == 0, topEnd = index == 0),
+                        shape =
+                            StatsBlockDefaults.shape(
+                                topStart = isFirst,
+                                topEnd = isFirst,
+                                bottomStart = endsBlock,
+                                bottomEnd = endsBlock,
+                            ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -100,44 +122,22 @@ internal fun StatFigures(
     }
 }
 
-private data class StatFigure(
-    val number: String,
-    val label: String,
-    val icon: ImageVector,
+/** The shape in a card's corner. */
+private data class FigureLook(
     val shape: RoundedPolygon,
     val color: Color,
     val iconColor: Color,
 )
 
+/** By place, so the totals look the same on every page. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun statFigures(stats: ListeningStats): List<StatFigure> {
+private fun figureLooks(): List<FigureLook> {
     val scheme = MaterialTheme.colorScheme
     return listOf(
-        StatFigure(
-            number = statCount(stats.itemsFinished.toLong()),
-            label = stringResource(R.string.stats_items_finished),
-            icon = Icons.Rounded.TaskAlt,
-            shape = MaterialShapes.Cookie9Sided,
-            color = scheme.tertiaryContainer,
-            iconColor = scheme.onTertiaryContainer,
-        ),
-        StatFigure(
-            number = statCount(stats.daysListened.toLong()),
-            label = stringResource(R.string.stats_days_listened),
-            icon = Icons.Rounded.CalendarMonth,
-            shape = MaterialShapes.Cookie4Sided,
-            color = scheme.primaryContainer,
-            iconColor = scheme.onPrimaryContainer,
-        ),
-        StatFigure(
-            number = statCount(stats.minutesListening),
-            label = stringResource(R.string.stats_minutes_listening),
-            icon = Icons.Rounded.Schedule,
-            shape = MaterialShapes.Sunny,
-            color = scheme.primary,
-            iconColor = scheme.onPrimary,
-        ),
+        FigureLook(MaterialShapes.Cookie9Sided, scheme.tertiaryContainer, scheme.onTertiaryContainer),
+        FigureLook(MaterialShapes.Cookie4Sided, scheme.primaryContainer, scheme.onPrimaryContainer),
+        FigureLook(MaterialShapes.Sunny, scheme.primary, scheme.onPrimary),
     )
 }
 
@@ -149,10 +149,12 @@ private fun labelStyle(): TextStyle = MaterialTheme.typography.bodySmall
 @Composable
 private fun StatFigureCard(
     figure: StatFigure,
+    look: FigureLook,
     numberStyle: TextStyle,
     labelBesideShape: Boolean,
     shape: Shape,
     modifier: Modifier = Modifier,
+    labelMinHeight: Dp = 0.dp,
 ) {
     Surface(modifier = modifier, shape = shape, color = StatsBlockDefaults.cardColor()) {
         Box(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
@@ -162,13 +164,13 @@ private fun StatFigureCard(
                         .align(Alignment.BottomEnd)
                         .offset(StatFigureDefaults.ShapeOverhang, StatFigureDefaults.ShapeOverhang)
                         .requiredSize(StatFigureDefaults.ShapeSize)
-                        .background(figure.color, figure.shape.toShape()),
+                        .background(look.color, look.shape.toShape()),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = figure.icon,
                     contentDescription = null,
-                    tint = figure.iconColor,
+                    tint = look.iconColor,
                     // in the middle of what shows of the shape
                     modifier = Modifier.offset(x = (-6).dp, y = (-6).dp).size(StatFigureDefaults.IconSize),
                 )
@@ -189,7 +191,10 @@ private fun StatFigureCard(
                     text = figure.label,
                     style = labelStyle(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(end = if (labelBesideShape) besideShape else 0.dp),
+                    modifier =
+                        Modifier
+                            .heightIn(min = labelMinHeight)
+                            .padding(end = if (labelBesideShape) besideShape else 0.dp),
                 )
             }
         }
@@ -204,5 +209,8 @@ private object StatFigureDefaults {
     val ShapeShown = ShapeSize - ShapeOverhang
     val IconSize = 20.dp
     val TextPadding = 14.dp
+
+    /** As tall as the shape rises beside it, so a label on one line keeps the number clear of the shape. */
+    val LabelRoomBesideShape = ShapeShown - TextPadding
     val MinNumberSize = 18.sp
 }

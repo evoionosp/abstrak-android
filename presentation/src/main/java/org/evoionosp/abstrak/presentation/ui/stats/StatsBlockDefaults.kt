@@ -1,30 +1,12 @@
-package org.evoionosp.abstrak.presentation.stats.components
+package org.evoionosp.abstrak.presentation.ui.stats
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-
-/** What a chart covers over its total, which TalkBack reads as one. */
-@Composable
-internal fun ChartHeading(
-    label: String,
-    color: Color,
-    modifier: Modifier = Modifier,
-    total: @Composable () -> Unit,
-) {
-    Column(modifier = modifier.semantics(mergeDescendants = true) {}) {
-        Text(text = label, style = MaterialTheme.typography.bodyMedium, color = color)
-        total()
-    }
-}
 
 /** The stats' cards make one block: close together, with the app's card corners outside and small ones where they meet. */
 internal object StatsBlockDefaults {

@@ -299,7 +299,7 @@ Gradle enforces these edges. Never add another.
   those out of view included, in the cards' title style and current font (`rememberReservedTitleLines`), and
   its cards hold two title lines when any title wraps, else one (never with `minLines`, which leaves an empty
   line under a short title). A card's second line sits right under its title, with any spare space below it.
-  Other text that could wrap stays on one line in a card that grows wider for it (`LibraryStats`). Grids and
+  Other text that could wrap stays on one line in a chip that grows wider for it (`InfoChip`). Grids and
   lists reserve nothing: their items are top-aligned, and rows can differ in height.
 
 ### Repeated taps
@@ -352,6 +352,8 @@ Gradle enforces these edges. Never add another.
   TalkBack as one "Loading your library", so the books land where the placeholders were.
 - A setting that picks one of a few values is a `DropdownListItem`, with an `optionDescription` when
   its label is an abbreviation ("15s" reads "15 seconds").
+- Totals are `StatFigures` (`ui.stats`), on Your Stats and under the Library's books alike: cards side by side that share
+  one number size, or one under the other where their labels don't fit.
 - Progress bars are Material's `LinearProgressIndicator` with its default gap and stop indicator, as
   `BookProgressBar` draws it.
 - Scrolling text uses `MarqueeText`. Lines shown together share one `rememberMarqueeGroup()`, as the
