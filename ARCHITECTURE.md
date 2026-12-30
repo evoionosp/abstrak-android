@@ -209,7 +209,7 @@ in its final layout until it's in.
   A successful answer lands unless a later-started sync already saves a snapshot; a failure never discards one.
   Library lists apply in request order, so an older reply, an empty one included, never replaces a newer one.
 - How the Library tab shows a library (`LibraryView`: grid or list, finished books hidden, grouped by series, the
-  sort) is an app setting, changed in the sheet behind the button beside its title. `LibraryView.arrange` (`:domain`)
+  sort) is an app setting, changed in the sheet behind the button beside its name. `LibraryView.arrange` (`:domain`)
   arranges the books on the device, so it works offline. Home's shelves and the library's stats don't follow it.
 - Where the user is in every book, finished or not, is kept on the device (`book_progress`), read from
   `GET /api/me` on every trigger, alongside the library's books, since it follows listening on other

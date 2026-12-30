@@ -306,8 +306,7 @@ class FirstFrameTest {
             LibraryRoute(onOpenProfile = {}, onSessionExpired = {}, onOpenAudiobook = {}, bottomBarPadding = 0.dp, viewModel = library)
         }
         assertTrue(firstFrames.first().content is ScreenState.Content)
-        composeRule.onNodeWithText("1500 Audiobooks").assertExists()
-        composeRule.onNodeWithText("0 Audiobooks").assertDoesNotExist()
+        composeRule.onNodeWithText("Book 0001").assertExists()
         composeRule.onNodeWithText("No audiobooks yet.").assertDoesNotExist()
         composeRule.onNodeWithText("Not synced yet").assertDoesNotExist()
         composeRule.onNodeWithText("Synced 2 hours ago").assertExists()
@@ -343,7 +342,7 @@ class FirstFrameTest {
                 .take(2)
                 .map { it.title },
         )
-        composeRule.onNodeWithText("1499 Audiobooks").assertExists()
+        assertEquals(1_500, shelves.bookCount)
         composeRule.onNodeWithText("Book 1500").assertDoesNotExist()
         // only a row has the length
         composeRule.onAllNodesWithText("10:00:00").onFirst().assertExists()

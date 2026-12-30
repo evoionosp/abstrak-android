@@ -143,7 +143,7 @@
     <string name="authors_eyebrow">Browse authors</string>
     <string name="refresh_library">Refresh library</string>
     <string name="library_dropdown_label">Library</string>
-    <!-- The button beside the Library tab's Audiobooks title, and the sheet it opens -->
+    <!-- The button beside the library's name in the Library tab, and the sheet it opens -->
     <string name="library_options">Library options</string>
     <string name="library_show_as_list">Show as list items</string>
     <string name="library_hide_finished">Hide finished books</string>
@@ -168,11 +168,6 @@
         <item quantity="other">%d Books</item>
     </plurals>
     <string name="library_books">Books</string>
-    <string name="library_audiobooks">Audiobooks</string>
-    <plurals name="library_audiobooks_count">
-        <item quantity="one">%d Audiobook</item>
-        <item quantity="other">%d Audiobooks</item>
-    </plurals>
     <string name="library_stats">Stats</string>
     <string name="library_stats_books">Books</string>
     <string name="library_stats_authors">Authors</string>

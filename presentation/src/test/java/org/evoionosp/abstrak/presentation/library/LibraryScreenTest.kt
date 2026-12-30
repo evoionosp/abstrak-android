@@ -1,18 +1,22 @@
 package org.evoionosp.abstrak.presentation.library
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -21,10 +25,12 @@ import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -35,6 +41,8 @@ import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.home.HomeUiState
 import org.evoionosp.abstrak.presentation.home.shelvesOf
+import org.evoionosp.abstrak.presentation.testing.assertDpEquals
+import org.evoionosp.abstrak.presentation.testing.assertShowsWhole
 import org.evoionosp.abstrak.presentation.ui.catalog.BookGroupUiModel
 import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.catalog.LibraryViewAction
@@ -89,7 +97,7 @@ class LibraryScreenTest {
 
     @Test
     @Config(qualifiers = "h1000dp")
-    fun `audiobooks and ebooks show in their own sections`() {
+    fun `the books come first with no title of their own, and the ebooks after them under theirs`() {
         val opened = mutableListOf<String>()
         showLibrary(
             libraryOf(
@@ -97,10 +105,9 @@ class LibraryScreenTest {
             ),
             onOpenAudiobook = { opened += it.id },
         )
-        val audiobooksHeader = boundsOf(composeRule.activity.getString(R.string.library_audiobooks))
-        composeRule.onNodeWithText(plural(R.plurals.library_audiobooks_count, 1)).assertExists()
+        assertTrue(boundsOf("Dune").top > optionsButton().getUnclippedBoundsInRoot().bottom)
+        composeRule.onNodeWithText("Audiobook", substring = true).assertDoesNotExist()
         val booksHeader = boundsOf(plural(R.plurals.library_books_count, 1))
-        assertTrue(boundsOf("Dune").top > audiobooksHeader.bottom)
         assertTrue(booksHeader.top > boundsOf("Dune").bottom)
         assertTrue(boundsOf("Field Manual").top > booksHeader.bottom)
         composeRule.onNodeWithText("Field Manual").performClick()
@@ -108,13 +115,57 @@ class LibraryScreenTest {
     }
 
     @Test
-    fun `a library of only ebooks shows the books section with the options button`() {
+    fun `a library of only ebooks shows the books section, its options in reach`() {
         showLibrary(libraryOf(listOf(book("manual", "Field Manual", "Anon", hasAudio = false))))
-        composeRule.onNodeWithText(composeRule.activity.getString(R.string.library_audiobooks)).assertDoesNotExist()
         composeRule.onNodeWithText(plural(R.plurals.library_books_count, 1)).assertExists()
-        composeRule
-            .onNodeWithContentDescription(composeRule.activity.getString(R.string.library_options))
-            .assertExists()
+        optionsButton().assertIsEnabled()
+    }
+
+    @Test
+    fun `the options button keeps its place while the books load, but is off until there are some`() {
+        var state by mutableStateOf(HomeUiState(content = ScreenState.Loading).withLibrary())
+        showLibrary({ state })
+        optionsButton().assertIsNotEnabled().performClick()
+        composeRule.onNodeWithText(string(R.string.library_show_as_list)).assertDoesNotExist()
+        val whileLoading = optionsButton().getUnclippedBoundsInRoot()
+        state = libraryOf(twelveBooks())
+        optionsButton().assertIsEnabled()
+        assertEquals(whileLoading, optionsButton().getUnclippedBoundsInRoot())
+        state = state.copy(content = ScreenState.Empty)
+        optionsButton().assertIsNotEnabled()
+        state = state.copy(content = ScreenState.Error(CatalogError.CONNECTIVITY_UNAVAILABLE))
+        optionsButton().assertIsNotEnabled()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the options button ends the header, joined to the library and as tall, at large text too`() {
+        var fontScale by mutableStateOf(1f)
+        composeRule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalAccessToken provides "test-token",
+                LocalCatalogAvailability provides CatalogAvailability(),
+                LocalDensity provides Density(density.density, fontScale),
+            ) { Library(libraryOf(twelveBooks())) }
+        }
+        listOf(1f, 2f).forEach { scale ->
+            fontScale = scale
+            composeRule.waitForIdle()
+            // the library's name and nothing else
+            val picker = composeRule.onNode(hasText("Shelf") and hasClickAction()).assertTextEquals("Shelf")
+            val library = picker.getUnclippedBoundsInRoot()
+            val options = optionsButton().getUnclippedBoundsInRoot()
+            assertDpEquals("The gap between them at $scale", 2.dp, options.left - library.right)
+            assertDpEquals("The options' end at $scale", 411.dp - 16.dp, options.right)
+            assertDpEquals("Their tops at $scale", library.top, options.top)
+            assertDpEquals("Their bottoms at $scale", library.bottom, options.bottom)
+            val name = composeRule.onNodeWithText("Shelf", useUnmergedTree = true)
+            name.assertShowsWhole("Shelf")
+            val bounds = name.getUnclippedBoundsInRoot()
+            assertTrue("At $scale: $bounds in $library", bounds.top >= library.top && bounds.bottom <= library.bottom)
+        }
     }
 
     @Test
@@ -126,14 +177,12 @@ class LibraryScreenTest {
     }
 
     @Test
-    fun `switching between tiles and list keeps the books header in place`() {
+    fun `switching between tiles and list keeps the books where they start`() {
         showLibrary(libraryOf((1..6).map { book("b$it", "Book $it", "Author $it") }))
-        val header = composeRule.activity.getString(R.string.library_audiobooks)
-        val tilesTop = composeRule.onNodeWithText(header).getUnclippedBoundsInRoot().top
+        val tilesTop = boundsOf("Book 1").top
         libraryView = LibraryView(asList = true)
         composeRule.waitForIdle()
-        val listTop = composeRule.onNodeWithText(header).getUnclippedBoundsInRoot().top
-        assertEquals(tilesTop, listTop)
+        assertEquals(tilesTop, boundsOf("Book 1").top)
     }
 
     @Test
@@ -175,7 +224,7 @@ class LibraryScreenTest {
         val actions = mutableListOf<LibraryViewAction>()
         var state by mutableStateOf(libraryOf(twelveBooks()).copy(libraryView = LibraryView(sort = LibrarySort(LibrarySort.By.AUTHOR))))
         showLibrary({ state }, onViewAction = { actions += it })
-        composeRule.onNodeWithContentDescription(string(R.string.library_options)).performClick()
+        optionsButton().performClick()
         composeRule.waitForIdle()
         listOf(R.string.library_show_as_list, R.string.library_hide_finished, R.string.library_group_by_series).forEach {
             composeRule.onNodeWithText(string(it)).assertIsOff().performClick()
@@ -224,7 +273,6 @@ class LibraryScreenTest {
         showLibrary(HomeUiState(content = ScreenState.Content(shelves)).withLibrary())
         val tops = listOf("Death", "Discworld", "Not in a series").map { boundsOf(it).top }
         assertEquals(tops.sorted(), tops)
-        composeRule.onNodeWithText(plural(R.plurals.library_audiobooks_count, 3)).assertExists()
         val mortTops = composeRule.onAllNodesWithText("Mort").fetchSemanticsNodes().map { it.boundsInRoot.top }
         assertEquals(2, mortTops.size)
         composeRule.onNode(hasText("Discworld") and hasText(plural(R.plurals.library_books_count, 2)) and isHeading()).assertExists()
@@ -236,7 +284,7 @@ class LibraryScreenTest {
         val shelves = shelvesOf(twelveBooks()).copy(audiobooks = emptyList())
         showLibrary(HomeUiState(content = ScreenState.Content(shelves)).withLibrary())
         composeRule.onNodeWithText(string(R.string.library_all_finished)).assertExists()
-        composeRule.onNodeWithContentDescription(string(R.string.library_options)).assertExists()
+        optionsButton().assertIsEnabled()
     }
 
     @Test
@@ -244,15 +292,14 @@ class LibraryScreenTest {
         showLibrary(syncedHoursAgo(3))
         val chip = composeRule.onNodeWithText(plural(R.plurals.library_sync_hours_ago, 3)).getUnclippedBoundsInRoot()
         assertTrue(chip.top >= profileButtonBounds().bottom)
-        val booksHeader = composeRule.activity.getString(R.string.library_audiobooks)
-        assertTrue(chip.bottom <= composeRule.onNodeWithText(booksHeader).getUnclippedBoundsInRoot().top)
+        assertTrue(chip.bottom <= boundsOf("Dune").top)
         val root = composeRule.onRoot().getUnclippedBoundsInRoot()
         assertEquals(((root.left + root.right) / 2).value, ((chip.left + chip.right) / 2).value, 1f)
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun `the sync chip is as far from the first section's title row as from the header, books in or still loading`() {
+    fun `the sync chip is as far from the books as from the header, in or still loading`() {
         var state by mutableStateOf(syncedHoursAgo(3))
         showLibrary({ state })
 
@@ -261,11 +308,10 @@ class LibraryScreenTest {
 
         fun assertSameBelow(row: DpRect) = assertEquals(above.value, (row.top - chip().bottom).value, 0.5f)
 
-        fun toggle() = composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.library_options))
-        assertSameBelow(toggle().getUnclippedBoundsInRoot())
+        assertSameBelow(boundsOf("Dune"))
         state = syncedHoursAgo(3).copy(content = libraryOf(listOf(book("manual", "Field Manual", "Anon", hasAudio = false))).content)
         composeRule.waitForIdle()
-        assertSameBelow(toggle().getUnclippedBoundsInRoot())
+        assertSameBelow(composeRule.onAllNodesWithText(string(R.string.library_books)).onFirst().getUnclippedBoundsInRoot())
         state = syncedHoursAgo(3).copy(content = ScreenState.Loading)
         composeRule.waitForIdle()
         val loading = composeRule.activity.getString(R.string.catalog_loading)
@@ -388,13 +434,10 @@ class LibraryScreenTest {
     }
 
     @Test
-    fun `while the library loads, the tab draws the books' shapes, with no count, no empty copy and no cloud`() {
+    fun `while the library loads, the tab draws the books' shapes, with no empty copy and no cloud`() {
         showLibrary(HomeUiState())
         val activity = composeRule.activity
         composeRule.onNodeWithContentDescription(activity.getString(R.string.catalog_loading)).assertExists()
-        composeRule
-            .onNodeWithText(activity.resources.getQuantityString(R.plurals.library_audiobooks_count, 0, 0))
-            .assertDoesNotExist()
         composeRule.onNodeWithText(activity.getString(R.string.home_no_books)).assertDoesNotExist()
         composeRule.onNodeWithText(activity.getString(R.string.library_sync_never)).assertDoesNotExist()
         libraryView = LibraryView(asList = true)
@@ -423,6 +466,8 @@ class LibraryScreenTest {
             .getUnclippedBoundsInRoot()
 
     private fun string(id: Int) = composeRule.activity.getString(id)
+
+    private fun optionsButton() = composeRule.onNodeWithContentDescription(string(R.string.library_options))
 
     private fun boundsOf(text: String) = composeRule.onNodeWithText(text).getUnclippedBoundsInRoot()
 
@@ -468,21 +513,38 @@ class LibraryScreenTest {
                 LocalAccessToken provides "test-token",
                 LocalCatalogAvailability provides availability,
             ) {
-                LibraryScreen(
+                Library(
                     state = state().let { if (it.libraryView == LibraryView()) it.copy(libraryView = libraryView) else it },
-                    bottomBarPadding = 0.dp,
-                    nowMillis = NOW,
-                    onRefresh = {},
-                    onLibrarySelected = onLibrarySelected,
-                    onViewAction = onViewAction,
+                    onOpenAudiobook = onOpenAudiobook,
                     onOfflineModeChange = onOfflineModeChange,
                     onOpenProfile = onOpenProfile,
-                    onOpenAudiobook = onOpenAudiobook,
+                    onLibrarySelected = onLibrarySelected,
+                    onViewAction = onViewAction,
                 )
             }
         }
         composeRule.waitForIdle()
     }
+
+    @Composable
+    private fun Library(
+        state: HomeUiState,
+        onOpenAudiobook: (AudiobookUiModel) -> Unit = {},
+        onOfflineModeChange: (Boolean) -> Unit = {},
+        onOpenProfile: () -> Unit = {},
+        onLibrarySelected: (String) -> Unit = {},
+        onViewAction: (LibraryViewAction) -> Unit = {},
+    ) = LibraryScreen(
+        state = state,
+        bottomBarPadding = 0.dp,
+        nowMillis = NOW,
+        onRefresh = {},
+        onLibrarySelected = onLibrarySelected,
+        onViewAction = onViewAction,
+        onOfflineModeChange = onOfflineModeChange,
+        onOpenProfile = onOpenProfile,
+        onOpenAudiobook = onOpenAudiobook,
+    )
 
     private fun libraryOf(
         books: List<AudiobookUiModel>,

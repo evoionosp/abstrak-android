@@ -1,5 +1,4 @@
 package org.evoionosp.abstrak.presentation.designsystem.component.header
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -23,7 +22,7 @@ fun HeaderPill(
         shape = CircleShape,
         color = color,
         tonalElevation = 2.dp,
-        shadowElevation = 4.dp,
+        shadowElevation = HeaderPillDefaults.ShadowElevation,
         modifier = modifier.heightIn(min = HeaderPillDefaults.Height),
         content = content,
     )
@@ -47,5 +46,5 @@ fun HeaderPillTitle(
 
 object HeaderPillDefaults {
     val Height = TonalCircleIconButtonDefaults.Size
-    val ContentPadding = PaddingValues(horizontal = 16.dp)
+    val ShadowElevation = 4.dp
 }

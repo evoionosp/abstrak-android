@@ -695,7 +695,8 @@ These invariants must hold:
 - The Library tab's options (`LibraryView`, in the app settings) arrange the books on the device in `:domain`
   (`LibraryView.arrange`), never on the server or in a composable. Hidden finished books are hidden in one library:
   `SelectLibraryUseCase` shows them again on a switch. Grouped by series, the sort is off: series go by name, their
-  books by number, a book in two series under both, and the books outside any come last.
+  books by number, a book in two series under both, and the books outside any come last. The button that opens them is
+  off until there are books to show.
 
 ### Downloads
 
