@@ -63,4 +63,4 @@ body:
     id: diagnostics
     attributes:
       label: Diagnostics file
-      description: In Abstrak, open Settings > Report a bug and tap Share diagnostics, then attach the file here. It contains the app version, your device, recent app events such as playback starting or a sync finishing, and recent errors and crashes. Your server address, username and passwords are never added to it.
+      description: In Abstrak, open Settings > Report a bug and tap Save diagnostics, then attach the file here. It contains the app version, your device, recent app events such as playback starting or a sync finishing, and recent errors and crashes. Your server address, username and passwords are never added to it.
