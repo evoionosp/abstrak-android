@@ -153,12 +153,6 @@ class HomeViewModel
             performRefresh(silent = true)
         }
 
-        fun setOfflineMode(enabled: Boolean) {
-            viewModelScope.launch {
-                appSettingsStore.setOfflineMode(enabled)
-            }
-        }
-
         fun changeLibraryView(action: LibraryViewAction) {
             val libraryId = _uiState.value.selectedLibraryId
             viewModelScope.launch {

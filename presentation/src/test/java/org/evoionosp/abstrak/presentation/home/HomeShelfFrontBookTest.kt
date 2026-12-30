@@ -74,7 +74,6 @@ class HomeShelfFrontBookTest {
                     bottomBarPadding = 0.dp,
                     nowMillis = 0L,
                     onRefresh = {},
-                    onOfflineModeChange = {},
                     onOpenProfile = {},
                     onOpenAudiobook = {},
                     onPlayAudiobook = {},

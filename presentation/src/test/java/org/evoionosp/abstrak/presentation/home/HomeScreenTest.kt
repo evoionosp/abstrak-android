@@ -7,12 +7,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -75,7 +77,6 @@ class HomeScreenTest {
                 bottomBarPadding = 0.dp,
                 nowMillis = NOW,
                 onRefresh = {},
-                onOfflineModeChange = {},
                 onOpenProfile = {},
                 onOpenAudiobook = {},
                 onPlayAudiobook = {},
@@ -89,25 +90,19 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `the sync status icon follows the greeting and opens the sync sheet`() {
-        val offlineModeChanges = mutableListOf<Boolean>()
-        showHome(syncedHoursAgo(3), onOfflineModeChange = { offlineModeChanges += it })
+    fun `the profile button says how the library's sync stands, and opens the account`() {
+        var opened = 0
+        showHome({ syncedHoursAgo(3) }, onOpenProfile = { opened++ })
         val status = plural(R.plurals.library_sync_hours_ago, 3)
-        val icon = composeRule.onNodeWithContentDescription(string(R.string.library_sync_status_desc, status))
-        val greeting = composeRule.onNodeWithText("Hi, demo").getUnclippedBoundsInRoot()
-        val iconBounds = icon.getUnclippedBoundsInRoot()
-        assertTrue(iconBounds.left >= greeting.right - 1.dp && iconBounds.left <= greeting.right + 16.dp)
-        icon.performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(string(R.string.library_sync_offline_mode)).performClick()
-        assertEquals(listOf(true), offlineModeChanges)
+        profileButton().assert(hasStateDescription(string(R.string.library_sync_status_desc, status))).performClick()
+        assertEquals(1, opened)
     }
 
     @Test
-    fun `offline the sync status icon says so`() {
+    fun `offline the profile button says so`() {
         showHome(syncedHoursAgo(3), availability = CatalogAvailability(isOnline = false))
         val offline = string(R.string.library_sync_offline_label, plural(R.plurals.library_sync_hours_ago, 3))
-        composeRule.onNodeWithContentDescription(string(R.string.library_sync_status_desc, offline)).assertExists()
+        profileButton().assert(hasStateDescription(string(R.string.library_sync_status_desc, offline)))
     }
 
     @Test
@@ -128,29 +123,25 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `before the network is read there is no sync status icon`() {
+    fun `before the network is read the profile button says nothing of the sync`() {
         showHome(syncedHoursAgo(3), availability = CatalogAvailability.Unknown)
-        composeRule.onNodeWithText("Hi, demo").assertExists()
-        composeRule.onNode(hasContentDescription(string(R.string.library_sync_status_desc, ""), substring = true)).assertDoesNotExist()
+        profileButton().assert(saysNothingOfTheSync)
     }
 
     @Test
-    fun `without a library there is no sync status icon`() {
+    fun `without a library the profile button says nothing of the sync`() {
         showHome(HomeUiState(username = "demo"))
-        composeRule.onNodeWithText("Hi, demo").assertExists()
-        composeRule
-            .onNodeWithContentDescription(string(R.string.library_sync_status_desc, string(R.string.library_sync_never)))
-            .assertDoesNotExist()
+        profileButton().assert(saysNothingOfTheSync)
     }
 
     @Test
-    fun `while the library loads, Home draws its shelves' shapes, read as one label, with no empty copy or cloud`() {
+    fun `while the library loads, Home draws its shelves' shapes, read as one label, with no empty copy or sync`() {
         showHome(HomeUiState(username = "demo"))
         composeRule.onNodeWithContentDescription(string(R.string.catalog_loading)).assertExists()
         listOf(R.string.home_continue_empty, R.string.home_no_libraries, R.string.home_no_books).forEach {
             composeRule.onNodeWithText(string(it)).assertDoesNotExist()
         }
-        composeRule.onNode(hasContentDescription(string(R.string.library_sync_status_desc, ""), substring = true)).assertDoesNotExist()
+        profileButton().assert(saysNothingOfTheSync)
     }
 
     @Test
@@ -204,14 +195,13 @@ class HomeScreenTest {
 
     private fun showHome(
         state: HomeUiState,
-        onOfflineModeChange: (Boolean) -> Unit = {},
         availability: CatalogAvailability = CatalogAvailability(),
-    ) = showHome({ state }, onOfflineModeChange, availability)
+    ) = showHome({ state }, availability)
 
     private fun showHome(
         state: () -> HomeUiState,
-        onOfflineModeChange: (Boolean) -> Unit = {},
         availability: CatalogAvailability = CatalogAvailability(),
+        onOpenProfile: () -> Unit = {},
         onLibrarySelected: (String) -> Unit = {},
         onOpenStats: () -> Unit = {},
     ) {
@@ -225,8 +215,7 @@ class HomeScreenTest {
                     bottomBarPadding = 0.dp,
                     nowMillis = NOW,
                     onRefresh = {},
-                    onOfflineModeChange = onOfflineModeChange,
-                    onOpenProfile = {},
+                    onOpenProfile = onOpenProfile,
                     onOpenAudiobook = {},
                     onPlayAudiobook = {},
                     onLibrarySelected = onLibrarySelected,
@@ -236,6 +225,10 @@ class HomeScreenTest {
         }
         composeRule.waitForIdle()
     }
+
+    private fun profileButton() = composeRule.onNodeWithContentDescription(string(R.string.profile_icon_desc))
+
+    private val saysNothingOfTheSync = SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
 
     private fun syncedHoursAgo(hours: Int) =
         HomeUiState(
@@ -366,7 +359,6 @@ class HomeScreenTest {
                             bottomBarPadding = 0.dp,
                             nowMillis = NOW,
                             onRefresh = {},
-                            onOfflineModeChange = {},
                             onOpenProfile = {},
                             onOpenAudiobook = { controller.navigate("book") },
                             onPlayAudiobook = { controller.navigate("book") },

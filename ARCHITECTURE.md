@@ -176,8 +176,8 @@ its limits. The next answer, or the network coming back, ends the wait.
    for the sheet's measurements: the mini player's height, which grows at large text, comes from its text styles.
 3. Nothing on the way touches the network. `CatalogSyncCoordinator` refreshes the catalog in the
    background, token refresh included, at each sign-in and whenever the device comes online. A library
-   that never synced gets its first sync there, while Home shows it loading and the cloud icon shows the
-   sync.
+   that never synced gets its first sync there, while Home shows it loading and the cloud on the profile
+   button shows the sync.
 4. The startup error screen shows only when the device has no library and none can load now (offline,
    or the first load failed), with Retry, Turn off offline mode and Log out.
 
@@ -186,7 +186,7 @@ answers or while a library's first sync runs, drawn as placeholders in the final
 which a refresh, a sync or a failed sync never replaces; `Empty` only after a finished sync found
 nothing; and `Error` for a library that never synced and can't sync now, which says so and offers
 another library. `CatalogRefreshTracker` tells the library list's first load apart from a server that
-has no audiobook library. The cloud icon is the only sign of a sync.
+has no audiobook library. The cloud on the profile button's corner is the only sign of a sync.
 
 Pages opened later start the same way, from what the device has, read before they draw: Book Details from what a tap
 read of the book (see Catalog), the settings pages, Search and Home's offline note from the app's copy of the settings
@@ -427,7 +427,7 @@ The local database is the source of truth for everything the screens show.
   WorkManager delivers them once the device is online, even after the app was killed.
 - **Needs the server:** signing in, syncing the catalog, streaming tracks that aren't downloaded, and
   downloading.
-- **Offline mode** (a switch in the sync sheet, opened from the sync status on Home and Library) makes
+- **Offline mode** (a switch in the sheet the profile button opens on Home and Library) makes
   the app act as if there were no network: `ConnectivityObserver` reports offline, an OkHttp interceptor fails every request before it
   leaves the device, downloads pause, and books without a downloaded track show grayed out. Turning it
   off delivers queued progress and runs a due sync.
@@ -435,8 +435,8 @@ The local database is the source of truth for everything the screens show.
   earlier open, the place and Finished from the progress record). It knows the device is offline from
   `CatalogAvailabilitySource`: what needs the server is off, with a line saying why, nothing is asked of the server,
   and missing or stale details load by themselves once it's back online.
-- **Freshness** is visible: the Library tab shows when the library last synced and whether the app is
-  offline.
+- **Freshness** is visible: the cloud on the profile button shows whether the library synced lately and whether
+  the app is offline, and the button's sheet says when it last did.
 
 ## Key design decisions
 

@@ -1,6 +1,5 @@
 package org.evoionosp.abstrak.presentation.library
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -60,9 +59,6 @@ import org.evoionosp.abstrak.presentation.ui.catalog.RootScreenSurface
 import org.evoionosp.abstrak.presentation.ui.catalog.rememberCatalogBookClick
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 import org.evoionosp.abstrak.presentation.ui.state.ScreenState
-import org.evoionosp.abstrak.presentation.ui.sync.LibrarySyncPill
-import org.evoionosp.abstrak.presentation.ui.sync.LibrarySyncSheet
-import org.evoionosp.abstrak.presentation.ui.sync.SyncIndicator
 import org.evoionosp.abstrak.presentation.ui.sync.librarySyncStatusModel
 import org.evoionosp.abstrak.presentation.ui.time.rememberCurrentTimeMillis
 
@@ -90,7 +86,6 @@ fun LibraryRoute(
         onRefresh = viewModel::refresh,
         onLibrarySelected = viewModel::onLibrarySelected,
         onViewAction = viewModel::changeLibraryView,
-        onOfflineModeChange = viewModel::setOfflineMode,
         onOpenProfile = onOpenProfile,
         onOpenAudiobook = rememberCatalogBookClick(onOpenAudiobook),
         modifier = modifier,
@@ -106,23 +101,11 @@ fun LibraryScreen(
     onRefresh: () -> Unit,
     onLibrarySelected: (String) -> Unit,
     onViewAction: (LibraryViewAction) -> Unit,
-    onOfflineModeChange: (Boolean) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenAudiobook: (AudiobookUiModel) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val availability = LocalCatalogAvailability.current
-    val syncModel = librarySyncStatusModel(state.syncIndicator, availability, nowMillis)
-    var showSyncSheet by rememberSaveable { mutableStateOf(false) }
-    if (showSyncSheet && syncModel != null) {
-        LibrarySyncSheet(
-            model = syncModel,
-            lastSyncedAtMillis = (state.syncIndicator as? SyncIndicator.Known)?.status?.lastSyncedAtMillis,
-            isOfflineMode = state.isOfflineMode,
-            onOfflineModeChange = onOfflineModeChange,
-            onDismiss = { showSyncSheet = false },
-        )
-    }
     val isGridView = !state.libraryView.asList
     var showOptions by rememberSaveable { mutableStateOf(false) }
     if (showOptions) {
@@ -164,7 +147,12 @@ fun LibraryScreen(
                 verticalArrangement = Arrangement.spacedBy(ItemGap),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    RootHeader(onOpenProfile = onOpenProfile) {
+                    RootHeader(
+                        onOpenProfile = onOpenProfile,
+                        sync = librarySyncStatusModel(state.syncIndicator, availability, nowMillis),
+                        // as on Home, so the profile button stays where it is from one tab to the other
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    ) {
                         LibraryPicker(
                             modifier = Modifier.fillMaxWidth().weight(1f),
                             libraries = state.libraries,
@@ -174,13 +162,6 @@ fun LibraryScreen(
                             onLibrarySelected = onLibrarySelected,
                             onOpenOptions = { showOptions = true },
                         )
-                    }
-                }
-                if (syncModel != null) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            LibrarySyncPill(model = syncModel, onClick = { showSyncSheet = true })
-                        }
                     }
                 }
                 when (val content = state.content) {

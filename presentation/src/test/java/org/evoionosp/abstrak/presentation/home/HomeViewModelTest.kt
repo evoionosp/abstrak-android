@@ -452,14 +452,15 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `the offline mode switch is saved and shows in the state`() {
-        val settings = FakeAppSettingsStore()
-        val viewModel = homeViewModel(settings = settings)
-        assertFalse(viewModel.uiState.value.isOfflineMode)
-        viewModel.setOfflineMode(true)
-        assertTrue(settings.state.value.useOfflineMode)
-        assertTrue(viewModel.uiState.value.isOfflineMode)
-    }
+    fun `offline mode shows in the state as it's turned on`() =
+        runTest(unconfined) {
+            useBackgroundSnapshots()
+            val settings = FakeAppSettingsStore()
+            val viewModel = homeViewModel(settings = settings)
+            assertFalse(viewModel.uiState.value.isOfflineMode)
+            settings.setOfflineMode(true)
+            assertTrue(viewModel.uiState.value.isOfflineMode)
+        }
 
     private fun failure(error: CatalogError): RefreshHomeCatalogUseCase {
         val refresh = mockk<RefreshHomeCatalogUseCase>()

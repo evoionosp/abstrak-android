@@ -112,7 +112,6 @@ class LibraryTileHeightTest {
                     onRefresh = {},
                     onLibrarySelected = {},
                     onViewAction = {},
-                    onOfflineModeChange = {},
                     onOpenProfile = {},
                     onOpenAudiobook = {},
                 )

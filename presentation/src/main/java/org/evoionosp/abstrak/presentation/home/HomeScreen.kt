@@ -2,7 +2,6 @@ package org.evoionosp.abstrak.presentation.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,8 +16,6 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,9 +48,6 @@ import org.evoionosp.abstrak.presentation.ui.catalog.rememberCatalogBookPlay
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 import org.evoionosp.abstrak.presentation.ui.state.ScreenState
 import org.evoionosp.abstrak.presentation.ui.stats.rememberListeningStats
-import org.evoionosp.abstrak.presentation.ui.sync.LibrarySyncIconButton
-import org.evoionosp.abstrak.presentation.ui.sync.LibrarySyncSheet
-import org.evoionosp.abstrak.presentation.ui.sync.SyncIndicator
 import org.evoionosp.abstrak.presentation.ui.sync.librarySyncStatusModel
 import org.evoionosp.abstrak.presentation.ui.time.rememberCurrentTimeMillis
 
@@ -75,7 +69,6 @@ fun HomeRoute(
         bottomBarPadding = bottomBarPadding,
         nowMillis = rememberCurrentTimeMillis(),
         onRefresh = viewModel::refresh,
-        onOfflineModeChange = viewModel::setOfflineMode,
         onOpenProfile = onOpenProfile,
         onOpenAudiobook = rememberCatalogBookClick(onOpenAudiobook),
         // offline, a book with nothing downloaded opens its page instead, which says why it can't play
@@ -100,7 +93,6 @@ fun HomeScreen(
     bottomBarPadding: Dp,
     nowMillis: Long,
     onRefresh: () -> Unit,
-    onOfflineModeChange: (Boolean) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenAudiobook: (AudiobookUiModel) -> Unit,
     onPlayAudiobook: (AudiobookUiModel) -> Unit,
@@ -109,17 +101,6 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val stats = rememberListeningStats(state.listening, nowMillis)
-    val syncModel = librarySyncStatusModel(state.syncIndicator, LocalCatalogAvailability.current, nowMillis)
-    var showSyncSheet by rememberSaveable { mutableStateOf(false) }
-    if (showSyncSheet && syncModel != null) {
-        LibrarySyncSheet(
-            model = syncModel,
-            lastSyncedAtMillis = (state.syncIndicator as? SyncIndicator.Known)?.status?.lastSyncedAtMillis,
-            isOfflineMode = state.isOfflineMode,
-            onOfflineModeChange = onOfflineModeChange,
-            onDismiss = { showSyncSheet = false },
-        )
-    }
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = Color.Transparent,
@@ -154,29 +135,22 @@ fun HomeScreen(
                 item {
                     RootHeader(
                         onOpenProfile = onOpenProfile,
+                        sync = librarySyncStatusModel(state.syncIndicator, LocalCatalogAvailability.current, nowMillis),
                         modifier = Modifier.padding(horizontal = AbstrakSpacing.catalog, vertical = 8.dp),
                     ) {
-                        Row(
+                        Text(
+                            text =
+                                if (state.username.isNotBlank()) {
+                                    stringResource(R.string.home_greeting_named, state.username)
+                                } else {
+                                    stringResource(R.string.home_greeting)
+                                },
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text =
-                                    if (state.username.isNotBlank()) {
-                                        stringResource(R.string.home_greeting_named, state.username)
-                                    } else {
-                                        stringResource(R.string.home_greeting)
-                                    },
-                                style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            if (syncModel != null) {
-                                LibrarySyncIconButton(model = syncModel, onClick = { showSyncSheet = true })
-                            }
-                        }
+                        )
                     }
                 }
                 when (val content = state.content) {

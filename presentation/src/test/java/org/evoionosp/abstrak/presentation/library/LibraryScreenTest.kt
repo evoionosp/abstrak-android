@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
@@ -28,7 +29,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
@@ -288,69 +288,33 @@ class LibraryScreenTest {
     }
 
     @Test
-    fun `the sync chip sits centered between the header and the books`() {
-        showLibrary(syncedHoursAgo(3))
-        val chip = composeRule.onNodeWithText(plural(R.plurals.library_sync_hours_ago, 3)).getUnclippedBoundsInRoot()
-        assertTrue(chip.top >= profileButtonBounds().bottom)
-        assertTrue(chip.bottom <= boundsOf("Dune").top)
-        val root = composeRule.onRoot().getUnclippedBoundsInRoot()
-        assertEquals(((root.left + root.right) / 2).value, ((chip.left + chip.right) / 2).value, 1f)
-    }
-
-    @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun `the sync chip is as far from the books as from the header, in or still loading`() {
+    fun `the books start right under the header, in or still loading`() {
         var state by mutableStateOf(syncedHoursAgo(3))
         showLibrary({ state })
 
-        fun chip() = composeRule.onNodeWithText(plural(R.plurals.library_sync_hours_ago, 3)).getUnclippedBoundsInRoot()
-        val above = chip().top - profileButtonBounds().bottom
+        fun assertUnderHeader(row: DpRect) = assertEquals(20f, (row.top - profileButtonBounds().bottom).value, 0.5f)
 
-        fun assertSameBelow(row: DpRect) = assertEquals(above.value, (row.top - chip().bottom).value, 0.5f)
-
-        assertSameBelow(boundsOf("Dune"))
+        assertUnderHeader(boundsOf("Dune"))
         state = syncedHoursAgo(3).copy(content = libraryOf(listOf(book("manual", "Field Manual", "Anon", hasAudio = false))).content)
         composeRule.waitForIdle()
-        assertSameBelow(composeRule.onAllNodesWithText(string(R.string.library_books)).onFirst().getUnclippedBoundsInRoot())
+        assertUnderHeader(composeRule.onAllNodesWithText(string(R.string.library_books)).onFirst().getUnclippedBoundsInRoot())
         state = syncedHoursAgo(3).copy(content = ScreenState.Loading)
         composeRule.waitForIdle()
-        val loading = composeRule.activity.getString(R.string.catalog_loading)
-        assertSameBelow(composeRule.onNodeWithContentDescription(loading).getUnclippedBoundsInRoot())
+        assertUnderHeader(composeRule.onNodeWithContentDescription(string(R.string.catalog_loading)).getUnclippedBoundsInRoot())
     }
 
     @Test
-    fun `in offline mode the chip says so`() {
-        showLibrary(
-            syncedHoursAgo(3).copy(isOfflineMode = true),
-            availability = CatalogAvailability(isOnline = false, isOfflineMode = true),
-        )
+    fun `the profile button alone says how the library's sync stands`() {
+        var isOnline by mutableStateOf(true)
+        showLibrary({ syncedHoursAgo(3) }, availability = { CatalogAvailability(isOnline = isOnline) })
         val status = plural(R.plurals.library_sync_hours_ago, 3)
-        composeRule
-            .onNodeWithText(composeRule.activity.getString(R.string.library_sync_offline_label, status))
-            .assertExists()
-    }
-
-    @Test
-    fun `without a network a recent sync reads offline rather than synced`() {
-        showLibrary(syncedHoursAgo(3), availability = CatalogAvailability(isOnline = false))
-        val status = plural(R.plurals.library_sync_hours_ago, 3)
-        composeRule
-            .onNodeWithText(composeRule.activity.getString(R.string.library_sync_offline_label, status))
-            .assertExists()
+        profileButton().assert(hasStateDescription(composeRule.activity.getString(R.string.library_sync_status_desc, status)))
         composeRule.onNodeWithText(status).assertDoesNotExist()
-    }
-
-    @Test
-    fun `tapping the sync chip opens the sync sheet, whose switch turns offline mode on`() {
-        val offlineModeChanges = mutableListOf<Boolean>()
-        showLibrary(syncedHoursAgo(3), onOfflineModeChange = { offlineModeChanges += it })
-        val offlineMode = composeRule.activity.getString(R.string.library_sync_offline_mode)
-        composeRule.onNodeWithText(offlineMode).assertDoesNotExist()
-        composeRule.onNodeWithText(plural(R.plurals.library_sync_hours_ago, 3)).performClick()
-        composeRule.waitForIdle()
-        composeRule.onAllNodesWithText(plural(R.plurals.library_sync_hours_ago, 3)).assertCountEquals(2)
-        composeRule.onNodeWithText(offlineMode).assertIsOff().performClick()
-        assertEquals(listOf(true), offlineModeChanges)
+        isOnline = false
+        val offline = composeRule.activity.getString(R.string.library_sync_offline_label, status)
+        profileButton().assert(hasStateDescription(composeRule.activity.getString(R.string.library_sync_status_desc, offline)))
+        composeRule.onNodeWithText(offline).assertDoesNotExist()
     }
 
     @Test
@@ -434,12 +398,11 @@ class LibraryScreenTest {
     }
 
     @Test
-    fun `while the library loads, the tab draws the books' shapes, with no empty copy and no cloud`() {
+    fun `while the library loads, the tab draws the books' shapes, with no empty copy`() {
         showLibrary(HomeUiState())
         val activity = composeRule.activity
         composeRule.onNodeWithContentDescription(activity.getString(R.string.catalog_loading)).assertExists()
         composeRule.onNodeWithText(activity.getString(R.string.home_no_books)).assertDoesNotExist()
-        composeRule.onNodeWithText(activity.getString(R.string.library_sync_never)).assertDoesNotExist()
         libraryView = LibraryView(asList = true)
         composeRule.onNodeWithContentDescription(activity.getString(R.string.catalog_loading)).assertExists()
     }
@@ -460,10 +423,9 @@ class LibraryScreenTest {
         assertTrue(boundsOf(activity.getString(R.string.catalog_not_synced_offline)).top > boundsOf("Shelf").bottom)
     }
 
-    private fun profileButtonBounds() =
-        composeRule
-            .onNodeWithContentDescription(composeRule.activity.getString(R.string.profile_icon_desc))
-            .getUnclippedBoundsInRoot()
+    private fun profileButton() = composeRule.onNodeWithContentDescription(string(R.string.profile_icon_desc))
+
+    private fun profileButtonBounds() = profileButton().getUnclippedBoundsInRoot()
 
     private fun string(id: Int) = composeRule.activity.getString(id)
 
@@ -492,31 +454,28 @@ class LibraryScreenTest {
     private fun showLibrary(
         state: HomeUiState,
         onOpenAudiobook: (AudiobookUiModel) -> Unit = {},
-        onOfflineModeChange: (Boolean) -> Unit = {},
         onOpenProfile: () -> Unit = {},
         onLibrarySelected: (String) -> Unit = {},
         availability: CatalogAvailability = CatalogAvailability(),
         onViewAction: (LibraryViewAction) -> Unit = {},
-    ) = showLibrary({ state }, onOpenAudiobook, onOfflineModeChange, onOpenProfile, onLibrarySelected, availability, onViewAction)
+    ) = showLibrary({ state }, onOpenAudiobook, onOpenProfile, onLibrarySelected, { availability }, onViewAction)
 
     private fun showLibrary(
         state: () -> HomeUiState,
         onOpenAudiobook: (AudiobookUiModel) -> Unit = {},
-        onOfflineModeChange: (Boolean) -> Unit = {},
         onOpenProfile: () -> Unit = {},
         onLibrarySelected: (String) -> Unit = {},
-        availability: CatalogAvailability = CatalogAvailability(),
+        availability: () -> CatalogAvailability = { CatalogAvailability() },
         onViewAction: (LibraryViewAction) -> Unit = {},
     ) {
         composeRule.setContent {
             CompositionLocalProvider(
                 LocalAccessToken provides "test-token",
-                LocalCatalogAvailability provides availability,
+                LocalCatalogAvailability provides availability(),
             ) {
                 Library(
                     state = state().let { if (it.libraryView == LibraryView()) it.copy(libraryView = libraryView) else it },
                     onOpenAudiobook = onOpenAudiobook,
-                    onOfflineModeChange = onOfflineModeChange,
                     onOpenProfile = onOpenProfile,
                     onLibrarySelected = onLibrarySelected,
                     onViewAction = onViewAction,
@@ -530,7 +489,6 @@ class LibraryScreenTest {
     private fun Library(
         state: HomeUiState,
         onOpenAudiobook: (AudiobookUiModel) -> Unit = {},
-        onOfflineModeChange: (Boolean) -> Unit = {},
         onOpenProfile: () -> Unit = {},
         onLibrarySelected: (String) -> Unit = {},
         onViewAction: (LibraryViewAction) -> Unit = {},
@@ -541,7 +499,6 @@ class LibraryScreenTest {
         onRefresh = {},
         onLibrarySelected = onLibrarySelected,
         onViewAction = onViewAction,
-        onOfflineModeChange = onOfflineModeChange,
         onOpenProfile = onOpenProfile,
         onOpenAudiobook = onOpenAudiobook,
     )

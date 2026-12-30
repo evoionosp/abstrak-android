@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -15,11 +14,14 @@ import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.button.TonalCircleIconButton
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakSpacing
+import org.evoionosp.abstrak.presentation.ui.sync.LibrarySyncStatusModel
 
+/** [sync] shows on the profile button. */
 @Composable
 fun RootHeader(
     modifier: Modifier = Modifier,
     onOpenProfile: (() -> Unit)? = null,
+    sync: LibrarySyncStatusModel? = null,
     onOpenSettings: (() -> Unit)? = null,
     title: @Composable RowScope.() -> Unit,
 ) {
@@ -29,11 +31,7 @@ fun RootHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onOpenProfile != null) {
-            TonalCircleIconButton(
-                imageVector = Icons.Rounded.Person,
-                contentDescription = stringResource(R.string.profile_icon_desc),
-                onClick = onOpenProfile,
-            )
+            ProfileButton(sync = sync, onClick = onOpenProfile)
         }
         title()
         if (onOpenSettings != null) {

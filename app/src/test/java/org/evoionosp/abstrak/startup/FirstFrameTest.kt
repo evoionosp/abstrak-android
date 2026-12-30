@@ -7,7 +7,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -271,8 +273,7 @@ class FirstFrameTest {
             "Loading your library",
         ).forEach { composeRule.onNodeWithText(it, substring = true).assertDoesNotExist() }
         composeRule.onNodeWithContentDescription("Loading your library").assertDoesNotExist()
-        composeRule.onNodeWithContentDescription("Library sync: Synced 2 hours ago").assertExists()
-        composeRule.onNodeWithContentDescription("Library sync: Not synced yet").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Profile").assert(hasStateDescription("Library sync: Synced 2 hours ago"))
         composeRule.onNodeWithText("Your Stats").assertDoesNotExist()
     }
 
@@ -309,7 +310,7 @@ class FirstFrameTest {
         composeRule.onNodeWithText("Book 0001").assertExists()
         composeRule.onNodeWithText("No audiobooks yet.").assertDoesNotExist()
         composeRule.onNodeWithText("Not synced yet").assertDoesNotExist()
-        composeRule.onNodeWithText("Synced 2 hours ago").assertExists()
+        composeRule.onNodeWithContentDescription("Profile").assert(hasStateDescription("Library sync: Synced 2 hours ago"))
     }
 
     @Test

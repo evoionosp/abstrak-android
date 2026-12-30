@@ -249,8 +249,9 @@ Gradle enforces these edges. Never add another.
   opens Now Playing. The Continue that Pause turns into ignores a tap for `SETTLE_MILLIS`, so a double tap doesn't
   play it again. Mark finished uses the length from the details if it has one, otherwise the catalog's length, then
   the progress record's.
-- The cloud icon (`SyncIndicator`) is the only sign of a catalog sync. It draws nothing while
-  `Unknown`, so it never flashes "Not synced yet".
+- The cloud on the profile button's corner (`SyncIndicator`), on Home and the Library tab, is the only sign of a catalog
+  sync. It draws nothing while `Unknown`, so it never flashes "Not synced yet". The button is one target, cloud
+  included, and its sheet (`ProfileSheet`) has the account, the preferences, the last sync and offline mode's switch.
 - Choose the delivery of one-off events (navigation, snackbars, transient UI actions) on purpose:
   - a `Channel` exposed with `receiveAsFlow()` when the event must wait for its collector (app
     snackbars, download and storage results);

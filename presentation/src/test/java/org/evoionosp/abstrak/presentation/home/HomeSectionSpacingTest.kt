@@ -115,7 +115,6 @@ class HomeSectionSpacingTest {
                     bottomBarPadding = 0.dp,
                     nowMillis = NOW,
                     onRefresh = {},
-                    onOfflineModeChange = {},
                     onOpenProfile = {},
                     onOpenAudiobook = {},
                     onPlayAudiobook = {},
