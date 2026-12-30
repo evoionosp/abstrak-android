@@ -29,6 +29,7 @@ import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.session.usecase.ClearAccountDataUseCase
 import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
+import org.evoionosp.abstrak.domain.stats.sync.PendingListeningFlusher
 import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.evoionosp.abstrak.presentation.testing.CapturingTree
@@ -224,6 +225,7 @@ class ProfileViewModelTest {
                 playerLogoutHandler = playerLogoutHandler,
                 sessionStore = sessionStore,
                 pendingBookmarksFlusher = PendingBookmarksFlusher { },
+                pendingListeningFlusher = PendingListeningFlusher { },
                 sessionChangeLock = SessionChangeLock(),
                 clearAccountData =
                     ClearAccountDataUseCase(

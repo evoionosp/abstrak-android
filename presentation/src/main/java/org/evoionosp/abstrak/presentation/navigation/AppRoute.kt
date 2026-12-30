@@ -11,6 +11,7 @@ internal enum class AppRoute(
     Library("library"),
     Search("search"),
     Downloads("downloads"),
+    Stats("stats"),
     CatalogError("catalog_error"),
     Preferences("preferences"),
     Profile("profile"),

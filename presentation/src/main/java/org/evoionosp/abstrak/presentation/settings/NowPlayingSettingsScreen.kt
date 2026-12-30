@@ -10,6 +10,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.designsystem.component.header.CollapsingTitleScaffold
 import org.evoionosp.abstrak.presentation.designsystem.component.list.DropdownListItem
 import org.evoionosp.abstrak.presentation.designsystem.component.list.GroupDivider
 import org.evoionosp.abstrak.presentation.designsystem.component.list.ListGroup
@@ -40,7 +41,7 @@ fun NowPlayingSettingsScreen(
     modifier: Modifier = Modifier,
     miniTrailPadding: Dp = 0.dp,
 ) {
-    SettingsScaffold(
+    CollapsingTitleScaffold(
         title = stringResource(R.string.preferences_playback),
         onBack = onBackClick,
         modifier = modifier,

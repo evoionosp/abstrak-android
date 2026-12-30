@@ -2,6 +2,7 @@ package org.evoionosp.abstrak.presentation.settings
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +20,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.designsystem.component.header.CollapsingTitleScaffold
 import org.evoionosp.abstrak.presentation.designsystem.component.list.AbstrakListItem
 import org.evoionosp.abstrak.presentation.designsystem.component.list.AbstrakListItemDefaults
 import org.evoionosp.abstrak.presentation.designsystem.component.list.GroupDivider
@@ -28,12 +30,13 @@ import org.evoionosp.abstrak.presentation.designsystem.component.list.ListGroup
 fun ReportBugScreen(
     state: ReportBugUiState,
     onBackClick: () -> Unit,
+    onSaveDiagnostics: () -> Unit,
     onShareDiagnostics: () -> Unit,
     onOpenIssue: () -> Unit,
     modifier: Modifier = Modifier,
     miniTrailPadding: Dp = 0.dp,
 ) {
-    SettingsScaffold(
+    CollapsingTitleScaffold(
         title = stringResource(R.string.preferences_report_bug),
         onBack = onBackClick,
         modifier = modifier,
@@ -47,6 +50,14 @@ fun ReportBugScreen(
         }
         item {
             ListGroup(title = null) {
+                ReportBugAction(
+                    icon = Icons.Rounded.SaveAlt,
+                    headline = stringResource(R.string.report_bug_save),
+                    supporting = stringResource(R.string.report_bug_save_summary),
+                    enabled = !state.isWritingReport,
+                    onClick = onSaveDiagnostics,
+                )
+                GroupDivider()
                 ReportBugAction(
                     icon = Icons.Rounded.Share,
                     headline = stringResource(R.string.report_bug_share),

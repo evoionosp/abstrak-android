@@ -35,6 +35,9 @@ interface BookProgressDao {
     @Query("SELECT audiobookId FROM book_progress WHERE isFinished = 1 OR currentTimeSeconds > 0")
     fun observeStarted(): Flow<List<String>>
 
+    @Query("SELECT audiobookId FROM book_progress WHERE isFinished = 1")
+    fun observeFinished(): Flow<List<String>>
+
     /** Every book in progress, started and not finished, with its place. */
     @Query("SELECT audiobookId, currentTimeSeconds FROM book_progress WHERE isFinished = 0 AND currentTimeSeconds > 0")
     fun observePlaces(): Flow<List<ProgressPlace>>

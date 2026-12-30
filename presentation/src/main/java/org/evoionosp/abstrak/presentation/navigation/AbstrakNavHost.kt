@@ -36,6 +36,7 @@ import org.evoionosp.abstrak.presentation.splash.CatalogBootstrapErrorRoute
 import org.evoionosp.abstrak.presentation.splash.SplashUiState
 import org.evoionosp.abstrak.presentation.splash.StartupAction
 import org.evoionosp.abstrak.presentation.splash.StartupState
+import org.evoionosp.abstrak.presentation.stats.StatsRoute
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 
 @Composable
@@ -80,6 +81,14 @@ internal fun AbstrakNavHost(
                 bottomBarPadding = contentPadding.calculateBottomPadding(),
                 onOpenAudiobook = onOpenAudiobook.dropUnlessResumed(),
                 onOpenPlayer = onOpenPlayer,
+                onOpenStats = dropUnlessResumed { navController.navigate(AppRoute.Stats.route) },
+                modifier = Modifier,
+            )
+        }
+        composable(route = AppRoute.Stats.route) {
+            StatsRoute(
+                onBackClick = dropUnlessResumed { navController.navigateBack() },
+                miniTrailPadding = miniTrailPadding,
                 modifier = Modifier,
             )
         }

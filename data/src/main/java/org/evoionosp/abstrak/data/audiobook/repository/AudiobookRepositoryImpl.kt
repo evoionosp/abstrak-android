@@ -146,6 +146,9 @@ class AudiobookRepositoryImpl
         override fun observeStartedBooks(): Flow<Set<String>> =
             bookProgressDao.observeStarted().map { it.toSet() }.distinctUntilChanged()
 
+        override fun observeFinishedBooks(): Flow<Set<String>> =
+            bookProgressDao.observeFinished().map { it.toSet() }.distinctUntilChanged()
+
         override fun observeLibrarySyncStatus(libraryId: String): Flow<SyncStatus> =
             syncStateDao.observeSyncState(libraryId).map {
                 it.toDomain()

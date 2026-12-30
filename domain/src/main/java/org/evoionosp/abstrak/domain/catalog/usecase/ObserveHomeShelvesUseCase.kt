@@ -18,7 +18,10 @@ import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.catalog.CatalogRefreshTracker
 import org.evoionosp.abstrak.domain.catalog.CatalogRefreshes
 import org.evoionosp.abstrak.domain.catalog.ShelfPicks
+import org.evoionosp.abstrak.domain.catalog.arrange
+import org.evoionosp.abstrak.domain.catalog.model.BookGroup
 import org.evoionosp.abstrak.domain.catalog.model.HomeShelves
+import org.evoionosp.abstrak.domain.catalog.model.LibraryView
 import org.evoionosp.abstrak.domain.catalog.model.ShelvesContent
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
 import org.evoionosp.abstrak.domain.library.model.AudiobookLibrary
@@ -26,6 +29,7 @@ import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.domain.library.repository.LibraryRepository
 import org.evoionosp.abstrak.domain.session.SessionStore
+import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.domain.time.WallClock
 
 class ObserveHomeShelvesUseCase
@@ -35,6 +39,7 @@ class ObserveHomeShelvesUseCase
         private val audiobookRepository: AudiobookRepository,
         private val connectivityObserver: ConnectivityObserver,
         private val refreshTracker: CatalogRefreshTracker,
+        private val appSettingsStore: AppSettingsStore,
         private val clock: WallClock,
         private val zone: () -> ZoneId,
     ) {
@@ -45,6 +50,7 @@ class ObserveHomeShelvesUseCase
             audiobookRepository: AudiobookRepository,
             connectivityObserver: ConnectivityObserver,
             refreshTracker: CatalogRefreshTracker,
+            appSettingsStore: AppSettingsStore,
             clock: WallClock,
         ) : this(
             sessionStore,
@@ -52,6 +58,7 @@ class ObserveHomeShelvesUseCase
             audiobookRepository,
             connectivityObserver,
             refreshTracker,
+            appSettingsStore,
             clock,
             ZoneId::systemDefault,
         )
@@ -88,8 +95,8 @@ class ObserveHomeShelvesUseCase
                 audiobookRepository.observeContinueListening(library.id),
                 audiobookRepository.observeLibrarySyncStatus(library.id),
                 connectivityObserver.observe(),
-                audiobookRepository.observeStartedBooks(),
-            ) { books, continueListening, syncStatus, canSync, started ->
+                usersOwn(),
+            ) { books, continueListening, syncStatus, canSync, own ->
                 days().map { day ->
                     HomeShelves(
                         signInKey = signInKey,
@@ -102,11 +109,27 @@ class ObserveHomeShelvesUseCase
                                 continueListening = continueListening,
                                 syncStatus = syncStatus,
                                 canSync = canSync,
-                                picks = ShelfPicks(library.id, day, started),
+                                picks = ShelfPicks(library.id, day, own.started),
+                                arrange = { own.view.arrange(library.id, it, own.finished) },
                             ),
                     )
                 }
             }.flatMapLatest { it }
+
+        /** What the user did with the books, and how they have them shown. */
+        private class UsersOwn(
+            val started: Set<String>,
+            val finished: Set<String>,
+            val view: LibraryView,
+        )
+
+        private fun usersOwn(): Flow<UsersOwn> =
+            combine(
+                audiobookRepository.observeStartedBooks(),
+                audiobookRepository.observeFinishedBooks(),
+                appSettingsStore.settings.map { it.libraryView }.distinctUntilChanged(),
+                ::UsersOwn,
+            )
 
         private fun days(): Flow<LocalDate> =
             flow {
@@ -142,13 +165,20 @@ internal fun libraryContent(
     syncStatus: SyncStatus,
     canSync: Boolean,
     picks: ShelfPicks,
+    arrange: (List<Audiobook>) -> List<BookGroup>,
 ): ShelvesContent =
     when {
         syncStatus.lastSyncedAtMillis != null -> {
             if (books.isEmpty()) {
                 ShelvesContent.Empty
             } else {
-                ShelvesContent.Books(books, continueListening, picks.recentlyAdded(books), picks.discover(books))
+                ShelvesContent.Books(
+                    books = books,
+                    continueListening = continueListening,
+                    recentlyAdded = picks.recentlyAdded(books),
+                    discover = picks.discover(books),
+                    library = arrange(books),
+                )
             }
         }
 

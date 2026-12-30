@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.data.library.local.db
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -23,6 +24,8 @@ import org.evoionosp.abstrak.data.library.local.dao.LibraryDao
 import org.evoionosp.abstrak.data.library.local.dao.LibrarySyncStateDao
 import org.evoionosp.abstrak.data.library.local.entity.LibraryEntity
 import org.evoionosp.abstrak.data.library.local.entity.LibrarySyncStateEntity
+import org.evoionosp.abstrak.data.stats.local.ListeningSessionDao
+import org.evoionosp.abstrak.data.stats.local.ListeningSessionEntity
 
 @Database(
     entities = [
@@ -36,8 +39,10 @@ import org.evoionosp.abstrak.data.library.local.entity.LibrarySyncStateEntity
         LibrarySyncStateEntity::class,
         TrackDownloadEntity::class,
         BookmarkEntity::class,
+        ListeningSessionEntity::class,
     ],
-    version = 2,
+    version = 3,
+    autoMigrations = [AutoMigration(from = 2, to = 3)],
     exportSchema = true,
 )
 @TypeConverters(StringListConverters::class)
@@ -57,6 +62,8 @@ abstract class AbstrakDatabase : RoomDatabase() {
     abstract fun trackDownloadDao(): TrackDownloadDao
 
     abstract fun bookmarkDao(): BookmarkDao
+
+    abstract fun listeningSessionDao(): ListeningSessionDao
 
     internal companion object {
         const val NAME = "abstrak.db"

@@ -35,6 +35,7 @@ import org.evoionosp.abstrak.domain.bookmark.usecase.SchedulePendingBookmarkSync
 import org.evoionosp.abstrak.domain.connectivity.usecase.FollowOfflineModeUseCase
 import org.evoionosp.abstrak.domain.server.localnetwork.LocalNetworkAccess
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
+import org.evoionosp.abstrak.domain.stats.usecase.SchedulePendingListeningSyncUseCase
 import org.evoionosp.abstrak.playback.Media3Logging
 import org.evoionosp.abstrak.presentation.designsystem.theme.ColorPalette
 import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
@@ -69,6 +70,9 @@ class AbstrakApplication :
 
     @Inject
     lateinit var schedulePendingBookmarkSync: SchedulePendingBookmarkSyncUseCase
+
+    @Inject
+    lateinit var schedulePendingListeningSync: SchedulePendingListeningSyncUseCase
 
     @Inject
     lateinit var resumeProgressDelivery: ResumeProgressDeliveryUseCase
@@ -132,6 +136,7 @@ class AbstrakApplication :
         applicationScope.launch {
             schedulePendingProgressSync()
             schedulePendingBookmarkSync()
+            schedulePendingListeningSync()
         }
         applicationScope.launch { resumeProgressDelivery() }
         applicationScope.launch {

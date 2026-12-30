@@ -8,6 +8,7 @@ import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.LogoutStepFailure
 import org.evoionosp.abstrak.domain.session.SessionChangeLock
 import org.evoionosp.abstrak.domain.session.SessionStore
+import org.evoionosp.abstrak.domain.stats.usecase.SchedulePendingListeningSyncUseCase
 
 sealed interface SaveSessionResult {
     data class Saved(
@@ -31,6 +32,7 @@ class SaveSessionUseCase
         private val clearAccountData: ClearAccountDataUseCase,
         private val schedulePendingProgressSync: SchedulePendingProgressSyncUseCase,
         private val schedulePendingBookmarkSync: SchedulePendingBookmarkSyncUseCase,
+        private val schedulePendingListeningSync: SchedulePendingListeningSyncUseCase,
         private val sessionChangeLock: SessionChangeLock,
         private val accountDataLock: AccountDataLock,
     ) {
@@ -48,6 +50,7 @@ class SaveSessionUseCase
                 // what waited out an expired session goes now, without a retry's backoff
                 schedulePendingProgressSync(immediately = true)
                 schedulePendingBookmarkSync(immediately = true)
+                schedulePendingListeningSync(immediately = true)
                 SaveSessionResult.Saved(saved)
             }
     }

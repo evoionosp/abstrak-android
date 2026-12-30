@@ -1,6 +1,9 @@
 package org.evoionosp.abstrak.data.diagnostics
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -9,6 +12,7 @@ import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.data.test.CapturingTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -17,9 +21,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import timber.log.Timber
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -59,7 +65,8 @@ class DiagnosticsRepositoryImplTest {
             assertEquals("content", uri.scheme)
             assertEquals("${context.packageName}.diagnostics", uri.authority)
             val report = File(files.reports, uri.lastPathSegment!!)
-            assertEquals("abstrak-diagnostics-20261130-234501.txt", report.name)
+            assertEquals("abstrak-diagnostics-20261130-234501.log", report.name)
+            assertEquals("text/plain", context.contentResolver.getType(uri))
             val text = report.readText()
             assertTrue(text.startsWith("Abstrak diagnostics\nApp: 0.1.1-foss-debug ("))
             assertTrue("Installed by: org.fdroid.fdroid" in text)
@@ -70,16 +77,21 @@ class DiagnosticsRepositoryImplTest {
         }
 
     @Test
-    fun `a new report replaces the one before`() =
+    fun `a new report leaves only the one before it, which an app may still be reading`() =
         runTest(dispatcher) {
-            val old =
-                File(files.reports, "abstrak-diagnostics-20261101-120000.txt").apply {
-                    parentFile!!.mkdirs()
-                    writeText("old")
+            val (oldest, older, last) =
+                listOf("20261101-120000.txt", "20261102-120000.log", "20261103-120000.log").mapIndexed { index, name ->
+                    File(files.reports, "abstrak-diagnostics-$name").apply {
+                        parentFile!!.mkdirs()
+                        writeText("old")
+                        setLastModified(1_000_000L + index * 1_000)
+                    }
                 }
             assertNotNull(repository().writeReport())
-            assertFalse(old.exists())
-            assertEquals(1, files.reports.listFiles()!!.size)
+            assertFalse(oldest.exists())
+            assertFalse(older.exists())
+            assertTrue(last.exists())
+            assertEquals(2, files.reports.listFiles()!!.size)
         }
 
     @Test
@@ -89,6 +101,84 @@ class DiagnosticsRepositoryImplTest {
             val files = DiagnosticsFiles(context.noBackupFilesDir, blocked)
             assertNull(repository(files).writeReport())
         }
+
+    @Test
+    fun `a report saved to a picked file replaces what was there, and the app keeps a copy to open as text`() =
+        runTest(dispatcher) {
+            log.append("2026-11-30 23:40:12.345 -08:00 W LibraryRepositoryImpl: Refreshing the libraries failed with HTTP 502")
+            val picked = documents("picked.log").apply { writeText("an earlier, longer file\n".repeat(10_000)) }
+            val copy = Uri.parse(repository().saveReport(uriOf(picked)))
+            assertTrue(picked.readText().startsWith("Abstrak diagnostics\n"))
+            assertTrue(picked.readText().endsWith("Refreshing the libraries failed with HTTP 502\n"))
+            context.contentResolver.openInputStream(copy)!!.use { assertEquals(picked.readText(), it.reader().readText()) }
+            assertEquals("${context.packageName}.diagnostics", copy.authority)
+            assertEquals("text/plain", context.contentResolver.getType(copy))
+            assertEquals(repository().reportFileName(), copy.lastPathSegment)
+        }
+
+    @Test
+    fun `a report that can't be saved says so, and the log doesn't name the folder`() =
+        runTest(dispatcher) {
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                assertNull(repository().saveReport(uriOf(File(documents("Private folder"), "report.log"))))
+            } finally {
+                Timber.uproot(logged)
+            }
+            assertEquals("Saving the diagnostics report failed: FileNotFoundException", logged.entries.single().message)
+            assertNull(logged.entries.single().throwable)
+        }
+
+    /** A file of the folder that stands in for those the system's file picker offers. */
+    private fun documents(name: String): File {
+        Robolectric.buildContentProvider(DocumentsProvider::class.java).create("documents")
+        return File(context.filesDir, name)
+    }
+
+    private fun uriOf(file: File): String =
+        Uri
+            .Builder()
+            .scheme("content")
+            .authority("documents")
+            .appendPath(file.path)
+            .toString()
+
+    class DocumentsProvider : ContentProvider() {
+        override fun openFile(
+            uri: Uri,
+            mode: String,
+        ): ParcelFileDescriptor = ParcelFileDescriptor.open(File(uri.lastPathSegment!!), ParcelFileDescriptor.parseMode(mode))
+
+        override fun onCreate() = true
+
+        override fun getType(uri: Uri) = null
+
+        override fun query(
+            uri: Uri,
+            projection: Array<String>?,
+            selection: String?,
+            selectionArgs: Array<String>?,
+            sortOrder: String?,
+        ) = null
+
+        override fun insert(
+            uri: Uri,
+            values: ContentValues?,
+        ) = null
+
+        override fun update(
+            uri: Uri,
+            values: ContentValues?,
+            selection: String?,
+            selectionArgs: Array<String>?,
+        ) = 0
+
+        override fun delete(
+            uri: Uri,
+            selection: String?,
+            selectionArgs: Array<String>?,
+        ) = 0
+    }
 
     @Test
     fun `the environment names this build and this device`() {

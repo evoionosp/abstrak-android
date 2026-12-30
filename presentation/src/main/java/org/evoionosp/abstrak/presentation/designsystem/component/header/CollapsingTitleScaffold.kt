@@ -1,4 +1,4 @@
-package org.evoionosp.abstrak.presentation.settings
+package org.evoionosp.abstrak.presentation.designsystem.component.header
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,24 +11,18 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import org.evoionosp.abstrak.presentation.designsystem.component.header.CollapsingTitleBarHeight
-import org.evoionosp.abstrak.presentation.designsystem.component.header.CollapsingTitleHeader
-import org.evoionosp.abstrak.presentation.designsystem.component.header.CollapsingTitleHeaderMaxHeight
-import org.evoionosp.abstrak.presentation.designsystem.component.header.rememberCollapsingHeaderState
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakSpacing
 import org.evoionosp.abstrak.presentation.designsystem.theme.screenBackgroundBrush
 
+/** A page under the root tabs: a back button and a large title that shrinks into the bar as the list scrolls. */
 @Composable
-internal fun SettingsScaffold(
+fun CollapsingTitleScaffold(
     title: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -72,25 +66,4 @@ internal fun SettingsScaffold(
             onBack = onBack,
         )
     }
-}
-
-@Composable
-internal fun SettingsIntro(
-    text: String,
-    modifier: Modifier = Modifier,
-) {
-    SettingsIntro(text = AnnotatedString(text), modifier = modifier)
-}
-
-@Composable
-internal fun SettingsIntro(
-    text: AnnotatedString,
-    modifier: Modifier = Modifier,
-) {
-    Text(
-        text = text,
-        modifier = modifier,
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 }

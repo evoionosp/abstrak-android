@@ -7,6 +7,7 @@ import org.evoionosp.abstrak.domain.session.LogoutStepFailure
 import org.evoionosp.abstrak.domain.session.PlayerLogoutHandler
 import org.evoionosp.abstrak.domain.session.SessionChangeLock
 import org.evoionosp.abstrak.domain.session.SessionStore
+import org.evoionosp.abstrak.domain.stats.sync.PendingListeningFlusher
 
 class LogoutUserUseCase
     @Inject
@@ -14,6 +15,7 @@ class LogoutUserUseCase
         private val playerLogoutHandler: PlayerLogoutHandler,
         private val sessionStore: SessionStore,
         private val pendingBookmarksFlusher: PendingBookmarksFlusher,
+        private val pendingListeningFlusher: PendingListeningFlusher,
         private val clearAccountData: ClearAccountDataUseCase,
         private val sessionChangeLock: SessionChangeLock,
     ) {
@@ -22,6 +24,7 @@ class LogoutUserUseCase
                 val failures = mutableListOf<LogoutStepFailure>()
                 runStep(LogoutStep.STOP_PLAYBACK, failures) { playerLogoutHandler.onLogout() }
                 runStep(LogoutStep.SEND_BOOKMARKS, failures) { pendingBookmarksFlusher.flush() }
+                runStep(LogoutStep.SEND_LISTENING, failures) { pendingListeningFlusher.flush() }
                 runStep(LogoutStep.CLEAR_SESSION, failures) { sessionStore.clearSession() }
                 val notCleared = clearAccountData()
                 failures += notCleared

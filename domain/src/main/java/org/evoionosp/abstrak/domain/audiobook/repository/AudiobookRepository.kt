@@ -33,6 +33,9 @@ interface AudiobookRepository {
     /** The books the device's records say were started or finished, of any library. */
     fun observeStartedBooks(): Flow<Set<String>>
 
+    /** Those of them that were finished. */
+    fun observeFinishedBooks(): Flow<Set<String>>
+
     suspend fun refreshAudiobookDetail(
         baseUrl: String,
         accessToken: String,

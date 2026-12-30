@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -59,12 +60,16 @@ import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
+import org.evoionosp.abstrak.domain.stats.model.ListeningHistory
+import org.evoionosp.abstrak.domain.stats.repository.ListeningStatsRepository
+import org.evoionosp.abstrak.domain.stats.sync.PendingListeningFlusher
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeConnectivityObserver
 import org.evoionosp.abstrak.domain.testing.FakeDownloadRepository
 import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
 import org.evoionosp.abstrak.domain.testing.FakeLibraryRepository
+import org.evoionosp.abstrak.domain.testing.FakeListeningStatsRepository
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.evoionosp.abstrak.domain.testing.testAudiobook
 import org.evoionosp.abstrak.domain.time.WallClock
@@ -78,6 +83,7 @@ import org.evoionosp.abstrak.presentation.ui.download.DownloadedBooksSnapshot
 import org.evoionosp.abstrak.presentation.ui.message.ShownErrors
 import org.evoionosp.abstrak.presentation.ui.nowplaying.NowPlayingReadiness
 import org.evoionosp.abstrak.presentation.ui.state.ScreenState
+import org.evoionosp.abstrak.presentation.ui.stats.ListeningSnapshot
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -95,6 +101,7 @@ class SplashViewModelTest {
     private val settings = FakeAppSettingsStore()
     private val connectivity = FakeConnectivityObserver(initiallyConnected = true)
     private val audiobooks = FakeAudiobookRepository()
+    private var listening: ListeningStatsRepository = FakeListeningStatsRepository()
     private val tracker = CatalogRefreshTracker()
     private var downloads: DownloadRepository = FakeDownloadRepository()
     private val main = AudiobookLibrary(id = "lib-1", name = "Main", isSelected = true)
@@ -156,6 +163,37 @@ class SplashViewModelTest {
             assertEquals(StartupState.Starting, viewModel.uiState.value.startup)
             advanceTimeBy(2)
             assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+        }
+
+    @Test
+    fun `the splash waits for the listening on Home's card, none included, but no longer than its budget`() =
+        runTest(dispatcher) {
+            audiobooks.setAudiobooks("lib-1", listOf(testAudiobook("dune")))
+            audiobooks.setSyncStatus("lib-1", SyncStatus.Success(lastSyncedAtMillis = 1L))
+            val read = CompletableDeferred<Unit>()
+            val device = listening
+            listening =
+                object : ListeningStatsRepository by device {
+                    override fun observeHistory() = device.observeHistory().onStart { read.await() }
+                }
+            val session = session()
+            val viewModel = startup(FakeSessionStore(session), cachedLibrary())
+            viewModel.onThemeLoaded()
+            advanceTimeBy(1_000)
+            assertEquals(StartupState.Starting, viewModel.uiState.value.startup)
+            read.complete(Unit)
+            runCurrent()
+            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            listening =
+                object : ListeningStatsRepository by device {
+                    override fun observeHistory() = flow<ListeningHistory?> { awaitCancellation() }
+                }
+            val slow = startup(FakeSessionStore(session), cachedLibrary())
+            slow.onThemeLoaded()
+            advanceTimeBy(STARTUP_BUDGET_MILLIS - 1)
+            assertEquals(StartupState.Starting, slow.uiState.value.startup)
+            advanceTimeBy(2)
+            assertEquals(StartupState.Ready(session), slow.uiState.value.startup)
         }
 
     @Test
@@ -554,7 +592,7 @@ class SplashViewModelTest {
         val device = UnconfinedTestDispatcher(testScheduler)
         snapshot =
             HomeShelvesSnapshot(
-                ObserveHomeShelvesUseCase(sessions, libraries, audiobooks, connectivity, tracker, WallClock.System),
+                ObserveHomeShelvesUseCase(sessions, libraries, audiobooks, connectivity, tracker, settings, WallClock.System),
                 CoroutineScope(backgroundScope.coroutineContext + device),
                 device,
             )
@@ -563,6 +601,7 @@ class SplashViewModelTest {
             logoutUserUseCase = logoutUseCase(sessions, playerLogoutHandler, logoutDownloadStore),
             refreshHomeCatalogUseCase = refresh(sessions, libraries, auth),
             homeShelves = snapshot,
+            listening = ListeningSnapshot(listening, CoroutineScope(backgroundScope.coroutineContext + device)),
             catalogAvailability =
                 CatalogAvailabilitySource(
                     connectivity,
@@ -685,6 +724,7 @@ private fun logoutUseCase(
     playerLogoutHandler = playerLogoutHandler,
     sessionStore = sessions,
     pendingBookmarksFlusher = PendingBookmarksFlusher { },
+    pendingListeningFlusher = PendingListeningFlusher { },
     sessionChangeLock = SessionChangeLock(),
     clearAccountData =
         ClearAccountDataUseCase(downloadStore, CoverArtCache { }, LocalCatalogCleaner { }, AccountDataLock(), FakeLastBookStore()),

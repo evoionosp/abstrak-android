@@ -271,7 +271,7 @@ class TabsFirstFrameTest {
         AppSettingsSnapshot(settings, background).also { snapshot -> pumpUntil { snapshot.settings.value != null } }
 
     private fun observeHomeShelves() =
-        ObserveHomeShelvesUseCase(sessions, libraries, audiobooks, connectivity, CatalogRefreshTracker(), WallClock.System)
+        ObserveHomeShelvesUseCase(sessions, libraries, audiobooks, connectivity, CatalogRefreshTracker(), settings, WallClock.System)
 
     private fun seedLibrary() =
         runBlocking {

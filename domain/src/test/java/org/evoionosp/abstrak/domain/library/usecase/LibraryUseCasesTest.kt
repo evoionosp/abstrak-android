@@ -1,8 +1,11 @@
 package org.evoionosp.abstrak.domain.library.usecase
 import app.cash.turbine.test
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.domain.catalog.model.LibraryView
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.settings.AppSettings
+import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
 import org.evoionosp.abstrak.domain.testing.FakeLibraryRepository
 import org.evoionosp.abstrak.domain.testing.testLibrary
 import org.junit.Assert.assertEquals
@@ -43,16 +46,19 @@ class LibraryUseCasesTest {
         }
 
     @Test
-    fun `select library updates the selection`() =
+    fun `select library updates the selection, and shows the finished books again`() =
         runTest {
             val repository =
                 FakeLibraryRepository(
                     libraries = listOf(testLibrary(isSelected = true), testLibrary(id = "lib-2")),
                     selectedLibrary = testLibrary(isSelected = true),
                 )
-            val result = SelectLibraryUseCase(repository)("lib-2")
+            val view = LibraryView(asList = true, finishedHiddenIn = "lib-1", groupBySeries = true)
+            val settings = FakeAppSettingsStore(AppSettings(libraryView = view))
+            val result = SelectLibraryUseCase(repository, settings)("lib-2")
             assertEquals(DomainResult.Success(Unit), result)
             assertEquals("lib-2", repository.selectedLibraryFlow.value?.id)
+            assertEquals(view.copy(finishedHiddenIn = null), settings.state.value.libraryView)
         }
 
     @Test
@@ -64,9 +70,11 @@ class LibraryUseCasesTest {
                     selectedLibrary = testLibrary(isSelected = true),
                     selectResultOverride = DomainResult.Failure(CatalogError.AUTH),
                 )
+            val settings = FakeAppSettingsStore(AppSettings(libraryView = LibraryView(finishedHiddenIn = "lib-1")))
             assertEquals(
                 DomainResult.Failure(CatalogError.AUTH),
-                SelectLibraryUseCase(repository)("lib-1"),
+                SelectLibraryUseCase(repository, settings)("lib-1"),
             )
+            assertEquals("lib-1", settings.state.value.libraryView.finishedHiddenIn)
         }
 }

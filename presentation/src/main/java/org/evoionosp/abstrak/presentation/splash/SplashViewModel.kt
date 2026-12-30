@@ -33,12 +33,13 @@ import org.evoionosp.abstrak.presentation.ui.catalog.HomeShelvesSnapshot
 import org.evoionosp.abstrak.presentation.ui.message.ShownErrors
 import org.evoionosp.abstrak.presentation.ui.nowplaying.NowPlayingReadiness
 import org.evoionosp.abstrak.presentation.ui.state.ScreenState
+import org.evoionosp.abstrak.presentation.ui.stats.ListeningSnapshot
 import timber.log.Timber
 
 /**
  * The startup state machine. It reads only what is on the device, the session (never refreshed here), the theme,
- * Home's shelves, what can play offline, and the last book coming back with what the mini player draws of it, for at
- * most [STARTUP_BUDGET_MILLIS], then routes. The token refresh and any sync run in the background
+ * Home's shelves and listening, what can play offline, and the last book coming back with what the mini player draws of
+ * it, for at most [STARTUP_BUDGET_MILLIS], then routes. The token refresh and any sync run in the background
  * (CatalogSyncCoordinator), and nothing here waits for them.
  */
 @HiltViewModel
@@ -49,6 +50,7 @@ class SplashViewModel
         private val logoutUserUseCase: LogoutUserUseCase,
         private val refreshHomeCatalogUseCase: RefreshHomeCatalogUseCase,
         private val homeShelves: HomeShelvesSnapshot,
+        private val listening: ListeningSnapshot,
         private val catalogAvailability: CatalogAvailabilitySource,
         private val appSettingsStore: AppSettingsStore,
         private val connectivityObserver: ConnectivityObserver,
@@ -126,14 +128,15 @@ class SplashViewModel
         }
 
         /**
-         * Waits, for at most the budget, for this sign-in's shelves, what can play offline, the theme and this sign-in's
-         * last book coming back, with what the mini player draws of it, so Home's first frame has the mini player in
-         * full, after a sign-in too; then follows the shelves. Only a device with no library and no way to load one now
-         * leaves Home, for the startup error.
+         * Waits, for at most the budget, for this sign-in's shelves and listening, what can play offline, the theme and
+         * its last book coming back, with what the mini player draws of it, so Home's first frame has the mini player
+         * in full, after a sign-in too; then follows the shelves. Only a device with no library and no way to load one
+         * now leaves Home, for the startup error.
          */
         private suspend fun start(signInKey: String) {
             withTimeoutOrNull(STARTUP_BUDGET_MILLIS) {
                 homeShelves.shelves.first { it?.signInKey == signInKey }
+                listening.history.first { it != ScreenState.Loading }
                 catalogAvailability.availability.first { it.isKnown }
                 themeLoaded.first { it }
                 lastBookRestore.awaitLastBook(signInKey)

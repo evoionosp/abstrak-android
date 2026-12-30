@@ -11,8 +11,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
-import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.automirrored.rounded.Rule
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,22 +39,27 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.button.TonalCircleIconButton
 import org.evoionosp.abstrak.presentation.designsystem.component.header.SectionHeader
+import org.evoionosp.abstrak.presentation.designsystem.component.state.EmptyState
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakSpacing
 import org.evoionosp.abstrak.presentation.home.CatalogEffects
 import org.evoionosp.abstrak.presentation.home.HomeUiState
 import org.evoionosp.abstrak.presentation.home.HomeViewModel
+import org.evoionosp.abstrak.presentation.library.components.LibraryOptionsSheet
 import org.evoionosp.abstrak.presentation.library.components.LibraryPicker
 import org.evoionosp.abstrak.presentation.library.components.LibraryStats
+import org.evoionosp.abstrak.presentation.library.components.SeriesHeader
 import org.evoionosp.abstrak.presentation.ui.catalog.AudiobookCardPlaceholder
 import org.evoionosp.abstrak.presentation.ui.catalog.AudiobookGridCard
 import org.evoionosp.abstrak.presentation.ui.catalog.AudiobookListCard
 import org.evoionosp.abstrak.presentation.ui.catalog.AudiobookRowPlaceholder
+import org.evoionosp.abstrak.presentation.ui.catalog.BookGroupUiModel
 import org.evoionosp.abstrak.presentation.ui.catalog.CardSubtitle
 import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.catalog.CatalogEmptyState
 import org.evoionosp.abstrak.presentation.ui.catalog.CatalogPlaceholderDefaults
 import org.evoionosp.abstrak.presentation.ui.catalog.LibraryNotSynced
 import org.evoionosp.abstrak.presentation.ui.catalog.LibraryShelves
+import org.evoionosp.abstrak.presentation.ui.catalog.LibraryViewAction
 import org.evoionosp.abstrak.presentation.ui.catalog.LinePlaceholder
 import org.evoionosp.abstrak.presentation.ui.catalog.LocalCatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.catalog.RootHeader
@@ -85,16 +89,14 @@ fun LibraryRoute(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var isGridView by rememberSaveable { mutableStateOf(true) }
     CatalogEffects(viewModel = viewModel, onSessionExpired = onSessionExpired)
     LibraryScreen(
         state = state,
-        isGridView = isGridView,
         bottomBarPadding = bottomBarPadding,
         nowMillis = rememberCurrentTimeMillis(),
         onRefresh = viewModel::refresh,
         onLibrarySelected = viewModel::onLibrarySelected,
-        onToggleLayout = { isGridView = !isGridView },
+        onViewAction = viewModel::changeLibraryView,
         onOfflineModeChange = viewModel::setOfflineMode,
         onOpenProfile = onOpenProfile,
         onOpenAudiobook = rememberCatalogBookClick(onOpenAudiobook),
@@ -106,12 +108,11 @@ fun LibraryRoute(
 @Composable
 fun LibraryScreen(
     state: HomeUiState,
-    isGridView: Boolean,
     bottomBarPadding: Dp,
     nowMillis: Long,
     onRefresh: () -> Unit,
     onLibrarySelected: (String) -> Unit,
-    onToggleLayout: () -> Unit,
+    onViewAction: (LibraryViewAction) -> Unit,
     onOfflineModeChange: (Boolean) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenAudiobook: (AudiobookUiModel) -> Unit,
@@ -127,6 +128,18 @@ fun LibraryScreen(
             isOfflineMode = state.isOfflineMode,
             onOfflineModeChange = onOfflineModeChange,
             onDismiss = { showSyncSheet = false },
+        )
+    }
+    val isGridView = !state.libraryView.asList
+    var showOptions by rememberSaveable { mutableStateOf(false) }
+    if (showOptions) {
+        LibraryOptionsSheet(
+            showAsList = state.libraryView.asList,
+            hideFinished = state.isHidingFinished,
+            groupBySeries = state.libraryView.groupBySeries,
+            sort = state.libraryView.sort,
+            onAction = onViewAction,
+            onDismiss = { showOptions = false },
         )
     }
     RootScreenSurface(modifier = modifier) {
@@ -175,9 +188,11 @@ fun LibraryScreen(
                         }
                     }
                 }
+                // the pill's tap area already leaves room under it
+                val firstSectionPadding = if (syncModel == null) SectionTopPadding else 0.dp
                 when (val content = state.content) {
                     ScreenState.Loading -> {
-                        booksPlaceholder(isGridView = isGridView)
+                        booksPlaceholder(isGridView = isGridView, topPadding = firstSectionPadding)
                     }
 
                     ScreenState.Empty -> {
@@ -209,8 +224,9 @@ fun LibraryScreen(
                         shelves(
                             shelves = content.value,
                             isGridView = isGridView,
+                            firstSectionPadding = firstSectionPadding,
                             availability = availability,
-                            onToggleLayout = onToggleLayout,
+                            onOpenOptions = { showOptions = true },
                             onOpenAudiobook = onOpenAudiobook,
                         )
                     }
@@ -223,27 +239,35 @@ fun LibraryScreen(
 private fun LazyGridScope.shelves(
     shelves: LibraryShelves,
     isGridView: Boolean,
+    firstSectionPadding: Dp,
     availability: CatalogAvailability,
-    onToggleLayout: () -> Unit,
+    onOpenOptions: () -> Unit,
     onOpenAudiobook: (AudiobookUiModel) -> Unit,
 ) {
     val showAudiobooks = shelves.audiobooks.isNotEmpty() || shelves.ebooks.isEmpty()
     if (showAudiobooks) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             SectionHeader(
-                modifier = Modifier.padding(top = SectionTopPadding),
+                modifier = Modifier.padding(top = firstSectionPadding),
                 title = stringResource(R.string.library_audiobooks),
                 subtitle =
-                    pluralStringResource(
-                        R.plurals.library_audiobooks_count,
-                        shelves.audiobooks.size,
-                        shelves.audiobooks.size,
-                    ),
-                trailing = { LayoutToggle(isGridView = isGridView, onClick = onToggleLayout) },
+                    shelves.audiobooks.bookCount().let {
+                        pluralStringResource(R.plurals.library_audiobooks_count, it, it)
+                    },
+                trailing = { OptionsButton(onClick = onOpenOptions) },
             )
         }
+        if (shelves.audiobooks.isEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                EmptyState(
+                    title = stringResource(R.string.library_all_finished),
+                    subtitle = stringResource(R.string.library_all_finished_hint),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                )
+            }
+        }
         books(
-            books = shelves.audiobooks,
+            groups = shelves.audiobooks,
             isGridView = isGridView,
             availability = availability,
             onClick = onOpenAudiobook,
@@ -252,24 +276,20 @@ private fun LazyGridScope.shelves(
     if (shelves.ebooks.isNotEmpty()) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             SectionHeader(
-                modifier = Modifier.padding(top = SectionTopPadding),
+                modifier = Modifier.padding(top = if (showAudiobooks) SectionTopPadding else firstSectionPadding),
                 title = stringResource(R.string.library_books),
                 subtitle =
-                    pluralStringResource(
-                        R.plurals.library_books_count,
-                        shelves.ebooks.size,
-                        shelves.ebooks.size,
-                    ),
+                    shelves.ebooks.bookCount().let { pluralStringResource(R.plurals.library_books_count, it, it) },
                 trailing =
                     if (showAudiobooks) {
                         null
                     } else {
-                        { LayoutToggle(isGridView = isGridView, onClick = onToggleLayout) }
+                        { OptionsButton(onClick = onOpenOptions) }
                     },
             )
         }
         books(
-            books = shelves.ebooks,
+            groups = shelves.ebooks,
             isGridView = isGridView,
             availability = availability,
             onClick = onOpenAudiobook,
@@ -283,7 +303,7 @@ private fun LazyGridScope.shelves(
     }
     item(span = { GridItemSpan(maxLineSpan) }) {
         LibraryStats(
-            booksCount = shelves.audiobooks.size + shelves.ebooks.size,
+            booksCount = shelves.bookCount,
             authorsCount = shelves.authorCount,
             hoursCount = shelves.durationHours,
             modifier =
@@ -299,7 +319,10 @@ private fun LazyGridScope.shelves(
 }
 
 /** The shapes of the books in the layout they'll come in, under a header TalkBack reads as the loading. */
-private fun LazyGridScope.booksPlaceholder(isGridView: Boolean) {
+private fun LazyGridScope.booksPlaceholder(
+    isGridView: Boolean,
+    topPadding: Dp,
+) {
     item(span = { GridItemSpan(maxLineSpan) }, contentType = "header_placeholder") {
         val loading = stringResource(R.string.catalog_loading)
         val color = CatalogPlaceholderDefaults.color()
@@ -307,7 +330,7 @@ private fun LazyGridScope.booksPlaceholder(isGridView: Boolean) {
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(top = SectionTopPadding)
+                    .padding(top = topPadding)
                     .clearAndSetSemantics { contentDescription = loading },
         ) {
             LinePlaceholder(MaterialTheme.typography.titleLarge, widthFraction = 0.4f, color = color)
@@ -329,15 +352,34 @@ private fun LazyGridScope.booksPlaceholder(isGridView: Boolean) {
     }
 }
 
+/** With their series' names over them, unless none is in a series. */
 private fun LazyGridScope.books(
-    books: List<AudiobookUiModel>,
+    groups: List<BookGroupUiModel>,
+    isGridView: Boolean,
+    availability: CatalogAvailability,
+    onClick: (AudiobookUiModel) -> Unit,
+) {
+    val hasSeries = groups.any { it.series != null }
+    groups.forEach { group ->
+        if (hasSeries) {
+            item(span = { GridItemSpan(maxLineSpan) }, contentType = "series") {
+                SeriesHeader(series = group.series, bookCount = group.books.size)
+            }
+        }
+        books(group, isGridView, availability, onClick)
+    }
+}
+
+private fun LazyGridScope.books(
+    group: BookGroupUiModel,
     isGridView: Boolean,
     availability: CatalogAvailability,
     onClick: (AudiobookUiModel) -> Unit,
 ) {
     items(
-        items = books,
-        key = { it.id },
+        items = group.books,
+        // a book in two series is there twice
+        key = { "${group.series.orEmpty()}/${it.id}" },
         span = { GridItemSpan(if (isGridView) 1 else maxLineSpan) },
         contentType = { if (isGridView) "tile" else "row" },
     ) { audiobook ->
@@ -358,22 +400,13 @@ private fun LazyGridScope.books(
     }
 }
 
+private fun List<BookGroupUiModel>.bookCount(): Int = flatMap { it.books }.distinctBy { it.id }.size
+
 @Composable
-private fun LayoutToggle(
-    isGridView: Boolean,
-    onClick: () -> Unit,
-) {
+private fun OptionsButton(onClick: () -> Unit) {
     TonalCircleIconButton(
-        imageVector =
-            if (isGridView) {
-                Icons.AutoMirrored.Rounded.FormatListBulleted
-            } else {
-                Icons.Rounded.GridView
-            },
-        contentDescription =
-            stringResource(
-                if (isGridView) R.string.library_show_list else R.string.library_show_grid,
-            ),
+        imageVector = Icons.AutoMirrored.Rounded.Rule,
+        contentDescription = stringResource(R.string.library_options),
         onClick = onClick,
         size = 48.dp,
     )

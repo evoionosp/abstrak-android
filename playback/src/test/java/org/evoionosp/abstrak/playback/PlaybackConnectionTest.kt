@@ -67,6 +67,7 @@ import org.evoionosp.abstrak.domain.download.usecase.DeleteFinishedChapterDownlo
 import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ResolveLocalTracksUseCase
 import org.evoionosp.abstrak.domain.library.model.CatalogError
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionStore
@@ -74,9 +75,13 @@ import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
+import org.evoionosp.abstrak.domain.stats.usecase.RecordListeningUseCase
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
+import org.evoionosp.abstrak.domain.testing.FakeListeningSessionStore
+import org.evoionosp.abstrak.domain.testing.FakeListeningSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
+import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -1926,6 +1931,13 @@ class PlaybackConnectionTest {
                 preparePlayback = prepare,
                 resolveResumePosition = resolveResume,
                 savePlaybackProgress = saveProgress,
+                recordListening =
+                    RecordListeningUseCase(
+                        FakeListeningSessionStore(),
+                        FakeListeningSyncScheduler(),
+                        FakeSessionStore(null),
+                        AccountDataLock(),
+                    ),
                 controllerConnector = connector,
                 connectionScope = scope,
                 observeSessionUseCase = observeSession,

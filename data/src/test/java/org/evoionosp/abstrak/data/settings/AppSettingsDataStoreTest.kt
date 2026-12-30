@@ -2,7 +2,10 @@ package org.evoionosp.abstrak.data.settings
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.cash.turbine.test
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.domain.catalog.model.LibrarySort
+import org.evoionosp.abstrak.domain.catalog.model.LibraryView
 import org.evoionosp.abstrak.domain.settings.AppIcon
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.junit.After
@@ -36,6 +39,7 @@ class AppSettingsDataStoreTest {
             store.setUseWavySeekBar(true)
             store.setSkipBackwardSeconds(AppSettings.DEFAULT_SKIP_BACKWARD_SECONDS)
             store.setSkipForwardSeconds(AppSettings.DEFAULT_SKIP_FORWARD_SECONDS)
+            store.updateLibraryView { LibraryView() }
         }
 
     @Test
@@ -44,6 +48,17 @@ class AppSettingsDataStoreTest {
             store.settings.test {
                 assertEquals(AppSettings(), awaitItem())
             }
+        }
+
+    @Test
+    fun `how the library is shown is kept, a change at a time`() =
+        runTest {
+            store.updateLibraryView { it.copy(asList = true, finishedHiddenIn = "lib-1") }
+            store.updateLibraryView { it.copy(groupBySeries = true, sort = LibrarySort(LibrarySort.By.UPDATED, isDescending = true)) }
+            val kept = LibraryView(true, "lib-1", true, LibrarySort(LibrarySort.By.UPDATED, isDescending = true))
+            assertEquals(kept, AppSettingsDataStore(context).settings.first().libraryView)
+            store.updateLibraryView { it.copy(finishedHiddenIn = null) }
+            assertEquals(kept.copy(finishedHiddenIn = null), store.settings.first().libraryView)
         }
 
     @Test

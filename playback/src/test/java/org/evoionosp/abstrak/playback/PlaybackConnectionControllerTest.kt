@@ -27,12 +27,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
@@ -52,14 +54,18 @@ import org.evoionosp.abstrak.domain.download.usecase.DeleteFinishedChapterDownlo
 import org.evoionosp.abstrak.domain.download.usecase.DeleteFinishedChapterDownloadsUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ResolveLocalTracksUseCase
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
+import org.evoionosp.abstrak.domain.stats.usecase.RecordListeningUseCase
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
+import org.evoionosp.abstrak.domain.testing.FakeListeningSessionStore
+import org.evoionosp.abstrak.domain.testing.FakeListeningSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.junit.After
@@ -93,6 +99,8 @@ class PlaybackConnectionControllerTest {
     private val sessions = MutableStateFlow<LoginSession?>(signedIn)
     private val resolveResume = mockk<ResolveResumePositionUseCase>()
     private val lastBook = FakeLastBookStore()
+    private val listeningStore = FakeListeningSessionStore()
+    private val listeningSync = FakeListeningSyncScheduler()
     private val catalog = FakeAudiobookRepository()
     private val streamHealth = StreamHealth(scope)
     private var nowMs = 1_000_000L
@@ -146,6 +154,53 @@ class PlaybackConnectionControllerTest {
         idle()
         assertEquals(false, player.playWhenReady)
         coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `the time listened is kept as the book plays, at any speed, and a pause ends nothing yet`() {
+        val before = listened()
+        controller.setPlaybackSpeed(2f)
+        idleFor(Duration.ofSeconds(20))
+        connection.pause()
+        idleFor(Duration.ofSeconds(2))
+        assertEquals(20.0, (listened() - before) / 1_000.0, 1.5)
+        assertEquals("book-1", listening().single().audiobookId)
+        assertEquals(1, listeningSync.scheduledAfterPause)
+        assertEquals(0, listeningSync.scheduled)
+    }
+
+    @Test
+    fun `a seek isn't listening`() {
+        val before = listened()
+        connection.seekToBookSeconds(250.0)
+        idleFor(Duration.ofSeconds(10))
+        connection.pause()
+        idleFor(Duration.ofSeconds(2))
+        assertEquals(10.0, (listened() - before) / 1_000.0, 1.5)
+        assertEquals(1, listening().size)
+    }
+
+    @Test
+    fun `another book ends the first one's listening, and stopping ends the second's`() {
+        connection.playAudiobook(oneFileBook)
+        idleUntil { connection.playbackState.value.let { it.audiobook?.id == "book-2" && !it.isPreparing } }
+        assertEquals(1, listeningSync.scheduled)
+        // the controller tells the old book's place for a few seconds more
+        idleFor(Duration.ofSeconds(20))
+        connection.stopPlayback()
+        idle()
+        assertEquals(2, listeningSync.scheduled)
+        assertEquals(listOf("book-1", "book-2"), listening().map { it.audiobookId })
+    }
+
+    @Test
+    fun `a sign-out keeps the last of the listening before the player stops`() {
+        idleFor(Duration.ofSeconds(8))
+        val before = listened()
+        val stopping = scope.async { connection.stopForLogout() }
+        idleUntil { stopping.isCompleted }
+        assertTrue(listened() - before >= 5_000L)
+        assertEquals(1, listeningSync.scheduled)
     }
 
     @Test
@@ -1130,6 +1185,10 @@ class PlaybackConnectionControllerTest {
         check(condition()) { "still waiting" }
     }
 
+    private fun listening() = runBlocking { listeningStore.getAll() }
+
+    private fun listened() = listening().sumOf { it.listenedMillis }
+
     private fun connection(): PlaybackConnection {
         coEvery { getValidSession() } coAnswers { sessions.value }
         val prepare = mockk<PreparePlaybackUseCase>()
@@ -1159,6 +1218,8 @@ class PlaybackConnectionControllerTest {
             preparePlayback = prepare,
             resolveResumePosition = resolveResume,
             savePlaybackProgress = saveProgress,
+            recordListening =
+                RecordListeningUseCase(listeningStore, listeningSync, FakeSessionStore(signedIn), AccountDataLock()),
             controllerConnector =
                 object : MediaControllerConnector {
                     override suspend fun connect(onDisconnected: () -> Unit): Player = controller
@@ -1298,7 +1359,11 @@ class PlaybackConnectionControllerTest {
         }
 
         override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters) =
-            change { setPlaybackParameters(playbackParameters) }
+            change {
+                // from where it is now, at the new speed
+                setContentPositionMs(state.contentPositionMsSupplier.get())
+                setPlaybackParameters(playbackParameters)
+            }
 
         fun stopAndPause() {
             state =

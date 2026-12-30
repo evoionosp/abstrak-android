@@ -7,9 +7,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -21,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
@@ -32,7 +29,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.presentation.bookdetails.rememberBookDetailsOpener
-import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.AbstrakSnackbar
 import org.evoionosp.abstrak.presentation.permissions.LocalNetworkPermissionEffect
 import org.evoionosp.abstrak.presentation.permissions.LocalNetworkPermissionViewModel
 import org.evoionosp.abstrak.presentation.permissions.RequestNotificationPermissionEffect
@@ -211,20 +207,15 @@ fun AbstrakApp(
                     },
                 )
                 val navigationBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                SnackbarHost(
+                AppSnackbarHost(
                     hostState = snackbarHostState,
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(
-                                bottom =
-                                    when {
-                                        playingAudiobook == null -> bottomInsetDp
-                                        isNowPlayingExpanded -> navigationBarHeight
-                                        else -> bottomInsetDp + miniHeight + MINI_BOTTOM_GAP
-                                    },
-                            ),
-                    snackbar = { AbstrakSnackbar(it) },
+                    bottomInset =
+                        when {
+                            playingAudiobook == null -> bottomInsetDp
+                            isNowPlayingExpanded -> navigationBarHeight
+                            else -> bottomInsetDp + miniHeight + MINI_BOTTOM_GAP
+                        },
+                    overMiniPlayer = playingAudiobook != null && !isNowPlayingExpanded,
                 )
             }
         }

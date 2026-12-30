@@ -235,6 +235,7 @@ class HomeShelfHeightTest {
                         onOpenAudiobook = {},
                         onPlayAudiobook = {},
                         onLibrarySelected = {},
+                        onOpenStats = {},
                     )
                 }
             }

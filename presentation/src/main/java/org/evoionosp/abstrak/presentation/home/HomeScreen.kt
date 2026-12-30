@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.evoionosp.abstrak.domain.stats.model.ListeningStats
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakSpacing
 import org.evoionosp.abstrak.presentation.designsystem.theme.screenBackgroundBrush
@@ -38,6 +39,7 @@ import org.evoionosp.abstrak.presentation.home.components.PlaceholderSectionCard
 import org.evoionosp.abstrak.presentation.home.components.SectionBlock
 import org.evoionosp.abstrak.presentation.home.components.SectionList
 import org.evoionosp.abstrak.presentation.home.components.ShelvesPlaceholder
+import org.evoionosp.abstrak.presentation.home.components.StatsCard
 import org.evoionosp.abstrak.presentation.ui.catalog.CardSubtitle
 import org.evoionosp.abstrak.presentation.ui.catalog.CatalogEmptyState
 import org.evoionosp.abstrak.presentation.ui.catalog.LibraryNotSynced
@@ -48,6 +50,7 @@ import org.evoionosp.abstrak.presentation.ui.catalog.rememberCatalogBookClick
 import org.evoionosp.abstrak.presentation.ui.catalog.rememberCatalogBookPlay
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 import org.evoionosp.abstrak.presentation.ui.state.ScreenState
+import org.evoionosp.abstrak.presentation.ui.stats.rememberListeningStats
 import org.evoionosp.abstrak.presentation.ui.sync.LibrarySyncIconButton
 import org.evoionosp.abstrak.presentation.ui.sync.LibrarySyncSheet
 import org.evoionosp.abstrak.presentation.ui.sync.SyncIndicator
@@ -60,6 +63,7 @@ fun HomeRoute(
     onSessionExpired: () -> Unit,
     onOpenAudiobook: (AudiobookUiModel) -> Unit,
     onOpenPlayer: () -> Unit,
+    onOpenStats: () -> Unit,
     bottomBarPadding: Dp,
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = hiltViewModel(),
@@ -84,6 +88,7 @@ fun HomeRoute(
                 onOpenAudiobook = onOpenAudiobook,
             ),
         onLibrarySelected = viewModel::onLibrarySelected,
+        onOpenStats = onOpenStats,
         modifier = modifier,
     )
 }
@@ -100,8 +105,10 @@ fun HomeScreen(
     onOpenAudiobook: (AudiobookUiModel) -> Unit,
     onPlayAudiobook: (AudiobookUiModel) -> Unit,
     onLibrarySelected: (String) -> Unit,
+    onOpenStats: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val stats = rememberListeningStats(state.listening, nowMillis)
     val syncModel = librarySyncStatusModel(state.syncIndicator, LocalCatalogAvailability.current, nowMillis)
     var showSyncSheet by rememberSaveable { mutableStateOf(false) }
     if (showSyncSheet && syncModel != null) {
@@ -206,8 +213,10 @@ fun HomeScreen(
                             key(state.selectedLibraryId) {
                                 Shelves(
                                     shelves = content.value,
+                                    stats = stats,
                                     onOpenAudiobook = onOpenAudiobook,
                                     onPlayAudiobook = onPlayAudiobook,
+                                    onOpenStats = onOpenStats,
                                 )
                             }
                         }
@@ -221,8 +230,10 @@ fun HomeScreen(
 @Composable
 private fun Shelves(
     shelves: LibraryShelves,
+    stats: ListeningStats?,
     onOpenAudiobook: (AudiobookUiModel) -> Unit,
     onPlayAudiobook: (AudiobookUiModel) -> Unit,
+    onOpenStats: () -> Unit,
 ) {
     SectionList {
         SectionBlock(title = stringResource(R.string.home_continue_listening)) {
@@ -257,5 +268,6 @@ private fun Shelves(
                 )
             }
         }
+        if (stats != null) StatsCard(stats = stats, onClick = onOpenStats)
     }
 }

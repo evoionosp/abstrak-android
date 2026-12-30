@@ -1,4 +1,6 @@
 package org.evoionosp.abstrak.presentation.home
+import org.evoionosp.abstrak.domain.catalog.model.LibraryView
+import org.evoionosp.abstrak.domain.stats.model.ListeningHistory
 import org.evoionosp.abstrak.presentation.ui.catalog.LibraryShelves
 import org.evoionosp.abstrak.presentation.ui.model.LibraryUiModel
 import org.evoionosp.abstrak.presentation.ui.state.ScreenState
@@ -12,6 +14,12 @@ data class HomeUiState(
     val selectedLibraryName: String? = null,
     val syncIndicator: SyncIndicator = SyncIndicator.Unknown,
     val content: ScreenState<LibraryShelves> = ScreenState.Loading,
+    /** Null while the device has none of the server's. */
+    val listening: ListeningHistory? = null,
+    val libraryView: LibraryView = LibraryView(),
     val isOfflineMode: Boolean = false,
     val isRefreshing: Boolean = false,
-)
+) {
+    val isHidingFinished: Boolean
+        get() = selectedLibraryId != null && libraryView.finishedHiddenIn == selectedLibraryId
+}

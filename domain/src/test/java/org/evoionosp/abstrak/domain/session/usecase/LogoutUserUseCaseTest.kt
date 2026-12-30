@@ -16,6 +16,7 @@ import org.evoionosp.abstrak.domain.session.LogoutStepFailure
 import org.evoionosp.abstrak.domain.session.PlayerLogoutHandler
 import org.evoionosp.abstrak.domain.session.SessionChangeLock
 import org.evoionosp.abstrak.domain.session.SessionStore
+import org.evoionosp.abstrak.domain.stats.sync.PendingListeningFlusher
 import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -86,11 +87,14 @@ class LogoutUserUseCaseTest {
         }
     private val pendingBookmarksFlusher =
         PendingBookmarksFlusher { invocations += LogoutStep.SEND_BOOKMARKS }
+    private val pendingListeningFlusher =
+        PendingListeningFlusher { invocations += LogoutStep.SEND_LISTENING }
     private val useCase =
         LogoutUserUseCase(
             playerLogoutHandler = playerLogoutHandler,
             sessionStore = sessionStore,
             pendingBookmarksFlusher = pendingBookmarksFlusher,
+            pendingListeningFlusher = pendingListeningFlusher,
             sessionChangeLock = SessionChangeLock(),
             clearAccountData =
                 ClearAccountDataUseCase(downloadStore, coverArtCache, localCatalogCleaner, AccountDataLock(), lastBookStore),
@@ -104,6 +108,7 @@ class LogoutUserUseCaseTest {
                 listOf(
                     LogoutStep.STOP_PLAYBACK,
                     LogoutStep.SEND_BOOKMARKS,
+                    LogoutStep.SEND_LISTENING,
                     LogoutStep.CLEAR_SESSION,
                     LogoutStep.DELETE_DOWNLOADS,
                     LogoutStep.CLEAR_COVER_ART_CACHE,

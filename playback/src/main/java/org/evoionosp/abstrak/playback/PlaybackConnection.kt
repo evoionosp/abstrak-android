@@ -76,9 +76,12 @@ import org.evoionosp.abstrak.domain.download.usecase.ResolveLocalTracksUseCase
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.server.localnetwork.LocalNetworkAccess
 import org.evoionosp.abstrak.domain.session.CoverArtCache
+import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
+import org.evoionosp.abstrak.domain.stats.model.Heard
+import org.evoionosp.abstrak.domain.stats.usecase.RecordListeningUseCase
 import timber.log.Timber
 
 interface MediaControllerConnector {
@@ -120,6 +123,7 @@ class PlaybackConnection
         private val preparePlayback: PreparePlaybackUseCase,
         private val resolveResumePosition: ResolveResumePositionUseCase,
         private val savePlaybackProgress: SavePlaybackProgressUseCase,
+        private val recordListening: RecordListeningUseCase,
         private val controllerConnector: MediaControllerConnector,
         private val connectionScope: CoroutineScope,
         private val observeSessionUseCase: ObserveSessionUseCase,
@@ -152,6 +156,7 @@ class PlaybackConnection
         private var currentChapters: List<AudiobookChapter> = emptyList()
         private var currentTracks: List<AudiobookTrack> = emptyList()
         private var currentTotalDurationSeconds: Double = 0.0
+        private var listening: ListeningMeter? = null
         private var secondsSinceServerSave: Int = 0
         private var secondsPlayedSinceLoad: Int = 0
         private var sleepJob: Job? = null
@@ -658,7 +663,7 @@ class PlaybackConnection
                     localTracks,
                     latest.positionSeconds,
                     placeDatedAtMs = latest.placeUpdatedAtMillis,
-                    signInKey = session.signInKey,
+                    session = session,
                 )
             resuming = true
             resumedFrom = latest.place()
@@ -879,7 +884,7 @@ class PlaybackConnection
                     localTracks,
                     startSeconds,
                     placeDatedAtMs,
-                    session.signInKey,
+                    session,
                 )
             controller.setMediaItems(mediaItems, startAt.trackIndex, startAt.offsetMs)
             controller.prepare()
@@ -946,8 +951,10 @@ class PlaybackConnection
             localTracks: Map<Int, String>,
             startSeconds: Double,
             placeDatedAtMs: Long,
-            signInKey: String,
+            session: LoginSession,
         ): List<MediaItem> {
+            endListening()
+            listening = ListeningMeter(session.accountKey, audiobook.libraryId, audiobook.id)
             restored = null
             restoredProgress = null
             restoredJob?.cancel()
@@ -957,7 +964,7 @@ class PlaybackConnection
             lateServerPlace?.cancel()
             longPauseAsk = null
             currentAudiobookId = audiobook.id
-            currentSignInKey = signInKey
+            currentSignInKey = session.signInKey
             currentLibraryId = audiobook.libraryId
             currentChapters = chapters
             currentTracks = tracks
@@ -1424,6 +1431,9 @@ class PlaybackConnection
             try {
                 // the sign-out's flush tries the server even while it's out of reach: there's no later for it
                 SignOutFlush.run { saveCurrentProgressNow() }
+                // recorded before the sign-out sends what's left of it
+                listening?.end()?.let { record(it) }
+                listening = null
             } finally {
                 stopNow()
             }
@@ -1440,6 +1450,7 @@ class PlaybackConnection
             localTracksJob = null
             localTrackPaths = emptyMap()
             loadedAudiobook = null
+            endListening()
             mediaController?.stop()
             mediaController?.clearMediaItems()
             sleepJob?.cancel()
@@ -1824,7 +1835,8 @@ class PlaybackConnection
                 )
             }
             val elapsedMs = nowMs - lastTickAtMs
-            val speed = _playbackState.value.playbackSpeed
+            // the player's own: a car or a watch can change it too
+            val speed = controller.playbackParameters.speed
             markChaptersFinished(
                 calculator.chaptersPlayedThrough(
                     lastTickBookSeconds,
@@ -1839,7 +1851,9 @@ class PlaybackConnection
                 sampledWhileListening =
                     absoluteSeconds > lastTickBookSeconds &&
                     calculator.couldBeListening(lastTickBookSeconds, absoluteSeconds, elapsedMs, speed)
+                if (sampledWhileListening) listening?.heard(lastTickBookSeconds, absoluteSeconds, speed, nowMs)
             }
+            listening?.due(isPlaying = controller.isPlaying)?.let(::recordAsync)
             lastTickBookSeconds = absoluteSeconds
             lastTickAtMs = nowMs
             when (val sleep = _playbackState.value.sleepTimer) {
@@ -1864,6 +1878,26 @@ class PlaybackConnection
                     secondsSinceServerSave = 0
                     saveCurrentProgressAsync()
                 }
+            }
+        }
+
+        /** The loaded book is on its way out of the player: what was heard of it and not recorded yet is recorded. */
+        private fun endListening() {
+            listening?.end()?.let(::recordAsync)
+            listening = null
+        }
+
+        private fun recordAsync(heard: Heard) {
+            connectionScope.launch { record(heard) }
+        }
+
+        private suspend fun record(heard: Heard) {
+            try {
+                recordListening(heard)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Recording the time listened to %s failed", heard.audiobookId)
             }
         }
 

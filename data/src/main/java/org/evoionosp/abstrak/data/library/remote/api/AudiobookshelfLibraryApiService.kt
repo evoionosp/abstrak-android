@@ -8,6 +8,9 @@ import org.evoionosp.abstrak.data.library.remote.dto.MeProgressDto
 import org.evoionosp.abstrak.data.library.remote.dto.MediaProgressDto
 import org.evoionosp.abstrak.data.library.remote.dto.UpdateProgressRequestDto
 import org.evoionosp.abstrak.data.network.LibrarySyncCall
+import org.evoionosp.abstrak.data.stats.remote.dto.ListeningSessionsRequestDto
+import org.evoionosp.abstrak.data.stats.remote.dto.ListeningSessionsResponseDto
+import org.evoionosp.abstrak.data.stats.remote.dto.ListeningStatsDto
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -57,6 +60,18 @@ interface AudiobookshelfLibraryApiService {
     suspend fun meBookmarks(
         @Header("Authorization") authorization: String,
     ): MeBookmarksDto
+
+    @GET("api/me/listening-stats")
+    suspend fun listeningStats(
+        @Header("Authorization") authorization: String,
+    ): ListeningStatsDto
+
+    /** Listening that happened on this device, each session kept once by its id. */
+    @POST("api/session/local-all")
+    suspend fun sendListeningSessions(
+        @Header("Authorization") authorization: String,
+        @Body body: ListeningSessionsRequestDto,
+    ): ListeningSessionsResponseDto
 
     /** Creates a bookmark, or retitles the one the item already has at that time. */
     @POST("api/me/item/{itemId}/bookmark")

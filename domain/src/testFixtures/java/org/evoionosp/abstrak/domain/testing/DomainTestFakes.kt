@@ -17,6 +17,7 @@ import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.audiobook.repository.LastBookStore
 import org.evoionosp.abstrak.domain.audiobook.repository.PendingProgressStore
 import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSyncScheduler
+import org.evoionosp.abstrak.domain.catalog.model.LibraryView
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
 import org.evoionosp.abstrak.domain.download.model.BookDownloadSummary
 import org.evoionosp.abstrak.domain.download.model.DownloadStatus
@@ -158,6 +159,9 @@ class FakeAudiobookRepository(
         deviceProgress
             .map { records -> records.filterValues { it.isFinished || it.currentTimeSeconds > 0.0 }.keys }
             .distinctUntilChanged()
+
+    override fun observeFinishedBooks(): Flow<Set<String>> =
+        deviceProgress.map { records -> records.filterValues { it.isFinished }.keys }.distinctUntilChanged()
 
     override suspend fun refreshAudiobookDetail(
         baseUrl: String,
@@ -498,6 +502,10 @@ class FakeAppSettingsStore(
 
     override suspend fun setMediaButtonsSkipChapters(enabled: Boolean) {
         state.value = state.value.copy(mediaButtonsSkipChapters = enabled)
+    }
+
+    override suspend fun updateLibraryView(change: (LibraryView) -> LibraryView) {
+        state.update { it.copy(libraryView = change(it.libraryView)) }
     }
 }
 

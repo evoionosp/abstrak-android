@@ -12,6 +12,7 @@ import org.evoionosp.abstrak.domain.bookmark.usecase.SchedulePendingBookmarkSync
 import org.evoionosp.abstrak.domain.download.repository.DownloadRepository
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
+import org.evoionosp.abstrak.domain.stats.usecase.SchedulePendingListeningSyncUseCase
 
 /**
  * While collected, offline mode pauses downloads; turning it off resumes them and sends queued changes at once.
@@ -25,6 +26,7 @@ class FollowOfflineModeUseCase
         private val downloadRepository: DownloadRepository,
         private val schedulePendingProgressSyncUseCase: SchedulePendingProgressSyncUseCase,
         private val schedulePendingBookmarkSyncUseCase: SchedulePendingBookmarkSyncUseCase,
+        private val schedulePendingListeningSyncUseCase: SchedulePendingListeningSyncUseCase,
     ) {
         operator fun invoke(): Flow<Unit> = merge(followOfflineMode(), endOfflineModeOnSignOut())
 
@@ -40,6 +42,7 @@ class FollowOfflineModeUseCase
                         downloadRepository.resumeDownloads()
                         schedulePendingProgressSyncUseCase(immediately = true)
                         schedulePendingBookmarkSyncUseCase(immediately = true)
+                        schedulePendingListeningSyncUseCase(immediately = true)
                     }
                 }
 

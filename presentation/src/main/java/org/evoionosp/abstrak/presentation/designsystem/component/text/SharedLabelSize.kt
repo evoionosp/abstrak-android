@@ -1,6 +1,7 @@
 package org.evoionosp.abstrak.presentation.designsystem.component.text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -31,16 +32,7 @@ fun rememberSharedLabelSize(
 ): TextUnit {
     // nothing cached: a font that finishes loading measures the labels anew
     val measurer = rememberTextMeasurer(cacheSize = 0)
-    val fontFamilyResolver = LocalFontFamilyResolver.current
-    val typeface =
-        remember(fontFamilyResolver, style) {
-            fontFamilyResolver.resolve(
-                fontFamily = style.fontFamily,
-                fontWeight = style.fontWeight ?: FontWeight.Normal,
-                fontStyle = style.fontStyle ?: FontStyle.Normal,
-                fontSynthesis = style.fontSynthesis ?: FontSynthesis.All,
-            )
-        }
+    val typeface = rememberTypeface(style)
     val size by remember(labels, roomPx, style, minSize, measurer, typeface) {
         derivedStateOf {
             // read here, so the size follows the font once it has loaded, not the one standing in for it
@@ -51,6 +43,36 @@ fun rememberSharedLabelSize(
         }
     }
     return size
+}
+
+/** How wide the widest of [labels] is on one line in [style], in pixels, to tell whether they have the room. */
+@Composable
+fun rememberWidestLabel(
+    labels: List<String>,
+    style: TextStyle,
+): Int {
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val typeface = rememberTypeface(style)
+    val width by remember(labels, style, measurer, typeface) {
+        derivedStateOf {
+            typeface.value
+            labels.maxOfOrNull { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width } ?: 0
+        }
+    }
+    return width
+}
+
+@Composable
+private fun rememberTypeface(style: TextStyle): State<Any> {
+    val fontFamilyResolver = LocalFontFamilyResolver.current
+    return remember(fontFamilyResolver, style) {
+        fontFamilyResolver.resolve(
+            fontFamily = style.fontFamily,
+            fontWeight = style.fontWeight ?: FontWeight.Normal,
+            fontStyle = style.fontStyle ?: FontStyle.Normal,
+            fontSynthesis = style.fontSynthesis ?: FontSynthesis.All,
+        )
+    }
 }
 
 private fun sharedSize(

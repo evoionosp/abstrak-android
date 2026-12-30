@@ -22,12 +22,16 @@ import org.evoionosp.abstrak.domain.session.LogoutStepFailure
 import org.evoionosp.abstrak.domain.session.PlayerLogoutHandler
 import org.evoionosp.abstrak.domain.session.SessionChangeLock
 import org.evoionosp.abstrak.domain.session.SessionStore
+import org.evoionosp.abstrak.domain.stats.sync.PendingListeningFlusher
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
+import org.evoionosp.abstrak.domain.testing.FakeListeningSessionStore
+import org.evoionosp.abstrak.domain.testing.FakeListeningSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakePendingProgressStore
 import org.evoionosp.abstrak.domain.testing.FakeProgressSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
+import org.evoionosp.abstrak.domain.testing.testListeningSession
 import org.evoionosp.abstrak.domain.testing.testSaveSessionUseCase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -130,7 +134,7 @@ class SessionUseCasesTest {
         }
 
     @Test
-    fun `signing back in sends the progress and bookmarks kept through the expired session at once`() =
+    fun `signing back in sends the progress, bookmarks and listening kept through the expired session at once`() =
         runTest {
             val store = FakeSessionStore(session)
             store.clearSession()
@@ -138,15 +142,20 @@ class SessionUseCasesTest {
             val progressScheduler = FakeProgressSyncScheduler()
             val bookmarks = FakeBookmarkRepository().apply { pendingChanges = true }
             val bookmarkScheduler = FakeBookmarkSyncScheduler()
+            val listening = FakeListeningSessionStore().apply { put(testListeningSession()) }
+            val listeningScheduler = FakeListeningSyncScheduler()
             testSaveSessionUseCase(
                 store,
                 pendingProgressStore = queue,
                 progressSyncScheduler = progressScheduler,
                 bookmarkRepository = bookmarks,
                 bookmarkSyncScheduler = bookmarkScheduler,
+                listeningSessionStore = listening,
+                listeningSyncScheduler = listeningScheduler,
             )(session.copy(accessToken = "fresh-token"))
             assertEquals(1, progressScheduler.scheduleNowCount)
             assertEquals(1, bookmarkScheduler.scheduledNow)
+            assertEquals(1, listeningScheduler.scheduledNow)
         }
 
     @Test
@@ -181,6 +190,7 @@ class SessionUseCasesTest {
                 playerLogoutHandler = PlayerLogoutHandler { },
                 sessionStore = store,
                 pendingBookmarksFlusher = PendingBookmarksFlusher { },
+                pendingListeningFlusher = PendingListeningFlusher { },
                 sessionChangeLock = SessionChangeLock(),
                 clearAccountData =
                     ClearAccountDataUseCase(
@@ -338,6 +348,7 @@ class SessionUseCasesTest {
                 playerLogoutHandler = PlayerLogoutHandler { },
                 sessionStore = store,
                 pendingBookmarksFlusher = PendingBookmarksFlusher { },
+                pendingListeningFlusher = PendingListeningFlusher { },
                 sessionChangeLock = sessionChanges,
                 clearAccountData =
                     ClearAccountDataUseCase(
@@ -374,6 +385,7 @@ class SessionUseCasesTest {
         playerLogoutHandler = PlayerLogoutHandler { },
         sessionStore = sessionStore,
         pendingBookmarksFlusher = PendingBookmarksFlusher { },
+        pendingListeningFlusher = PendingListeningFlusher { },
         sessionChangeLock = SessionChangeLock(),
         clearAccountData =
             ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, LocalCatalogCleaner { }, AccountDataLock(), lastBookStore),
