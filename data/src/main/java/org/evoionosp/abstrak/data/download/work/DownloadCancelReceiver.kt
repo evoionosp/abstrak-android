@@ -3,9 +3,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 class DownloadCancelReceiver : BroadcastReceiver() {
     override fun onReceive(
@@ -21,6 +23,11 @@ class DownloadCancelReceiver : BroadcastReceiver() {
                     .fromApplication(context.applicationContext, DownloadWorkerEntryPoint::class.java)
                     .downloadRepository()
                     .cancelBook(audiobookId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // a cancel that fails leaves the download as it was; it never takes the app down
+                Timber.w(e, "Cancelling the download of %s from its notification failed", audiobookId)
             } finally {
                 pending.finish()
             }

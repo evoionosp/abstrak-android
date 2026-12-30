@@ -4,7 +4,6 @@ import androidx.compose.ui.unit.dp
 internal val MINI_SIDE_PADDING = 8.dp
 internal val MINI_CORNER_RADIUS = 16.dp
 internal val MINI_BOTTOM_GAP = 8.dp
-internal val MINI_FALLBACK_HEIGHT = 64.dp
 internal val MINI_SHADOW_ELEVATION = 8.dp
 internal val MINI_OUTLINE_WIDTH = 1.dp
 internal val FULL_PARALLAX_DISTANCE = 28.dp

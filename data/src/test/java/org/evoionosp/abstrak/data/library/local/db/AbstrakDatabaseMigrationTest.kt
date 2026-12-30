@@ -2,17 +2,20 @@ package org.evoionosp.abstrak.data.library.local.db
 import android.content.Context
 import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
+import android.util.Log
 import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
+import org.evoionosp.abstrak.data.audiobook.local.entity.BookProgressEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.PendingProgressEntity
 import org.evoionosp.abstrak.data.bookmark.local.BookmarkEntity
 import org.evoionosp.abstrak.data.bookmark.local.BookmarkSyncState
 import org.evoionosp.abstrak.data.download.local.entity.TrackDownloadEntity
 import org.evoionosp.abstrak.data.library.local.entity.LibraryEntity
+import org.evoionosp.abstrak.data.test.CapturingTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -22,6 +25,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import timber.log.Timber
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -47,7 +51,40 @@ class AbstrakDatabaseMigrationTest {
             assertEquals(listOf(queuedProgress()), database.pendingProgressDao().getAll())
             assertEquals(listOf(pendingBookmark()), database.bookmarkDao().getAll())
             assertEquals(listOf(download()), database.trackDownloadDao().getAll())
+            assertEquals(listOf(queuedPlace()), database.bookProgressDao().getAll())
             database.close()
+        }
+
+    @Test
+    fun `version 2 keeps each book's progress from the shelf's places and the queued saves, the newer of the two`() =
+        runTest {
+            helper.createDatabase(AbstrakDatabase.NAME, 1).use { db ->
+                db.insertVersion1Rows()
+                db.insertVersion1Progress()
+            }
+            helper.runMigrationsAndValidate(AbstrakDatabase.NAME, 2, true, *AbstrakDatabase.MIGRATIONS.toTypedArray()).use { db ->
+                assertEquals(
+                    listOf(
+                        // its queued save is newer than the shelf's place
+                        queuedPlace(),
+                        // on the shelf only, a book the catalog doesn't have, so of unknown length
+                        BookProgressEntity("book-2", 300.0, null, 0.0, false, null, 1_700_000_500_000L),
+                        // finished on this device, so off the shelf, with its save still queued
+                        BookProgressEntity("book-4", 36_000.0, 36_000.0, 1.0, true, 1_700_000_650_000L, 1_700_000_700_000L),
+                        // the shelf's place is newer than its queued save
+                        BookProgressEntity("book-5", 500.0, null, 0.0, false, null, 1_700_000_900_000L),
+                    ),
+                    db.bookProgressRows(),
+                )
+                assertEquals(0L, db.count("sqlite_master WHERE name = 'continue_listening_items'"))
+                assertEquals(3L, db.count("pending_progress"))
+                assertEquals(1L, db.count("audiobooks"))
+                // when the server last changed or added each book is unknown until the next sync or open reads it
+                assertEquals(1L, db.count("audiobooks WHERE updatedAtMillis IS NULL AND addedAtMillis IS NULL"))
+                assertEquals(1L, db.count("pragma_table_info('audiobook_details') WHERE name = 'updatedAtMillis'"))
+                assertEquals(1L, db.count("bookmarks"))
+                assertEquals(1L, db.count("track_downloads"))
+            }
         }
 
     @Test
@@ -71,10 +108,18 @@ class AbstrakDatabaseMigrationTest {
             val appVersion = database.openHelper.writableDatabase.version
             database.close()
             withFile { version = appVersion + 1 }
-            val downgraded = AbstrakDatabase.build(context)
-            assertTrue(downgraded.pendingProgressDao().getAll().isEmpty())
-            assertEquals(appVersion, downgraded.openHelper.writableDatabase.version)
-            downgraded.close()
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                val downgraded = AbstrakDatabase.build(context)
+                assertTrue(downgraded.pendingProgressDao().getAll().isEmpty())
+                assertEquals(appVersion, downgraded.openHelper.writableDatabase.version)
+                downgraded.close()
+                val warning = logged.entries.single()
+                assertEquals(Log.WARN, warning.priority)
+                assertEquals("The database was written by a newer version of the app: it starts over, empty", warning.message)
+            } finally {
+                Timber.uproot(logged)
+            }
         }
 
     private fun SupportSQLiteDatabase.insertVersion1Rows() {
@@ -97,6 +142,47 @@ class AbstrakDatabaseMigrationTest {
                 "VALUES ('book-1', 0, 'COMPLETED', 2048, 2048, 'downloads/book-1/0.m4b', 1, 'etag-1', NULL, 'ino-1', 1700000000002)",
         )
     }
+
+    /** Continue Listening's places and more queued saves, as version 1 kept them. */
+    private fun SupportSQLiteDatabase.insertVersion1Progress() {
+        execSQL(
+            "INSERT INTO continue_listening_items (audiobookId, libraryId, progressLastUpdateMillis, currentTimeSeconds) VALUES " +
+                "('book-1', 'lib-1', 1699999000000, 1000.0), ('book-2', 'lib-1', 1700000500000, 300.0), " +
+                "('book-3', 'lib-1', 1700000600000, NULL), ('book-5', 'lib-1', 1700000900000, 500.0)",
+        )
+        execSQL(
+            "INSERT INTO pending_progress (audiobookId, libraryId, currentTimeSeconds, durationSeconds, isFinished, " +
+                "savedAtMillis, finishedAtMillis) VALUES ('book-4', 'lib-1', 36000.0, 36000.0, 1, 1700000700000, 1700000650000), " +
+                "('book-5', 'lib-1', 450.0, 36000.0, 0, 1700000800000, NULL)",
+        )
+    }
+
+    private fun SupportSQLiteDatabase.bookProgressRows(): List<BookProgressEntity> =
+        query("SELECT * FROM book_progress ORDER BY audiobookId").use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    fun column(name: String) = cursor.getColumnIndexOrThrow(name)
+                    add(
+                        BookProgressEntity(
+                            audiobookId = cursor.getString(column("audiobookId")),
+                            currentTimeSeconds = cursor.getDouble(column("currentTimeSeconds")),
+                            durationSeconds = column("durationSeconds").takeUnless(cursor::isNull)?.let(cursor::getDouble),
+                            progress = cursor.getDouble(column("progress")),
+                            isFinished = cursor.getInt(column("isFinished")) != 0,
+                            finishedAtMillis = column("finishedAtMillis").takeUnless(cursor::isNull)?.let(cursor::getLong),
+                            lastUpdateMillis = cursor.getLong(column("lastUpdateMillis")),
+                            hiddenFromContinueListening = cursor.getInt(column("hiddenFromContinueListening")) != 0,
+                        ),
+                    )
+                }
+            }
+        }
+
+    private fun SupportSQLiteDatabase.count(from: String): Long =
+        query("SELECT COUNT(*) FROM $from").use { cursor ->
+            cursor.moveToFirst()
+            cursor.getLong(0)
+        }
 
     private fun <T> withFile(block: SQLiteDatabase.() -> T): T =
         SQLiteDatabase
@@ -125,6 +211,18 @@ class AbstrakDatabaseMigrationTest {
             durationSeconds = 75600.0,
             isFinished = false,
             savedAtMillis = 1_700_000_000_000L,
+        )
+
+    /** Where [queuedProgress] puts the book on the device. */
+    private fun queuedPlace() =
+        BookProgressEntity(
+            audiobookId = "book-1",
+            currentTimeSeconds = 1234.5,
+            durationSeconds = 75600.0,
+            progress = 1234.5 / 75600.0,
+            isFinished = false,
+            finishedAtMillis = null,
+            lastUpdateMillis = 1_700_000_000_000L,
         )
 
     private fun pendingBookmark() =

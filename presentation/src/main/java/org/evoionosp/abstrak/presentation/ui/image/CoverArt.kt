@@ -1,4 +1,5 @@
 package org.evoionosp.abstrak.presentation.ui.image
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
@@ -18,6 +19,9 @@ import coil.intercept.Interceptor
 import coil.request.ErrorResult
 import coil.request.ImageResult
 import coil.request.SuccessResult
+import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
+import timber.log.Timber
 
 internal data class CoverArt(
     val url: String,
@@ -69,7 +73,7 @@ internal fun generateCoverBitmap(
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(bookCoverColor(title, author).toArgb())
-        val spineWidth = width * 0.09f
+        val spineWidth = width * SPINE_FRACTION
         val spinePaint =
             Paint().apply {
                 color = AndroidColor.BLACK
@@ -82,27 +86,13 @@ internal fun generateCoverBitmap(
                 alpha = 128
             }
         canvas.drawRect(spineWidth + 8f, 0f, spineWidth + 11f, height.toFloat(), giltPaint)
-        val textLeft = spineWidth + width * 0.05f
-        val textWidth = (width - textLeft - width * 0.05f).toInt().coerceAtLeast(1)
+        val textLeft = coverTextLeft(width)
+        val textWidth = coverTextWidth(width)
         if (title.isNotEmpty()) {
-            val titlePaint =
-                TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                    typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-                    textSize = width * 0.105f
-                    color = COVER_TEXT.toArgb()
-                    letterSpacing = 0.04f
-                }
-            val titleLayout =
-                StaticLayout.Builder
-                    .obtain(title, 0, title.length, titlePaint, textWidth)
-                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                    .setMaxLines(6)
-                    .setEllipsize(TextUtils.TruncateAt.END)
-                    .build()
-            canvas.save()
-            canvas.translate(textLeft, height * 0.09f)
-            titleLayout.draw(canvas)
-            canvas.restore()
+            val titleLayout = coverTextLayout(title, coverTitlePaint(width), textWidth, maxLines = 6)
+            canvas.withTranslation(textLeft, height * 0.09f) {
+                titleLayout.draw(this)
+            }
         }
         if (author.isNotEmpty()) {
             val authorPaint =
@@ -113,26 +103,61 @@ internal fun generateCoverBitmap(
                     alpha = 217
                     letterSpacing = 0.12f
                 }
-            val authorLayout =
-                StaticLayout.Builder
-                    .obtain(author, 0, author.length, authorPaint, textWidth)
-                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                    .setMaxLines(2)
-                    .setEllipsize(TextUtils.TruncateAt.END)
-                    .build()
+            val authorLayout = coverTextLayout(author, authorPaint, textWidth, maxLines = 2)
             canvas.withTranslation(textLeft, height * 0.92f - authorLayout.height) {
                 authorLayout.draw(this)
             }
         }
         return bitmap
-    } catch (_: Exception) {
+    } catch (exception: Exception) {
+        Timber.w(exception, "Drawing a generated cover failed")
         return createBitmap(1, 1).apply {
             eraseColor(AndroidColor.BLACK)
         }
     }
 }
 
-internal class CoverArtInterceptor : Interceptor {
+private const val SPINE_FRACTION = 0.09f
+private const val TEXT_MARGIN_FRACTION = 0.05f
+
+private fun coverTextLeft(width: Int): Float = width * (SPINE_FRACTION + TEXT_MARGIN_FRACTION)
+
+/** How wide a drawn cover's text is, [width] being the cover's. */
+internal fun coverTextWidth(width: Int): Int =
+    (width - coverTextLeft(width) - width * TEXT_MARGIN_FRACTION).toInt().coerceAtLeast(1)
+
+internal fun coverTitlePaint(width: Int): TextPaint =
+    TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        textSize = width * 0.105f
+        color = COVER_TEXT.toArgb()
+        letterSpacing = 0.04f
+    }
+
+/** A drawn cover's title or author, centered: lines break between words, and a word too long for a line is hyphenated. */
+@SuppressLint("WrongConstant") // Layout's break strategies are LineBreaker's, a class from API 29.
+internal fun coverTextLayout(
+    text: String,
+    paint: TextPaint,
+    width: Int,
+    maxLines: Int,
+): StaticLayout =
+    StaticLayout.Builder
+        .obtain(text, 0, text.length, paint, width)
+        .setAlignment(Layout.Alignment.ALIGN_CENTER)
+        .setMaxLines(maxLines)
+        .setEllipsize(TextUtils.TruncateAt.END)
+        .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+        .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_FULL)
+        .build()
+
+/**
+ * Loads a cover from its address, and draws one when there's none or it can't load. One that couldn't load for want of
+ * the server goes to [reloads], to load again once the server is in reach.
+ */
+internal class CoverArtInterceptor(
+    private val reloads: CoverReloads,
+) : Interceptor {
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
         val model = chain.request.data
         if (model !is CoverArt) {
@@ -149,13 +174,31 @@ internal class CoverArtInterceptor : Interceptor {
         val result =
             try {
                 chain.proceed(networkRequest)
-            } catch (_: Exception) {
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                couldNotLoad(model, exception)
                 return generatedResult(chain, model)
             }
         if (result is ErrorResult) {
+            couldNotLoad(model, result.throwable)
             return generatedResult(chain, model)
         }
+        reloads.onLoaded(model.url)
         return result
+    }
+
+    /** No answer from the server is expected offline or with it out of reach; anything else is worth a warning. */
+    private fun couldNotLoad(
+        model: CoverArt,
+        error: Throwable,
+    ) {
+        if (error is IOException) {
+            Timber.d(error, "Loading a cover failed: no answer from the server")
+            reloads.onFailed(model.url)
+        } else {
+            Timber.w(error, "Loading a cover failed")
+        }
     }
 
     private fun generatedResult(
@@ -168,4 +211,4 @@ internal class CoverArtInterceptor : Interceptor {
     }
 }
 
-fun newCoverArtInterceptor(): Interceptor = CoverArtInterceptor()
+fun newCoverArtInterceptor(reloads: CoverReloads = CoverReloads()): Interceptor = CoverArtInterceptor(reloads)

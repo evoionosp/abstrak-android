@@ -59,22 +59,92 @@ class SyncLibraryBooksUseCaseTest {
         }
 
     @Test
-    fun `a trigger arriving during a sync waits for it and then finds the library synced`() =
+    fun `a trigger arriving during a sync joins it, one request and its answer for both`() =
         runTest {
-            val release = CompletableDeferred<Unit>()
-            audiobooks.onRefreshBooks = { libraryId ->
-                release.await()
-                audiobooks.syncStatusByLibrary[libraryId] = SyncStatus.Success(lastSyncedAtMillis = NOW)
-            }
+            val release = holdSyncs()
             val first = async { sync(force = false) }
             runCurrent()
             val second = async { sync(force = false) }
             runCurrent()
             release.complete(Unit)
             assertEquals(DomainResult.Success(Unit), first.await())
-            assertNull(second.await())
+            assertEquals(DomainResult.Success(Unit), second.await())
             assertEquals(listOf("lib-1"), audiobooks.refreshedBookLibraries)
         }
+
+    @Test
+    fun `a pull to refresh during an automatic sync joins it instead of syncing again after it`() =
+        runTest {
+            audiobooks.syncStatus = SyncStatus.Success(lastSyncedAtMillis = NOW - LibrarySyncPolicy.INTERVAL_MILLIS)
+            val release = holdSyncs()
+            val automatic = async { sync(force = false) }
+            runCurrent()
+            val pull = async { sync(force = true) }
+            runCurrent()
+            release.complete(Unit)
+            assertEquals(DomainResult.Success(Unit), automatic.await())
+            assertEquals(DomainResult.Success(Unit), pull.await())
+            assertEquals(listOf("lib-1"), audiobooks.refreshedBookLibraries)
+        }
+
+    @Test
+    fun `a library's first sync is the one sync of it, a pull to refresh during it included`() =
+        runTest {
+            val release = holdSyncs()
+            val first = async { sync(force = false) }
+            runCurrent()
+            val pull = async { sync(force = true) }
+            val trigger = async { sync(force = false) }
+            runCurrent()
+            release.complete(Unit)
+            listOf(first, pull, trigger).forEach { assertEquals(DomainResult.Success(Unit), it.await()) }
+            assertEquals(listOf("lib-1"), audiobooks.refreshedBookLibraries)
+        }
+
+    @Test
+    fun `a pull to refresh that joins a check finding the library not due still syncs it, once`() =
+        runTest {
+            audiobooks.syncStatus = SyncStatus.Success(lastSyncedAtMillis = NOW)
+            val otherLibrary = CompletableDeferred<Unit>()
+            audiobooks.onRefreshBooks = { libraryId -> if (libraryId == "lib-2") otherLibrary.await() }
+            // another library's sync holds the turn, so the automatic check waits for it, with the pull joining it
+            val other = async { useCase("https://example.com", "token", "lib-2", force = true) }
+            runCurrent()
+            val automatic = async { sync(force = false) }
+            runCurrent()
+            val pull = async { sync(force = true) }
+            runCurrent()
+            otherLibrary.complete(Unit)
+            other.await()
+            assertNull(automatic.await())
+            assertEquals(DomainResult.Success(Unit), pull.await())
+            assertEquals(listOf("lib-2", "lib-1"), audiobooks.refreshedBookLibraries)
+        }
+
+    @Test
+    fun `libraries sync one at a time`() =
+        runTest {
+            val release = holdSyncs()
+            val first = async { sync(force = true) }
+            runCurrent()
+            val other = async { useCase("https://example.com", "token", "lib-2", force = true) }
+            runCurrent()
+            assertEquals(listOf("lib-1"), audiobooks.refreshedBookLibraries)
+            release.complete(Unit)
+            first.await()
+            other.await()
+            assertEquals(listOf("lib-1", "lib-2"), audiobooks.refreshedBookLibraries)
+        }
+
+    /** Holds each sync on its way until the returned signal, then has it finish as a successful sync does. */
+    private fun holdSyncs(): CompletableDeferred<Unit> {
+        val release = CompletableDeferred<Unit>()
+        audiobooks.onRefreshBooks = { libraryId ->
+            release.await()
+            audiobooks.setSyncStatus(libraryId, SyncStatus.Success(lastSyncedAtMillis = NOW))
+        }
+        return release
+    }
 
     private suspend fun sync(force: Boolean): DomainResult<Unit>? =
         useCase(baseUrl = "https://example.com", accessToken = "token", libraryId = "lib-1", force = force)

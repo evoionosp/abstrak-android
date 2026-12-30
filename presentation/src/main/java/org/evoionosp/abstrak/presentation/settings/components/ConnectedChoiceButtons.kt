@@ -23,22 +23,19 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isFinite
 import androidx.compose.ui.unit.sp
-import kotlin.math.floor
 import kotlin.math.min
+import org.evoionosp.abstrak.presentation.designsystem.component.text.rememberSharedLabelSize
 
 /**
  * Unselected buttons take the primary container, which stands out from a card in light and dark themes.
@@ -64,7 +61,17 @@ internal fun <T> ConnectedChoiceButtons(
             checkedContentColor = MaterialTheme.colorScheme.onPrimary,
         )
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val labelStyle = style.copy(fontSize = rememberSharedLabelSize(labels, maxWidth, style))
+        val room = with(LocalDensity.current) { labelRoomPx(maxWidth, labels.size) }
+        val labelStyle =
+            style.copy(
+                fontSize =
+                    rememberSharedLabelSize(
+                        labels,
+                        room,
+                        style,
+                        ConnectedChoiceButtonsDefaults.MinLabelFontSize,
+                    ),
+            )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
@@ -111,53 +118,21 @@ internal fun <T> ConnectedChoiceButtons(
     }
 }
 
-/** The largest size, up to [style]'s, at which the widest label fits a button, selected (beside its check) or not. */
-@Composable
-private fun rememberSharedLabelSize(
-    labels: List<String>,
+/** The room the widest label has in a button, selected (beside its check) or not; infinite in a row of no set width. */
+private fun Density.labelRoomPx(
     rowWidth: Dp,
-    style: TextStyle,
-): TextUnit {
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    return remember(labels, rowWidth, style, density) {
-        if (labels.isEmpty() || !rowWidth.isFinite) return@remember style.fontSize
-        with(density) {
-            val gaps = ButtonGroupDefaults.ConnectedSpaceBetween * (labels.size - 1)
-            val unit = (rowWidth - gaps) / (ConnectedChoiceButtonsDefaults.SELECTED_WEIGHT + labels.size - 1)
-            val padding = ConnectedChoiceButtonsDefaults.HorizontalPadding * 2
-            val check = ToggleButtonDefaults.IconSize + ToggleButtonDefaults.IconSpacing
-            val room =
-                min(
-                    (unit - padding).toPx(),
-                    (unit * ConnectedChoiceButtonsDefaults.SELECTED_WEIGHT - padding - check).toPx(),
-                )
-
-            fun widest(size: TextUnit): Int =
-                labels.maxOf {
-                    measurer
-                        .measure(
-                            it,
-                            style.copy(fontSize = size),
-                            maxLines = 1,
-                            softWrap = false,
-                        ).size.width
-                }
-            val full = style.fontSize.value
-            val min = ConnectedChoiceButtonsDefaults.MinLabelFontSize.value
-            var size =
-                (
-                    floor(
-                        full * min(1f, room / widest(style.fontSize)) / SIZE_STEP,
-                    ) * SIZE_STEP
-                ).coerceIn(min, full)
-            while (size > min && widest(size.sp) > room) size -= SIZE_STEP
-            size.sp
-        }
-    }
+    count: Int,
+): Float {
+    if (!rowWidth.isFinite) return Float.POSITIVE_INFINITY
+    val gaps = ButtonGroupDefaults.ConnectedSpaceBetween * (count - 1)
+    val unit = (rowWidth - gaps) / (ConnectedChoiceButtonsDefaults.SELECTED_WEIGHT + count - 1)
+    val padding = ConnectedChoiceButtonsDefaults.HorizontalPadding * 2
+    val check = ToggleButtonDefaults.IconSize + ToggleButtonDefaults.IconSpacing
+    return min(
+        (unit - padding).toPx(),
+        (unit * ConnectedChoiceButtonsDefaults.SELECTED_WEIGHT - padding - check).toPx(),
+    )
 }
-
-private const val SIZE_STEP = 0.25f
 
 internal object ConnectedChoiceButtonsDefaults {
     /** How much wider the selected button is than the others, leaving room for its check. */

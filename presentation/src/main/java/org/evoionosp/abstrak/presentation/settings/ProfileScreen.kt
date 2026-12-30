@@ -59,7 +59,7 @@ fun ProfileRoute(
 
 @Composable
 fun ProfileScreen(
-    state: ProfileUiState,
+    state: ProfileUiState?,
     onBackClick: () -> Unit,
     onLogoutClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -71,14 +71,19 @@ fun ProfileScreen(
         modifier = modifier,
         miniTrailPadding = miniTrailPadding,
     ) {
-        item {
-            ListGroup(title = stringResource(R.string.profile_account)) {
-                AbstrakListItem(headline = stringResource(R.string.profile_username), supporting = state.username)
+        state?.let { profile ->
+            item {
+                ListGroup(title = stringResource(R.string.profile_account)) {
+                    AbstrakListItem(headline = stringResource(R.string.profile_username), supporting = profile.username)
+                }
             }
-        }
-        item {
-            ListGroup(title = stringResource(R.string.profile_server)) {
-                AbstrakListItem(headline = stringResource(R.string.profile_server_url), supporting = state.serverUrl)
+            item {
+                ListGroup(title = stringResource(R.string.profile_server)) {
+                    AbstrakListItem(
+                        headline = stringResource(R.string.profile_server_url),
+                        supporting = profile.serverUrl,
+                    )
+                }
             }
         }
         item {

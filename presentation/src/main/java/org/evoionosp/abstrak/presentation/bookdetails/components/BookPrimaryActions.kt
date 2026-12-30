@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.OfflinePin
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RemoveDone
 import androidx.compose.material.icons.rounded.Replay
@@ -61,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsAction
 import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsUiState
+import org.evoionosp.abstrak.presentation.bookdetails.DetailsState
+import org.evoionosp.abstrak.presentation.bookdetails.offlineNotice
 import org.evoionosp.abstrak.presentation.ui.download.DownloadButtonStatus
 import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
 import org.evoionosp.abstrak.presentation.ui.format.toDurationLabel
@@ -81,6 +84,14 @@ internal fun BookPrimaryActions(
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PlayAndDownload(state = state, onAction = onAction)
+            offlineNotice(state)?.let { notice ->
+                Text(
+                    text = notice,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+            }
             ProgressActions(state = state, onAction = onAction)
         }
     }
@@ -95,6 +106,11 @@ private fun PlayAndDownload(
     val height = PrimaryActionHeight
     val (icon, label) =
         when {
+            // the book playing here pauses where it is, the page staying open
+            state.isPlaying -> {
+                Icons.Rounded.Pause to stringResource(R.string.now_playing_pause)
+            }
+
             state.isFinished -> {
                 Icons.Rounded.Replay to stringResource(R.string.book_details_listen_again)
             }
@@ -114,7 +130,8 @@ private fun PlayAndDownload(
     SplitButtonLayout(
         leadingButton = {
             SplitButtonDefaults.LeadingButton(
-                onClick = { onAction(BookDetailsAction.Play) },
+                onClick = { onAction(if (state.isPlaying) BookDetailsAction.Pause else BookDetailsAction.Play) },
+                enabled = state.isPlaying || state.canPlay,
                 modifier = Modifier.fillMaxWidth(),
                 shapes = SplitButtonDefaults.leadingButtonShapesFor(height),
                 contentPadding = SplitButtonDefaults.leadingButtonContentPaddingFor(height),
@@ -134,7 +151,15 @@ private fun PlayAndDownload(
             }
         },
         trailingButton = {
-            BookDownloadButton(download = state.bookDownload, onAction = onAction)
+            // a download needs the book's tracks, which come with its details, and the server; offline, a download
+            // under way can still be cancelled, and a downloaded book deleted
+            BookDownloadButton(
+                download = state.bookDownload,
+                enabled =
+                    state.details == DetailsState.LOADED &&
+                        (state.canDownload || state.bookDownload.status != DownloadButtonStatus.NOT_DOWNLOADED),
+                onAction = onAction,
+            )
         },
         modifier = Modifier.fillMaxWidth().heightIn(min = height),
     )
@@ -144,6 +169,7 @@ private fun PlayAndDownload(
 @Composable
 private fun BookDownloadButton(
     download: DownloadUiState,
+    enabled: Boolean,
     onAction: (BookDetailsAction) -> Unit,
 ) {
     val height = PrimaryActionHeight
@@ -158,6 +184,7 @@ private fun BookDownloadButton(
                 },
             )
         },
+        enabled = enabled,
         shapes = SplitButtonDefaults.trailingButtonShapesFor(height),
         contentPadding = SplitButtonDefaults.trailingButtonContentPaddingFor(height),
     ) {
@@ -224,6 +251,7 @@ private fun ProgressActions(
                     icon = Icons.Rounded.RemoveDone,
                     label = stringResource(R.string.book_details_mark_not_finished),
                     action = BookDetailsAction.ResetProgress,
+                    enabled = !state.isChangingPlace,
                 ),
             onAction = onAction,
             shape = ButtonDefaults.shape,
@@ -238,13 +266,13 @@ private fun ProgressActions(
                 icon = Icons.Rounded.TaskAlt,
                 label = stringResource(R.string.book_details_mark_finished),
                 action = BookDetailsAction.MarkFinished,
-                enabled = state.totalSeconds > 0,
+                enabled = state.totalSeconds > 0 && !state.isChangingPlace,
             ),
             ProgressAction(
                 icon = Icons.Rounded.RestartAlt,
                 label = stringResource(R.string.book_details_reset_progress),
                 action = BookDetailsAction.ResetProgress,
-                enabled = state.hasProgress,
+                enabled = state.hasProgress && !state.isChangingPlace,
             ),
         )
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {

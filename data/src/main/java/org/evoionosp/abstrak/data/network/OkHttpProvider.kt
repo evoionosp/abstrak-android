@@ -2,6 +2,7 @@ package org.evoionosp.abstrak.data.network
 import android.content.Context
 import java.util.concurrent.TimeUnit
 import okhttp3.Authenticator
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import org.evoionosp.abstrak.data.BuildConfig
@@ -13,17 +14,26 @@ object OkHttpProvider {
     private const val READ_TIMEOUT_SECONDS = 30L
     private const val WRITE_TIMEOUT_SECONDS = 30L
 
+    /**
+     * [eventListenerFactory] hears how each request ends: whether the server answers ([ServerReachabilityTracker]).
+     * [refusesLocalNetwork] turns away a request Android would drop for the want of local network access.
+     */
     fun create(
         authenticator: Authenticator?,
         connectionSettingsStore: ConnectionSettingsStore,
         context: Context,
         settings: ConnectionSettings,
         isOfflineMode: () -> Boolean,
+        eventListenerFactory: EventListener.Factory,
+        refusesLocalNetwork: (host: String) -> Boolean,
     ): OkHttpClient {
         val builder =
             OkHttpClient
                 .Builder()
+                .eventListenerFactory(eventListenerFactory)
                 .addInterceptor(OfflineModeInterceptor(isOfflineMode))
+                .addInterceptor(LocalNetworkAccessInterceptor(refusesLocalNetwork))
+                .addInterceptor(TlsFailureLog(settings.bypassSsl, settings.clientCertificateAlias != null))
                 .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .writeTimeout(WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)

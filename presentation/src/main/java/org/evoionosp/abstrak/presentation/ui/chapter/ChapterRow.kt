@@ -27,13 +27,16 @@ fun ChapterRow(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = ChapterRowDefaults.contentPadding(),
     supporting: String? = null,
+    enabled: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    // a chapter that can't play now reads as disabled, as Material's list items do
+    val alpha = if (enabled) 1f else ChapterRowDefaults.DISABLED_ALPHA
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clickable(onClick = onPlay)
+                .clickable(enabled = enabled, onClick = onPlay)
                 .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -42,14 +45,16 @@ fun ChapterRow(
                 text = chapter.title,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color =
+                    (if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                        .copy(alpha = alpha),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = supporting ?: chapter.startInSeconds.toDurationLabel(),
                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
             )
         }
         if (trailing != null) {
@@ -60,6 +65,8 @@ fun ChapterRow(
 }
 
 object ChapterRowDefaults {
+    const val DISABLED_ALPHA = 0.38f
+
     fun contentPadding(horizontal: Dp = 16.dp): PaddingValues = PaddingValues(horizontal = horizontal, vertical = 8.dp)
 }
 

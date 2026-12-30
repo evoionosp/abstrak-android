@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.cash.turbine.test
 import com.google.gson.Gson
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.data.test.CapturingTree
 import org.evoionosp.abstrak.domain.connection.model.ServerRequestHeader
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -15,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import timber.log.Timber
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -30,6 +32,34 @@ class ConnectionSettingsDataStoreTest {
     fun tearDown() {
         preferences().edit().clear().commit()
     }
+
+    @Test
+    fun `each connection setting changed leaves a breadcrumb that never quotes a value`() =
+        runTest {
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                val store = newStore()
+                store.setBypassSsl(true)
+                store.setClientCertificateAlias("Home server key")
+                store.setClientCertificateAlias(null)
+                store.setCustomHeaders(listOf(ServerRequestHeader("X-Api-Key", "secret-value")))
+                store.setUserAgent("MyAgent/2.0")
+                store.resetUserAgent()
+                assertEquals(
+                    listOf(
+                        "Self-signed certificates trusted: on",
+                        "Client certificate chosen",
+                        "Client certificate removed",
+                        "Custom headers set: 1",
+                        "User agent changed",
+                        "User agent reset",
+                    ),
+                    logged.entries.map { it.message },
+                )
+            } finally {
+                Timber.uproot(logged)
+            }
+        }
 
     @Test
     fun `fresh store reports defaults`() =

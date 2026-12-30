@@ -2,9 +2,12 @@ package org.evoionosp.abstrak.presentation.ui.message
 import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.runtime.staticCompositionLocalOf
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +21,11 @@ data class SnackbarMessage(
     val type: SnackbarType = SnackbarType.INFO,
     val duration: SnackbarDuration = SnackbarDuration.Short,
     val action: SnackbarAction? = null,
+    /**
+     * Whether the message is no longer worth showing, read as it would show and followed while it shows: once it
+     * says so, a waiting message is dropped and a showing one dismissed.
+     */
+    val withdrawn: Flow<Boolean>? = null,
 )
 
 class SnackbarAction(
@@ -36,8 +44,29 @@ class SnackbarController
         /** Moves on with every [clear]: the app's snackbar host dismisses what it shows then. */
         val clears: StateFlow<Int> = clearCount.asStateFlow()
 
+        /** How many snackbar hosts are on screen, showing what comes. */
+        private val hostsOnScreen = AtomicInteger()
+
         fun show(message: SnackbarMessage) {
             queue.trySend(message)
+        }
+
+        /**
+         * Shows [message] only while the app is on screen. It's news of the moment, so it isn't kept for when the app
+         * comes back, as [show]'s messages are.
+         */
+        fun showIfOnScreen(message: SnackbarMessage) {
+            if (hostsOnScreen.get() > 0) show(message)
+        }
+
+        /** Runs [host], a snackbar host showing messages while its screen is on, and counts it as on screen meanwhile. */
+        internal suspend fun whileOnScreen(host: suspend CoroutineScope.() -> Unit) {
+            hostsOnScreen.incrementAndGet()
+            try {
+                coroutineScope { host() }
+            } finally {
+                hostsOnScreen.decrementAndGet()
+            }
         }
 
         /** After a logout, an Undo or Rename made for the account that left mustn't stay on screen. */

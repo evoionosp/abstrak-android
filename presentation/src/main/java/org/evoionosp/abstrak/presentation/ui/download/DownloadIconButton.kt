@@ -28,6 +28,7 @@ enum class DownloadIconButtonStyle {
     PRIMARY,
 }
 
+/** [downloadEnabled] false keeps a download from starting, as offline; a cancel or a delete still works. */
 @Composable
 fun DownloadIconButton(
     state: DownloadUiState,
@@ -36,6 +37,7 @@ fun DownloadIconButton(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
     style: DownloadIconButtonStyle = DownloadIconButtonStyle.TONAL,
+    downloadEnabled: Boolean = true,
 ) {
     val look = style.look()
     Box(
@@ -44,7 +46,12 @@ fun DownloadIconButton(
     ) {
         when (state.status) {
             DownloadButtonStatus.NOT_DOWNLOADED -> {
-                FilledIconButton(onClick = onDownload, modifier = look.buttonModifier, colors = look.colors) {
+                FilledIconButton(
+                    onClick = onDownload,
+                    modifier = look.buttonModifier,
+                    enabled = downloadEnabled,
+                    colors = look.colors,
+                ) {
                     Icon(
                         imageVector = look.downloadIcon,
                         contentDescription = stringResource(R.string.download_action),

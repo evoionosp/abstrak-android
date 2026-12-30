@@ -18,4 +18,10 @@ data class AudiobookDetail(
     val language: String? = null,
     /** What the book takes on the server, in bytes: its audio files, and its ebook file if it has one. */
     val sizeBytes: Long? = null,
-)
+    /** When the server last changed the book these details are of (epoch ms, the server's clock); null if unknown. */
+    val updatedAtMillis: Long? = null,
+) {
+    /** Whether these are the details of the book as [catalogCopy] dates it, so the server has nothing newer. */
+    fun isCurrentFor(catalogCopy: Audiobook?): Boolean =
+        updatedAtMillis != null && updatedAtMillis == catalogCopy?.updatedAtMillis
+}

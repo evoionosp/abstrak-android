@@ -1,5 +1,4 @@
 package org.evoionosp.abstrak.data.audiobook.sync
-import android.util.Log
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
@@ -11,6 +10,7 @@ import org.evoionosp.abstrak.data.audiobook.local.entity.PendingProgressEntity
 import org.evoionosp.abstrak.domain.audiobook.model.PendingProgress
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.repository.PendingProgressStore
+import timber.log.Timber
 
 @Singleton
 class PendingProgressStoreImpl
@@ -67,14 +67,10 @@ class PendingProgressStoreImpl
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
-                    Log.w(TAG, "$action failed", exception)
+                    Timber.w(exception, "%s failed", action)
                     fallback
                 }
             }
-
-        private companion object {
-            const val TAG = "PendingProgress"
-        }
     }
 
 internal fun PendingProgressEntity.toDomain(): PendingProgress =

@@ -3,6 +3,7 @@ import app.cash.turbine.test
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -14,6 +15,7 @@ import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
 import org.evoionosp.abstrak.presentation.designsystem.theme.ColorPalette
 import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
+import org.evoionosp.abstrak.presentation.ui.settings.AppSettingsSnapshot
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -33,10 +35,14 @@ class SettingsViewModelTest {
         Dispatchers.resetMain()
     }
 
+    /** The page's view model, with the app's copy of [store]'s settings as the app keeps it. */
+    private fun TestScope.settingsViewModel(store: FakeAppSettingsStore) =
+        SettingsViewModel(store, AppSettingsSnapshot(store, backgroundScope))
+
     @Test
     fun `the stored moonless night choice reaches the ui state`() =
         runTest(dispatcher) {
-            val viewModel = SettingsViewModel(FakeAppSettingsStore(AppSettings(useMoonlessNight = true)))
+            val viewModel = settingsViewModel(FakeAppSettingsStore(AppSettings(useMoonlessNight = true)))
             viewModel.uiState.test {
                 assertEquals(false, awaitItem().useMoonlessNight)
                 assertEquals(true, awaitItem().useMoonlessNight)
@@ -47,7 +53,7 @@ class SettingsViewModelTest {
     fun `turning moonless night on saves it`() =
         runTest(dispatcher) {
             val store = FakeAppSettingsStore()
-            val viewModel = SettingsViewModel(store)
+            val viewModel = settingsViewModel(store)
             viewModel.onAppearanceAction(AppearanceAction.MoonlessNightChange(true))
             advanceUntilIdle()
             assertEquals(true, store.state.value.useMoonlessNight)
@@ -57,7 +63,7 @@ class SettingsViewModelTest {
     fun `the stored now playing choices reach the ui state`() =
         runTest(dispatcher) {
             val viewModel =
-                SettingsViewModel(FakeAppSettingsStore(AppSettings(showNowPlayingBookProgress = true, useWavySeekBar = false)))
+                settingsViewModel(FakeAppSettingsStore(AppSettings(showNowPlayingBookProgress = true, useWavySeekBar = false)))
             viewModel.uiState.test {
                 val defaults = awaitItem()
                 assertEquals(false, defaults.showNowPlayingBookProgress)
@@ -72,7 +78,7 @@ class SettingsViewModelTest {
     fun `the book progress bar and wavy seek bar switches save their choices`() =
         runTest(dispatcher) {
             val store = FakeAppSettingsStore()
-            val viewModel = SettingsViewModel(store)
+            val viewModel = settingsViewModel(store)
             viewModel.onAppearanceAction(AppearanceAction.NowPlayingBookProgressChange(true))
             viewModel.onAppearanceAction(AppearanceAction.WavySeekBarChange(false))
             advanceUntilIdle()
@@ -83,7 +89,7 @@ class SettingsViewModelTest {
     @Test
     fun `the stored app icon reaches the ui state`() =
         runTest(dispatcher) {
-            val viewModel = SettingsViewModel(FakeAppSettingsStore(AppSettings(appIcon = AppIcon.FOREST_DARK)))
+            val viewModel = settingsViewModel(FakeAppSettingsStore(AppSettings(appIcon = AppIcon.FOREST_DARK)))
             viewModel.uiState.test {
                 assertEquals(AppIcon.DEFAULT, awaitItem().appIcon)
                 assertEquals(AppIcon.FOREST_DARK, awaitItem().appIcon)
@@ -93,7 +99,7 @@ class SettingsViewModelTest {
     @Test
     fun `the stored palette and contrast reach the ui state, marked as loaded`() =
         runTest(dispatcher) {
-            val viewModel = SettingsViewModel(FakeAppSettingsStore(AppSettings(colorPalette = "FERN", contrastLevel = "HIGH")))
+            val viewModel = settingsViewModel(FakeAppSettingsStore(AppSettings(colorPalette = "FERN", contrastLevel = "HIGH")))
             viewModel.uiState.test {
                 val defaults = awaitItem()
                 assertEquals(ColorPalette.HYDRANGEA, defaults.colorPalette)
@@ -109,7 +115,7 @@ class SettingsViewModelTest {
     fun `picking a palette and a contrast level saves them`() =
         runTest(dispatcher) {
             val store = FakeAppSettingsStore()
-            val viewModel = SettingsViewModel(store)
+            val viewModel = settingsViewModel(store)
             viewModel.onAppearanceAction(AppearanceAction.ColorPaletteChange(ColorPalette.FERN))
             viewModel.onAppearanceAction(AppearanceAction.ContrastLevelChange(ContrastLevel.MEDIUM))
             advanceUntilIdle()
@@ -121,7 +127,7 @@ class SettingsViewModelTest {
     fun `switching the app icon to dark keeps its palette`() =
         runTest(dispatcher) {
             val store = FakeAppSettingsStore(AppSettings(appIcon = AppIcon.FOREST_LIGHT))
-            SettingsViewModel(store).onAppearanceAction(AppearanceAction.AppIconVariantChange(AppIconVariant.DARK))
+            settingsViewModel(store).onAppearanceAction(AppearanceAction.AppIconVariantChange(AppIconVariant.DARK))
             advanceUntilIdle()
             assertEquals(AppIcon.FOREST_DARK, store.state.value.appIcon)
         }
@@ -130,7 +136,7 @@ class SettingsViewModelTest {
     fun `picking an app icon palette keeps light or dark`() =
         runTest(dispatcher) {
             val store = FakeAppSettingsStore(AppSettings(appIcon = AppIcon.ISLAND_DARK))
-            SettingsViewModel(store).onAppearanceAction(AppearanceAction.AppIconPaletteChange(AppIconPalette.FOREST))
+            settingsViewModel(store).onAppearanceAction(AppearanceAction.AppIconPaletteChange(AppIconPalette.FOREST))
             advanceUntilIdle()
             assertEquals(AppIcon.FOREST_DARK, store.state.value.appIcon)
         }
@@ -139,7 +145,7 @@ class SettingsViewModelTest {
     fun `a variant and a palette picked together both stick`() =
         runTest(dispatcher) {
             val store = FakeAppSettingsStore()
-            val viewModel = SettingsViewModel(store)
+            val viewModel = settingsViewModel(store)
             viewModel.onAppearanceAction(AppearanceAction.AppIconVariantChange(AppIconVariant.DARK))
             viewModel.onAppearanceAction(AppearanceAction.AppIconPaletteChange(AppIconPalette.FOREST))
             advanceUntilIdle()

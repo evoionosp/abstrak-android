@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.first
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkResult
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkUseCase
+import timber.log.Timber
 
 object PlaybackCommands {
     const val ACTION_ADD_BOOKMARK = "org.evoionosp.abstrak.playback.ADD_BOOKMARK"
@@ -32,6 +33,7 @@ class PlaybackBookmarks
         suspend fun addAtPlaybackPosition(): AddBookmarkResult? {
             val state = playbackConnection.playbackState.value
             if (state.isPreparing) {
+                Timber.i("Showed warning BOOK_LOADING on Add bookmark")
                 Toast.makeText(context, R.string.playback_bookmark_book_loading, Toast.LENGTH_SHORT).show()
                 return null
             }
@@ -53,6 +55,8 @@ class PlaybackBookmarks
                     }
 
                     is AddBookmarkResult.Failed -> {
+                        Timber.w(result.cause, "Adding a bookmark to %s failed", audiobook.id)
+                        Timber.i("Showed error NOT_SAVED on Add bookmark")
                         context.getString(R.string.playback_bookmark_not_saved)
                     }
                 }

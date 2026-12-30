@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -95,7 +97,10 @@ class BookDetailsContentTest {
         bookmarks: List<Bookmark> = emptyList(),
         info: BookInfo = BookInfo(),
         author: String = book.author,
+        offline: Offline? = null,
+        hasDownloadedAudio: Boolean = false,
     ) = BookDetailsUiState(
+        details = DetailsState.LOADED,
         audiobook = book.copy(author = author),
         info = info,
         chapters = chapters,
@@ -106,6 +111,8 @@ class BookDetailsContentTest {
         totalSeconds = 300.0,
         chapterDownloads = chapters.map { DownloadUiState() },
         bookDownload = bookDownload,
+        offline = offline,
+        hasDownloadedAudio = hasDownloadedAudio,
     )
 
     private var shown by mutableStateOf<BookDetailsUiState?>(null)
@@ -211,7 +218,8 @@ class BookDetailsContentTest {
     @Test
     fun `with the book cover theme on the page takes the cover's colors`() {
         show(state(), themeFromCover = true)
-        assertTrue("expected the cover's colors, got the app's $appPrimary", !playButtonColor().isCloseTo(appPrimary))
+        // worked out by no one ahead here, they settle in place
+        composeRule.waitUntil(timeoutMillis = 10_000) { !playButtonColor().isCloseTo(appPrimary) }
     }
 
     @Test
@@ -221,6 +229,14 @@ class BookDetailsContentTest {
         assertEquals(listOf(BookDetailsAction.Play), actions)
         composeRule.onNodeWithText("50% · Chapter 2 of 3").assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.book_details_time_left, "3 min")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `while the book plays here, the button pauses it instead of continuing`() {
+        show(state(progressSeconds = 150.0).copy(isPlayingBook = true, isPlaying = true))
+        composeRule.onNodeWithText(string(R.string.book_details_continue_from, "2:30")).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.now_playing_pause)).assertIsDisplayed().performClick()
+        assertEquals(listOf(BookDetailsAction.Pause), actions)
     }
 
     @Test
@@ -429,10 +445,94 @@ class BookDetailsContentTest {
     }
 
     @Test
+    fun `offline, a book not downloaded can't play or download, says why under Play, and can still change its place`() {
+        show(state(progressSeconds = 150.0, offline = Offline.NO_CONNECTION))
+        composeRule.onNode(hasText("Continue", substring = true) and hasClickAction()).assertIsNotEnabled()
+        composeRule.onNodeWithText(string(R.string.book_details_offline_not_downloaded)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(string(R.string.book_details_download_book)).assertIsNotEnabled()
+        composeRule
+            .onNode(
+                hasText(string(R.string.book_details_mark_finished)) or hasContentDescription(string(R.string.book_details_mark_finished)),
+            ).assertIsEnabled()
+        show(state(progressSeconds = 150.0, offline = Offline.OFFLINE_MODE))
+        composeRule.onNodeWithText(string(R.string.book_details_offline_mode_not_downloaded)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `offline, a book partly downloaded plays, and says why it can't download the rest`() {
+        show(state(offline = Offline.NO_CONNECTION, hasDownloadedAudio = true))
+        composeRule.onNode(hasText(string(R.string.play)) and hasClickAction()).assertIsEnabled()
+        composeRule.onNodeWithText(string(R.string.book_details_offline_partly_downloaded)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(string(R.string.book_details_download_book)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `offline, a download under way can still be cancelled, and a downloaded book deleted, with nothing to explain`() {
+        show(state(offline = Offline.NO_CONNECTION, bookDownload = DownloadUiState(DownloadButtonStatus.DOWNLOADING, 0.4f)))
+        composeRule.onNodeWithContentDescription(string(R.string.cancel_download)).assertIsEnabled()
+        show(
+            state(
+                offline = Offline.NO_CONNECTION,
+                hasDownloadedAudio = true,
+                bookDownload = DownloadUiState(DownloadButtonStatus.DOWNLOADED),
+            ),
+        )
+        composeRule.onNodeWithContentDescription(string(R.string.downloaded_delete_action)).assertIsEnabled()
+        composeRule.onNode(hasText(string(R.string.play)) and hasClickAction()).assertIsEnabled()
+        composeRule.onNodeWithText(string(R.string.book_details_offline_partly_downloaded)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `offline, the chapters can't play or download, and the sheet says why, while a bookmark can still be renamed`() {
+        show(state(offline = Offline.NO_CONNECTION, bookmarks = listOf(Bookmark("book-1", 30.0, "The jewel", 1L))))
+        openSheet = BookSheet.CHAPTERS
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText(string(R.string.book_details_offline_not_downloaded)).assertCountEquals(2)
+        composeRule.onNodeWithText("The Farmer and The Stork").performClick()
+        composeRule.onAllNodesWithContentDescription(string(R.string.download_action))[2].assertIsNotEnabled()
+        openSheet = BookSheet.BOOKMARKS
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("The jewel").performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.bookmark_options_desc, "The jewel")).performClick()
+        composeRule.onNodeWithText(string(R.string.bookmark_rename)).performClick()
+        assertEquals(listOf<BookDetailsAction>(BookDetailsAction.RenameBookmark(Bookmark("book-1", 30.0, "The jewel", 1L))), actions)
+    }
+
+    @Test
+    fun `offline, details that couldn't load say they will once online, with no retry`() {
+        show(BookDetailsUiState(audiobook = book, details = DetailsState.UNAVAILABLE, offline = Offline.NO_CONNECTION))
+        composeRule.onNodeWithText(string(R.string.book_details_details_offline)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.retry)).assertDoesNotExist()
+        show(BookDetailsUiState(loadFailed = true, offline = Offline.OFFLINE_MODE))
+        composeRule.onNodeWithText(string(R.string.book_details_load_failed_offline_body)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.retry)).assertDoesNotExist()
+    }
+
+    @Test
     fun `a book that couldn't load says so, and Retry asks again`() {
         show(BookDetailsUiState(loadFailed = true))
         composeRule.onNodeWithText(string(R.string.book_details_load_failed)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.retry)).performClick()
+        assertEquals(listOf<BookDetailsAction>(BookDetailsAction.Retry), actions)
+    }
+
+    @Test
+    fun `a book never opened shows what the catalog has, with placeholders where its details will go`() {
+        show(BookDetailsUiState(audiobook = book, details = DetailsState.LOADING))
+        composeRule.onNodeWithText(book.title).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(string(R.string.book_details_details_loading)).assertExists()
+        composeRule.onNodeWithText(string(R.string.book_details_load_failed)).assertDoesNotExist()
+        // a download needs the tracks the details bring
+        composeRule.onNodeWithContentDescription(string(R.string.book_details_download_book)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `details that couldn't load leave the page, with a note and a retry where they'd go`() {
+        show(BookDetailsUiState(audiobook = book, details = DetailsState.UNAVAILABLE))
+        composeRule.onNodeWithText(book.title).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(string(R.string.book_details_details_loading)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.book_details_details_unavailable)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.retry)).performScrollTo().performClick()
         assertEquals(listOf<BookDetailsAction>(BookDetailsAction.Retry), actions)
     }
 

@@ -1,13 +1,20 @@
 package org.evoionosp.abstrak.domain.catalog.usecase
 import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
-import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshContinueListeningUseCase
+import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshProgressUseCase
+import org.evoionosp.abstrak.domain.catalog.CatalogRefreshTracker
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.usecase.ObserveLibrariesUseCase
 import org.evoionosp.abstrak.domain.library.usecase.ObserveSelectedLibraryUseCase
 import org.evoionosp.abstrak.domain.library.usecase.RefreshLibrariesUseCase
 import org.evoionosp.abstrak.domain.library.usecase.SyncLibraryBooksUseCase
+import org.evoionosp.abstrak.domain.server.AskedByUser
+import org.evoionosp.abstrak.domain.server.ServerReachability
+import org.evoionosp.abstrak.domain.server.SingleFlight
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 
@@ -21,6 +28,7 @@ sealed class RefreshHomeCatalogResult {
     ) : RefreshHomeCatalogResult()
 }
 
+@Singleton
 class RefreshHomeCatalogUseCase
     @Inject
     constructor(
@@ -29,17 +37,64 @@ class RefreshHomeCatalogUseCase
         private val observeSelectedLibraryUseCase: ObserveSelectedLibraryUseCase,
         private val observeLibrariesUseCase: ObserveLibrariesUseCase,
         private val syncLibraryBooksUseCase: SyncLibraryBooksUseCase,
-        private val refreshContinueListeningUseCase: RefreshContinueListeningUseCase,
+        private val refreshProgressUseCase: RefreshProgressUseCase,
+        private val refreshTracker: CatalogRefreshTracker,
+        private val serverReachability: ServerReachability,
     ) {
+        private val refreshes = SingleFlight<HomeRefresh, RefreshHomeCatalogResult>()
+
+        /** What a refresh does: for one sign-in and library, the daily sync's or a pull to refresh's. */
+        private data class HomeRefresh(
+            val signInKey: String,
+            val libraryId: String?,
+            val force: Boolean,
+        )
+
         /**
-         * Syncs the library list and books when the daily sync is due or [force]d (pull to refresh).
-         * Continue Listening refreshes every time: it follows listening on other devices.
+         * Syncs the library list and books when the daily sync is due or [force]d (pull to refresh, which the user
+         * asked for: [AskedByUser]). Every book's progress refreshes every time, alongside: Continue Listening follows
+         * listening on other devices and doesn't wait for the catalog. The same refresh on its way, for the same
+         * sign-in and library, is joined.
          */
         suspend operator fun invoke(force: Boolean): RefreshHomeCatalogResult {
             val session = getValidSessionUseCase() ?: return RefreshHomeCatalogResult.SessionExpired
+            val key = HomeRefresh(session.signInKey, selectedLibraryId(), force)
+            return refreshes.run(key) {
+                refreshTracker.track(session.signInKey) {
+                    if (force) AskedByUser.run { refresh(session, force) } else refresh(session, force)
+                }
+            }
+        }
+
+        private suspend fun refresh(
+            session: LoginSession,
+            force: Boolean,
+        ): RefreshHomeCatalogResult =
+            coroutineScope {
+                val progress =
+                    async { refreshProgressUseCase(baseUrl = session.baseUrl, accessToken = session.accessToken) }
+                val result = refreshCatalog(session, force)
+                if (result == RefreshHomeCatalogResult.SessionExpired) {
+                    progress.cancel()
+                    return@coroutineScope result
+                }
+                val refused = progress.await().isAuthFailure()
+                if (refused && sessionEnded()) RefreshHomeCatalogResult.SessionExpired else result
+            }
+
+        private suspend fun refreshCatalog(
+            session: LoginSession,
+            force: Boolean,
+        ): RefreshHomeCatalogResult {
             val libraryRefreshResult =
                 if (force || isLibrarySyncDue()) refreshLibraries(session) else DomainResult.Success(Unit)
             if (libraryRefreshResult.isAuthFailure() && sessionEnded()) return RefreshHomeCatalogResult.SessionExpired
+            // the list couldn't reach the server: the books wouldn't either
+            if (libraryRefreshResult is DomainResult.Failure &&
+                (libraryRefreshResult.error in UNANSWERED || serverReachability.isUnreachable())
+            ) {
+                return RefreshHomeCatalogResult.Failure(libraryRefreshResult.error)
+            }
             val selectedLibraryId =
                 selectedLibraryId() ?: return resultFor(libraryRefreshResult, CatalogError.NO_AUDIOBOOK_LIBRARIES)
             val audiobookRefreshResult =
@@ -50,12 +105,6 @@ class RefreshHomeCatalogUseCase
                     force = force,
                 ) ?: DomainResult.Success(Unit)
             if (audiobookRefreshResult.isAuthFailure() && sessionEnded()) return RefreshHomeCatalogResult.SessionExpired
-            val continueListeningResult = refreshContinueListening(session, selectedLibraryId)
-            if (continueListeningResult.isAuthFailure() &&
-                sessionEnded()
-            ) {
-                return RefreshHomeCatalogResult.SessionExpired
-            }
             return when {
                 libraryRefreshResult is DomainResult.Failure -> {
                     RefreshHomeCatalogResult.Failure(libraryRefreshResult.error)
@@ -99,16 +148,12 @@ class RefreshHomeCatalogUseCase
                 accessToken = session.accessToken,
             )
 
-        private suspend fun refreshContinueListening(
-            session: LoginSession,
-            libraryId: String,
-        ): DomainResult<Unit> =
-            refreshContinueListeningUseCase(
-                baseUrl = session.baseUrl,
-                accessToken = session.accessToken,
-                libraryId = libraryId,
-            )
-
         private fun DomainResult<Unit>.isAuthFailure(): Boolean =
             this is DomainResult.Failure && error == CatalogError.AUTH
+
+        private companion object {
+            /** A request that got no answer from the server, held back on the device or let go unanswered. */
+            val UNANSWERED =
+                setOf(CatalogError.NETWORK, CatalogError.CONNECTIVITY_UNAVAILABLE, CatalogError.LOCAL_NETWORK_ACCESS)
+        }
     }

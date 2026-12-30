@@ -18,6 +18,7 @@ internal enum class AppRoute(
     NowPlayingSettings("now_playing_settings"),
     ServerConnection("server_connection"),
     StorageDownloads("storage_downloads"),
+    ReportBug("report_bug"),
     BookDetails("book_details/{$BOOK_DETAILS_ARG_LIBRARY_ID}/{$BOOK_DETAILS_ARG_AUDIOBOOK_ID}"),
 }
 

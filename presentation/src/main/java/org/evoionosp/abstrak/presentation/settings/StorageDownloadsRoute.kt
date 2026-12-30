@@ -28,7 +28,7 @@ fun StorageDownloadsRoute(
     if (state.showClearAllDialog) {
         DeleteDownloadDialog(
             itemNames = state.downloadedBookTitles,
-            freedBytes = state.storage.downloadsBytes,
+            freedBytes = state.clearAllBytes,
             onConfirm = viewModel::confirmClearAll,
             onDismiss = viewModel::dismissClearAll,
             isDeleting = state.isClearing,

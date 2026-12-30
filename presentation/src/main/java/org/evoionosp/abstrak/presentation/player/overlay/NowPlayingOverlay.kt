@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
@@ -15,11 +16,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -29,7 +28,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -55,11 +53,13 @@ internal fun NowPlayingOverlay(
     sheetDrag: SheetDragState,
     playingAudiobook: Audiobook?,
     themeFromCover: Boolean,
-    bottomInsetDp: Dp,
+    /** Read as the sheet is laid out, so the mini player sits above what was measured in the same pass. */
+    bottomInset: () -> Dp,
+    /** The mini player's height, known before it's measured, so the sheet lays it out on its first frame. */
+    miniHeight: Dp,
     onMinimize: () -> Unit,
     onExpandMini: () -> Unit,
     onDismissMini: () -> Unit,
-    onMiniHeightKnown: (Dp) -> Unit,
     miniPlayer: @Composable (Audiobook) -> Unit,
     fullPlayer: @Composable (Audiobook) -> Unit,
     modifier: Modifier = Modifier,
@@ -67,8 +67,6 @@ internal fun NowPlayingOverlay(
     val currentOnMinimize by rememberUpdatedState(onMinimize)
     val currentOnExpandMini by rememberUpdatedState(onExpandMini)
     val currentOnDismissMini by rememberUpdatedState(onDismissMini)
-    val currentOnMiniHeightKnown by rememberUpdatedState(onMiniHeightKnown)
-    var miniHeightPx by remember { mutableFloatStateOf(0f) }
     val notCollapsed by remember(sheetDrag) {
         derivedStateOf { sheetDrag.expansionFraction > 0f }
     }
@@ -85,18 +83,18 @@ internal fun NowPlayingOverlay(
                 with(density) {
                     SheetMorphMetrics(
                         maxHeightPx = maxHeightPx,
-                        miniHeightPx = if (miniHeightPx > 0f) miniHeightPx else MINI_FALLBACK_HEIGHT.toPx(),
-                        bottomInsetPx = (bottomInsetDp + MINI_BOTTOM_GAP).toPx(),
+                        miniHeightPx = miniHeight.toPx(),
+                        bottomInsetPx = (bottomInset() + MINI_BOTTOM_GAP).toPx(),
                         miniSidePaddingPx = MINI_SIDE_PADDING.toPx(),
                         miniCornerRadiusPx = MINI_CORNER_RADIUS.toPx(),
                         miniShadowElevationPx = MINI_SHADOW_ELEVATION.toPx(),
                         parallaxDistancePx = FULL_PARALLAX_DISTANCE.toPx(),
                     )
                 }
+            // the collapsed sheet needs no travel, so the mini player draws on the first frame
             LaunchedEffect(metrics.collapsedTopPx) {
                 sheetDrag.onTravelKnown(metrics.collapsedTopPx)
             }
-            if (!sheetDrag.travelKnown) return@BoxWithConstraints
             val showMini by remember(sheetDrag) {
                 derivedStateOf { sheetDrag.expansionFraction < MINI_VISIBLE_BELOW_FRACTION }
             }
@@ -181,10 +179,8 @@ internal fun NowPlayingOverlay(
                                 Modifier
                                     .align(Alignment.TopCenter)
                                     .fillMaxWidth()
-                                    .onSizeChanged { size ->
-                                        miniHeightPx = size.height.toFloat()
-                                        currentOnMiniHeightKnown(with(density) { size.height.toDp() })
-                                    }.graphicsLayer { alpha = geometry().miniAlpha }
+                                    .height(miniHeight)
+                                    .graphicsLayer { alpha = geometry().miniAlpha }
                                     .clickable(
                                         enabled = miniTappable,
                                         onClick = { currentOnExpandMini() },

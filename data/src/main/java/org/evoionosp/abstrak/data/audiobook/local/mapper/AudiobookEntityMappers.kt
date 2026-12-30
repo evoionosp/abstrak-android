@@ -18,6 +18,8 @@ internal fun AudiobookEntity.toDomain(): Audiobook =
         series = series,
         durationInSeconds = durationInSeconds,
         hasAudio = hasAudio,
+        updatedAtMillis = updatedAtMillis,
+        addedAtMillis = addedAtMillis,
     )
 
 internal fun AudiobookDetailEntity.toAudiobook(): Audiobook =
@@ -29,6 +31,7 @@ internal fun AudiobookDetailEntity.toAudiobook(): Audiobook =
         coverUrl = coverUrl,
         series = series,
         durationInSeconds = durationInSeconds,
+        updatedAtMillis = updatedAtMillis,
     )
 
 internal fun AudiobookChapterEntity.toDomain(): AudiobookChapter =
@@ -66,4 +69,5 @@ internal fun AudiobookDetailEntity.toDomain(
         publishedYear = publishedYear,
         language = language,
         sizeBytes = sizeBytes,
+        updatedAtMillis = updatedAtMillis,
     )

@@ -1,5 +1,4 @@
 package org.evoionosp.abstrak.di
-import android.util.Log
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -11,6 +10,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import timber.log.Timber
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -36,8 +36,6 @@ object CoroutineModule {
     ): CoroutineScope =
         CoroutineScope(
             SupervisorJob() + defaultDispatcher +
-                CoroutineExceptionHandler { _, error -> Log.w(TAG, "Application work failed", error) },
+                CoroutineExceptionHandler { _, error -> Timber.w(error, "Application work failed") },
         )
-
-    private const val TAG = "ApplicationScope"
 }

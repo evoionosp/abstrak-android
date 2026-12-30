@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.presentation.settings
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Palette
@@ -29,6 +30,7 @@ fun PreferencesRoute(
     onOpenNowPlaying: () -> Unit,
     onOpenServerConnection: () -> Unit,
     onOpenStorageDownloads: () -> Unit,
+    onOpenReportBug: () -> Unit,
     modifier: Modifier = Modifier,
     miniTrailPadding: Dp = 0.dp,
     viewModel: PreferencesViewModel = hiltViewModel(),
@@ -43,6 +45,7 @@ fun PreferencesRoute(
                 PreferencesAction.OpenNowPlaying -> onOpenNowPlaying()
                 PreferencesAction.OpenServerConnection -> onOpenServerConnection()
                 PreferencesAction.OpenStorageDownloads -> onOpenStorageDownloads()
+                PreferencesAction.OpenReportBug -> onOpenReportBug()
                 is PreferencesAction.SearchAllLibrariesChange -> viewModel.onAction(action)
             }
         },
@@ -110,6 +113,13 @@ fun PreferencesScreen(
             // with the settings, so it doesn't move down as the Search group comes in above it
             item {
                 ListGroup(title = stringResource(R.string.preferences_about)) {
+                    NavigationListItem(
+                        headline = stringResource(R.string.preferences_report_bug),
+                        supporting = stringResource(R.string.preferences_report_bug_summary),
+                        onClick = { onAction(PreferencesAction.OpenReportBug) },
+                        leading = { PreferenceIcon(Icons.Rounded.BugReport) },
+                    )
+                    GroupDivider()
                     AboutListItem()
                 }
             }

@@ -1,6 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="playback_add_bookmark">Add bookmark</string>
+    <!-- The notification's skip back button, as screen readers say it -->
+    <plurals name="playback_skip_backward">
+        <item quantity="one">Rewind %d second</item>
+        <item quantity="other">Rewind %d seconds</item>
+    </plurals>
+    <!-- The notification's skip forward button, as screen readers say it -->
+    <plurals name="playback_skip_forward">
+        <item quantity="one">Forward %d second</item>
+        <item quantity="other">Forward %d seconds</item>
+    </plurals>
+    <!-- The notification's previous and next buttons when they go by chapter, as screen readers say them -->
+    <string name="playback_previous_chapter">Previous chapter</string>
+    <string name="playback_next_chapter">Next chapter</string>
     <string name="playback_bookmark_added">Bookmarked: %1$s</string>
     <string name="playback_bookmark_already_here">This moment is already bookmarked</string>
     <string name="playback_bookmark_not_saved">Couldn\'t save the bookmark on this device</string>

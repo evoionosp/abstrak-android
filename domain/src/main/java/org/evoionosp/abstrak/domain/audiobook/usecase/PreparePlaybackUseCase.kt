@@ -5,6 +5,7 @@ import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.server.AskedByUser
 
 sealed interface PlaybackPreparation {
     data class Ready(
@@ -31,13 +32,16 @@ class PreparePlaybackUseCase
         ): PlaybackPreparation {
             val cached = audiobookRepository.observeAudiobookDetail(libraryId, audiobookId).first()
             if (cached != null && cached.tracks.isNotEmpty()) return PlaybackPreparation.Ready(cached)
+            // Play waits on it: with the server out of reach, it's one short try
             val refreshed =
-                audiobookRepository.refreshAudiobookDetail(
-                    baseUrl = baseUrl,
-                    accessToken = accessToken,
-                    libraryId = libraryId,
-                    audiobookId = audiobookId,
-                )
+                AskedByUser.run {
+                    audiobookRepository.refreshAudiobookDetail(
+                        baseUrl = baseUrl,
+                        accessToken = accessToken,
+                        libraryId = libraryId,
+                        audiobookId = audiobookId,
+                    )
+                }
             val detail = audiobookRepository.observeAudiobookDetail(libraryId, audiobookId).first()
             return when {
                 detail != null && detail.tracks.isNotEmpty() -> PlaybackPreparation.Ready(detail)

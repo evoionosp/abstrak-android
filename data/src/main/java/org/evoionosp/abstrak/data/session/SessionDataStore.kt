@@ -9,6 +9,7 @@ import kotlinx.coroutines.sync.withLock
 import org.evoionosp.abstrak.data.auth.JwtExpiry
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionStore
+import timber.log.Timber
 
 class SessionDataStore(
     private val preferences: SharedPreferences,
@@ -45,19 +46,26 @@ class SessionDataStore(
     /** Every write takes this, so a compare-and-write ([replaceSessionIfCurrent]) is one step. */
     private val writeLock = Mutex()
 
-    override suspend fun saveSession(session: LoginSession): LoginSession = writeLock.withLock { write(session) }
+    // The breadcrumbs name each change by its one caller: signing in saves, a logout clears, and only
+    // SessionRefreshCoordinator replaces the session or clears it when it compares first.
+    override suspend fun saveSession(session: LoginSession): LoginSession =
+        writeLock.withLock { write(session) }.also { Timber.i("Signed in") }
 
-    override suspend fun clearSession() = writeLock.withLock { erase() }
+    override suspend fun clearSession() {
+        writeLock.withLock { erase() }
+        Timber.i("Signed out")
+    }
 
     override suspend fun replaceSessionIfCurrent(
         expected: LoginSession,
         session: LoginSession,
     ): Boolean =
-        writeLock.withLock {
-            if (sessionState.value != expected) return@withLock false
-            write(session)
-            true
-        }
+        writeLock
+            .withLock {
+                if (sessionState.value != expected) return@withLock false
+                write(session)
+                true
+            }.also { replaced -> if (replaced) Timber.i("Session refreshed") }
 
     // A session saved before the owner was recorded owns the data already there.
     override suspend fun dataOwner(): String? =
@@ -68,11 +76,12 @@ class SessionDataStore(
     }
 
     override suspend fun clearSessionIfCurrent(expected: LoginSession): Boolean =
-        writeLock.withLock {
-            if (sessionState.value != expected) return@withLock false
-            erase()
-            true
-        }
+        writeLock
+            .withLock {
+                if (sessionState.value != expected) return@withLock false
+                erase()
+                true
+            }.also { cleared -> if (cleared) Timber.i("Session expired: it couldn't be refreshed") }
 
     private fun write(session: LoginSession): LoginSession {
         val stored =

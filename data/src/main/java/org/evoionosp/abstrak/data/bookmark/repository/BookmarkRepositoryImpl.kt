@@ -28,6 +28,7 @@ import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
 import org.evoionosp.abstrak.domain.session.SessionOwnership
 import org.evoionosp.abstrak.domain.time.WallClock
 import retrofit2.HttpException
+import timber.log.Timber
 
 @Singleton
 class BookmarkRepositoryImpl
@@ -157,28 +158,43 @@ class BookmarkRepositoryImpl
         ): BookmarkSyncResult =
             withContext(ioDispatcher) {
                 if (!connectivityObserver.isConnected()) return@withContext BookmarkSyncResult.RETRY
-                val service = serviceFactory.create(baseUrl)
-                val authorization = "Bearer $accessToken"
-                // a change made while a pass runs goes out in the next one
-                for (pass in 1..MAX_SEND_PASSES) {
-                    val pending = bookmarkDao.getPending()
-                    if (pending.isEmpty()) break
-                    for (row in pending) {
-                        // a change made under another sign-in isn't this session's to send
-                        if (!sessionOwnership.isCurrent(accessToken)) return@withContext BookmarkSyncResult.SIGNED_OUT
-                        when (send(service, authorization, row)) {
-                            SendOutcome.SETTLED -> Unit
-                            SendOutcome.RETRY -> return@withContext BookmarkSyncResult.RETRY
-                            SendOutcome.SIGNED_OUT -> return@withContext BookmarkSyncResult.SIGNED_OUT
-                        }
+                var settled = 0
+                val result = sendAndPull(baseUrl, accessToken, pull) { settled++ }
+                val stillQueued = bookmarkDao.getPending().size
+                if (settled > 0 || stillQueued > 0) {
+                    Timber.i("Bookmark sync %s: %d sent or settled, %d still queued", result, settled, stillQueued)
+                }
+                result
+            }
+
+        private suspend fun sendAndPull(
+            baseUrl: String,
+            accessToken: String,
+            pull: Boolean,
+            onSettled: () -> Unit,
+        ): BookmarkSyncResult {
+            val service = serviceFactory.create(baseUrl)
+            val authorization = "Bearer $accessToken"
+            // a change made while a pass runs goes out in the next one
+            for (pass in 1..MAX_SEND_PASSES) {
+                val pending = bookmarkDao.getPending()
+                if (pending.isEmpty()) break
+                for (row in pending) {
+                    // a change made under another sign-in isn't this session's to send
+                    if (!sessionOwnership.isCurrent(accessToken)) return BookmarkSyncResult.SIGNED_OUT
+                    when (send(service, authorization, row)) {
+                        SendOutcome.SETTLED -> onSettled()
+                        SendOutcome.RETRY -> return BookmarkSyncResult.RETRY
+                        SendOutcome.SIGNED_OUT -> return BookmarkSyncResult.SIGNED_OUT
                     }
                 }
-                when {
-                    pull -> pullFromServer(service, accessToken)
-                    bookmarkDao.hasPending() -> BookmarkSyncResult.RETRY
-                    else -> BookmarkSyncResult.DONE
-                }
             }
+            return when {
+                pull -> pullFromServer(service, accessToken)
+                bookmarkDao.hasPending() -> BookmarkSyncResult.RETRY
+                else -> BookmarkSyncResult.DONE
+            }
+        }
 
         private suspend fun pullFromServer(
             service: AudiobookshelfLibraryApiService,
@@ -194,10 +210,17 @@ class BookmarkRepositoryImpl
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: HttpException) {
-                    return if (exception.code() == 401) BookmarkSyncResult.SIGNED_OUT else BookmarkSyncResult.RETRY
-                } catch (_: IOException) {
+                    if (exception.code() == 401) {
+                        Timber.d("Reading the bookmarks failed with HTTP 401")
+                        return BookmarkSyncResult.SIGNED_OUT
+                    }
+                    Timber.w("Reading the bookmarks failed with HTTP %d", exception.code())
                     return BookmarkSyncResult.RETRY
-                } catch (_: RuntimeException) {
+                } catch (exception: IOException) {
+                    Timber.d(exception, "Reading the bookmarks failed: no connection")
+                    return BookmarkSyncResult.RETRY
+                } catch (exception: RuntimeException) {
+                    Timber.e(exception, "Reading the bookmarks failed")
                     return BookmarkSyncResult.RETRY
                 }
             localChanges.withLock {
@@ -253,9 +276,11 @@ class BookmarkRepositoryImpl
                     throw exception
                 } catch (exception: HttpException) {
                     exception.code()
-                } catch (_: IOException) {
+                } catch (exception: IOException) {
+                    Timber.d(exception, "Sending a bookmark of %s failed: no connection", row.audiobookId)
                     return SendOutcome.RETRY
-                } catch (_: RuntimeException) {
+                } catch (exception: RuntimeException) {
+                    Timber.e(exception, "Sending a bookmark of %s failed", row.audiobookId)
                     return SendOutcome.RETRY
                 }
             return settle(row, status)
@@ -276,19 +301,23 @@ class BookmarkRepositoryImpl
                 }
 
                 status == 401 -> {
+                    Timber.d("Sending a bookmark of %s failed with HTTP 401", row.audiobookId)
                     return SendOutcome.SIGNED_OUT
                 }
 
                 status == 400 && row.syncState == BookmarkSyncState.PENDING_RENAME -> {
                     // the server can't take this title; the next read brings back its own
+                    Timber.d("The server turned down a bookmark title of %s (HTTP 400)", row.audiobookId)
                     bookmarkDao.markSyncedIfUnchanged(row.audiobookId, row.timeSeconds, state, row.changedAtMillis)
                 }
 
                 status in SETTLING_FAILURES -> {
+                    Timber.d("A queued bookmark change of %s settled with HTTP %d", row.audiobookId, status)
                     bookmarkDao.deleteIfUnchanged(row.audiobookId, row.timeSeconds, state, row.changedAtMillis)
                 }
 
                 else -> {
+                    Timber.w("Sending a bookmark of %s failed with HTTP %d; it stays queued", row.audiobookId, status)
                     return SendOutcome.RETRY
                 }
             }

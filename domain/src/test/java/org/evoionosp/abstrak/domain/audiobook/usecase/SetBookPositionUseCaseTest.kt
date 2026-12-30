@@ -1,9 +1,11 @@
 package org.evoionosp.abstrak.domain.audiobook.usecase
 
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.domain.audiobook.model.LastBook
+import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
 import org.evoionosp.abstrak.domain.audiobook.playback.ProgressReadOrder
-import org.evoionosp.abstrak.domain.audiobook.sync.PulledProgressEvents
+import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSendGate
 import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
 import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginData
@@ -16,13 +18,17 @@ import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeAuthRepository
+import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
 import org.evoionosp.abstrak.domain.testing.FakePendingProgressStore
 import org.evoionosp.abstrak.domain.testing.FakeProgressSyncScheduler
+import org.evoionosp.abstrak.domain.testing.FakeServerReachability
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
-import org.evoionosp.abstrak.domain.testing.RecordedListeningProgress
+import org.evoionosp.abstrak.domain.testing.RecordedProgress
+import org.evoionosp.abstrak.domain.testing.testAudiobook
 import org.evoionosp.abstrak.domain.time.WallClock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,6 +37,7 @@ class SetBookPositionUseCaseTest {
     private val store = FakePendingProgressStore()
     private val scheduler = FakeProgressSyncScheduler()
     private val lock = AccountDataLock()
+    private val lastBook = FakeLastBookStore()
 
     @Test
     fun `marking finished saves the book at its end, finished, stamped now, and takes it off the shelf`() =
@@ -41,7 +48,7 @@ class SetBookPositionUseCaseTest {
             assertEquals(300.0, saved.currentTimeSeconds, 0.0)
             assertEquals(NOW, saved.lastUpdateMillis)
             assertEquals(NOW, saved.finishedAtMillis)
-            assertEquals(RecordedListeningProgress("lib-1", "book-1", 300.0, true), repository.recordedProgress.single())
+            assertEquals(RecordedProgress("book-1", 300.0, true), repository.recordedProgress.single())
         }
 
     @Test
@@ -123,6 +130,18 @@ class SetBookPositionUseCaseTest {
         }
 
     @Test
+    fun `the last book marked finished doesn't come back after a restart, and one reset comes back at its start`() =
+        runTest {
+            repository.setAudiobooks("lib-1", listOf(testAudiobook()))
+            val restore = RestoreLastBookUseCase(lastBook, FakeSessionStore(session()), repository)
+            lastBook.lastBook = LastBook(session().accountKey, "lib-1", "book-1", PlaybackProgress(150.0, 300.0, false, 1L))
+            useCase()("lib-1", "book-1", positionSeconds = 300.0, totalSeconds = 300.0)
+            assertNull(restore())
+            useCase()("lib-1", "book-1", positionSeconds = 0.0, totalSeconds = 300.0)
+            assertEquals(0.0, restore()!!.positionSeconds, 0.0)
+        }
+
+    @Test
     fun `signed out, nothing is saved`() =
         runTest {
             assertEquals(
@@ -131,6 +150,8 @@ class SetBookPositionUseCaseTest {
             )
             assertTrue(repository.savedProgress.isEmpty())
         }
+
+    private val gate = ProgressSendGate(FakeServerReachability())
 
     private fun useCase(
         signedIn: Boolean = true,
@@ -151,14 +172,17 @@ class SetBookPositionUseCaseTest {
                         pendingProgressStore = store,
                         audiobookRepository = repository,
                         getValidSessionUseCase = getValidSession,
-                        pulledProgressEvents = PulledProgressEvents(),
                         sessionOwnership = coordinator,
                         accountDataLock = lock,
+                        lastBookStore = lastBook,
+                        sendGate = gate,
                     ),
                 progressSyncScheduler = scheduler,
                 calculator = PlaybackPositionCalculator(),
                 sessionOwnership = coordinator,
                 accountDataLock = lock,
+                lastBookStore = lastBook,
+                sendGate = gate,
             )
         onSave(save)
         return SetBookPositionUseCase(

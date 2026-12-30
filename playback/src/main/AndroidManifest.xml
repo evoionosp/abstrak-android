@@ -5,14 +5,25 @@
     <!-- ExoPlayer's network wake mode, to keep streaming with the screen off -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application>
+        <!-- MediaBrowserService lets the system's media controls find the last book to resume -->
         <service
             android:name=".PlaybackService"
             android:foregroundServiceType="mediaPlayback"
             android:exported="true">
             <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </service>
+        <!-- a headset's or car's play while the app isn't running, which resumes the last book -->
+        <receiver
+            android:name=".PlaybackButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

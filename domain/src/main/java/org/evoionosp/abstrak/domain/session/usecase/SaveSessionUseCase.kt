@@ -4,11 +4,23 @@ import javax.inject.Inject
 import org.evoionosp.abstrak.domain.audiobook.usecase.SchedulePendingProgressSyncUseCase
 import org.evoionosp.abstrak.domain.bookmark.usecase.SchedulePendingBookmarkSyncUseCase
 import org.evoionosp.abstrak.domain.session.LoginSession
+import org.evoionosp.abstrak.domain.session.LogoutStepFailure
 import org.evoionosp.abstrak.domain.session.SessionStore
+
+sealed interface SaveSessionResult {
+    data class Saved(
+        val session: LoginSession,
+    ) : SaveSessionResult
+
+    /** The last account's data couldn't all be removed, so nothing was saved; the failures say why. */
+    data class AccountDataNotCleared(
+        val failures: List<LogoutStepFailure>,
+    ) : SaveSessionResult
+}
 
 /**
  * Signing in to another account than the local data's owner clears that data first ([ClearAccountDataUseCase]).
- * If any of it can't be cleared, nothing is saved and it returns null.
+ * If any of it can't be cleared, nothing is saved.
  */
 class SaveSessionUseCase
     @Inject
@@ -18,13 +30,16 @@ class SaveSessionUseCase
         private val schedulePendingProgressSync: SchedulePendingProgressSyncUseCase,
         private val schedulePendingBookmarkSync: SchedulePendingBookmarkSyncUseCase,
     ) {
-        suspend operator fun invoke(session: LoginSession): LoginSession? {
-            if (sessionStore.dataOwner() != session.accountKey && clearAccountData().isNotEmpty()) return null
+        suspend operator fun invoke(session: LoginSession): SaveSessionResult {
+            if (sessionStore.dataOwner() != session.accountKey) {
+                val notCleared = clearAccountData()
+                if (notCleared.isNotEmpty()) return SaveSessionResult.AccountDataNotCleared(notCleared)
+            }
             // every sign-in is its own, even to the same account: work begun under the last one stops there
             val saved = sessionStore.saveSession(session.copy(signInId = UUID.randomUUID().toString()))
             // what waited out an expired session goes now, without a retry's backoff
             schedulePendingProgressSync(immediately = true)
             schedulePendingBookmarkSync(immediately = true)
-            return saved
+            return SaveSessionResult.Saved(saved)
         }
     }

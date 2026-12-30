@@ -7,6 +7,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.AbstrakSnackbar
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.AbstrakSnackbarVisuals
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
@@ -39,6 +41,29 @@ class ShowSnackbarMessagesTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Couldn't refresh").assertIsDisplayed()
         assertEquals(SnackbarType.ERROR, (hostState.currentSnackbarData?.visuals as AbstrakSnackbarVisuals).type)
+    }
+
+    @Test
+    fun `a message no longer worth showing as it would show is dropped, and the next one shows`() {
+        showHost()
+        controller.show(SnackbarMessage(UiText.Plain("Needs access"), withdrawn = MutableStateFlow(true)))
+        controller.info(UiText.Plain("Library synced"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Needs access").assertDoesNotExist()
+        composeRule.onNodeWithText("Library synced").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a message withdrawn while it shows is dismissed`() {
+        showHost()
+        val withdrawn = MutableStateFlow(false)
+        controller.show(SnackbarMessage(UiText.Plain("Needs access"), duration = SnackbarDuration.Indefinite, withdrawn = withdrawn))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Needs access").assertIsDisplayed()
+        withdrawn.value = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Needs access").assertDoesNotExist()
+        assertEquals(null, hostState.currentSnackbarData)
     }
 
     @Test
@@ -84,5 +109,19 @@ class ShowSnackbarMessagesTest {
         controller.info(UiText.Plain("Signed out"))
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Signed out").assertIsDisplayed()
+    }
+
+    @Test
+    fun `news of the moment shows while the app is on screen, and never once it's back`() {
+        showHost()
+        controller.showIfOnScreen(SnackbarMessage(UiText.Plain("Moved to 3:12:05")))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Moved to 3:12:05").assertIsDisplayed()
+        hostState.currentSnackbarData?.dismiss()
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        controller.showIfOnScreen(SnackbarMessage(UiText.Plain("You listened up to 2:45:10")))
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("You listened up to 2:45:10").assertDoesNotExist()
     }
 }

@@ -1,6 +1,7 @@
 package org.evoionosp.abstrak.domain.testing
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.evoionosp.abstrak.domain.audiobook.repository.LastBookStore
 import org.evoionosp.abstrak.domain.audiobook.repository.PendingProgressStore
 import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSyncScheduler
 import org.evoionosp.abstrak.domain.audiobook.usecase.SchedulePendingProgressSyncUseCase
@@ -76,6 +77,7 @@ fun testSaveSessionUseCase(
     progressSyncScheduler: ProgressSyncScheduler = FakeProgressSyncScheduler(),
     bookmarkRepository: BookmarkRepository = FakeBookmarkRepository(),
     bookmarkSyncScheduler: BookmarkSyncScheduler = FakeBookmarkSyncScheduler(),
+    lastBookStore: LastBookStore = FakeLastBookStore(),
 ): SaveSessionUseCase =
     SaveSessionUseCase(
         sessionStore = sessionStore,
@@ -85,6 +87,7 @@ fun testSaveSessionUseCase(
                 CoverArtCache { },
                 catalogCleaner,
                 AccountDataLock(),
+                lastBookStore,
             ),
         schedulePendingProgressSync =
             SchedulePendingProgressSyncUseCase(

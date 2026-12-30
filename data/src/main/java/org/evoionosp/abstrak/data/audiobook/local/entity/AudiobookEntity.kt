@@ -19,4 +19,8 @@ data class AudiobookEntity(
     val series: String?,
     val durationInSeconds: Long?,
     val hasAudio: Boolean = true,
+    /** When the server last changed the book, as the sync found it; null for a book synced before it was kept. */
+    val updatedAtMillis: Long? = null,
+    /** When the book was added to the server's library; null for a book synced before it was kept. */
+    val addedAtMillis: Long? = null,
 )

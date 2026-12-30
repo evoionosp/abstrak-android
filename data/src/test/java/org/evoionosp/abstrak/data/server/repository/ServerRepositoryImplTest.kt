@@ -110,7 +110,7 @@ class ServerRepositoryImplTest {
             val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
-                ServerCheckResult.Failure(ServerError.NETWORK),
+                ServerCheckResult.Failure(ServerError.SERVER_UNREACHABLE),
                 repository.healthCheck(deadUrl),
             )
         }
@@ -156,6 +156,21 @@ class ServerRepositoryImplTest {
         }
 
     @Test
+    fun `a server that refuses the connection is out of reach while online, and no connection while offline`() =
+        runTest(testDispatcher) {
+            val deadUrl = DEAD_URL
+            serverRule.server.shutdown()
+            assertEquals(ServerCheckResult.Failure(ServerError.SERVER_UNREACHABLE), repository.ping(deadUrl))
+            val offlineRepository =
+                ServerRepositoryImpl(
+                    serviceFactory = ServerCheckServiceFactory(testManagedClients()),
+                    connectivityObserver = FakeConnectivityObserver(connected = false),
+                    ioDispatcher = testDispatcher,
+                )
+            assertEquals(ServerCheckResult.Failure(ServerError.NETWORK), offlineRepository.ping(deadUrl))
+        }
+
+    @Test
     fun `unresolvable host while offline maps to network`() =
         runTest(testDispatcher) {
             val offlineRepository =
@@ -176,7 +191,7 @@ class ServerRepositoryImplTest {
             val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
-                ServerCheckResult.Failure(ServerError.NETWORK),
+                ServerCheckResult.Failure(ServerError.SERVER_UNREACHABLE),
                 repository.ping(deadUrl),
             )
             assertEquals(

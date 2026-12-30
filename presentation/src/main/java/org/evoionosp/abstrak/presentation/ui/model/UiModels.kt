@@ -3,6 +3,7 @@ import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.library.model.AudiobookLibrary
 import org.evoionosp.abstrak.presentation.ui.format.toDurationLabel
 
+/** A book as a card or row draws it; [minutesLeft] is its time left, which the card words for the user's locale. */
 data class AudiobookUiModel(
     val id: String,
     val libraryId: String,
@@ -13,7 +14,7 @@ data class AudiobookUiModel(
     val durationInSeconds: Long?,
     val durationLabel: String,
     val progressSeconds: Double?,
-    val timeLeftLabel: String?,
+    val minutesLeft: Long? = null,
     val hasAudio: Boolean = true,
 )
 
@@ -35,7 +36,7 @@ fun Audiobook.toUiModel(): AudiobookUiModel {
         durationInSeconds = durationInSeconds,
         durationLabel = durationInSeconds?.toDurationLabel() ?: "",
         progressSeconds = progressSeconds,
-        timeLeftLabel = timeLeftLabel(durationInSeconds, progressSeconds),
+        minutesLeft = minutesLeft(durationInSeconds, progressSeconds),
         hasAudio = hasAudio,
     )
 }
@@ -70,19 +71,13 @@ private fun String.authorNames(): List<String> =
         .map { it.trim() }
         .filter { it.isNotBlank() }
 
-internal fun timeLeftLabel(
+/** Whole minutes left of a book, rounded, at least one; null when it's not started, of no known length or done. */
+internal fun minutesLeft(
     durationInSeconds: Long?,
     progressSeconds: Double?,
-): String? {
+): Long? {
     if (durationInSeconds == null || progressSeconds == null) return null
     val remainingSeconds = durationInSeconds - progressSeconds
     if (remainingSeconds <= 0) return null
-    val totalMinutes = Math.round(remainingSeconds / 60.0).coerceAtLeast(1L)
-    val hours = totalMinutes / 60
-    val minutes = totalMinutes % 60
-    return if (hours > 0) {
-        "%dh %02dm left".format(hours, minutes)
-    } else {
-        "%dm left".format(totalMinutes)
-    }
+    return Math.round(remainingSeconds / 60.0).coerceAtLeast(1L)
 }

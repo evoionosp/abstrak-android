@@ -1,4 +1,5 @@
 package org.evoionosp.abstrak.presentation.player
+import android.util.Log
 import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
 import io.mockk.Runs
@@ -8,18 +9,24 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -29,6 +36,7 @@ import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookTrack
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
+import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkUseCase
 import org.evoionosp.abstrak.domain.bookmark.usecase.DeleteBookmarkUseCase
@@ -48,6 +56,8 @@ import org.evoionosp.abstrak.domain.download.usecase.DeleteChapterDownloadUseCas
 import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterResult
 import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
+import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetCurrentSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
@@ -55,6 +65,7 @@ import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
+import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.evoionosp.abstrak.domain.testing.testAudiobook
 import org.evoionosp.abstrak.domain.time.WallClock
@@ -64,20 +75,28 @@ import org.evoionosp.abstrak.playback.PlaybackNotice
 import org.evoionosp.abstrak.playback.PlaybackState
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
+import org.evoionosp.abstrak.presentation.testing.CapturingTree
 import org.evoionosp.abstrak.presentation.ui.book.PlayFrom
 import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkInteractions
 import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadAction
 import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloads
 import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadTarget
 import org.evoionosp.abstrak.presentation.ui.download.DownloadButtonStatus
+import org.evoionosp.abstrak.presentation.ui.localnetwork.LocalNetworkPrompt
+import org.evoionosp.abstrak.presentation.ui.message.ShownErrors
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 import org.evoionosp.abstrak.presentation.ui.message.UiText
+import org.evoionosp.abstrak.presentation.ui.nowplaying.NowPlayingReadiness
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import timber.log.Timber
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NowPlayingViewModelTest {
@@ -262,6 +281,30 @@ class NowPlayingViewModelTest {
         }
 
     @Test
+    fun `a bookmark the device couldn't store says so, and its cause is logged`() =
+        runTest {
+            val (connection, observe) = playingBook(positionSeconds = 252.6)
+            val diskFull = IllegalStateException("disk full")
+            val bookmarks = FakeBookmarkRepository().apply { addFailsWith = diskFull }
+            val viewModel = viewModel(connection, observe, bookmarkRepository = bookmarks)
+            advanceUntilIdle()
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                viewModel.bookmarkMessages.test {
+                    viewModel.addBookmark()
+                    advanceUntilIdle()
+                    assertEquals(SnackbarMessage(UiText.Resource(R.string.bookmark_not_saved), SnackbarType.ERROR), awaitItem())
+                }
+                val entry = logged.entries.single { it.priority >= Log.WARN }
+                assertEquals(Log.WARN, entry.priority)
+                assertEquals("Adding a bookmark to book-1 failed", entry.message.lines().first())
+                assertSame(diskFull, entry.throwable)
+            } finally {
+                Timber.uproot(logged)
+            }
+        }
+
+    @Test
     fun `only the playing book's bookmarks show, and opening one seeks there`() =
         runTest {
             val (connection, observe) = playingBook(positionSeconds = 10.0)
@@ -332,6 +375,30 @@ class NowPlayingViewModelTest {
         }
 
     @Test
+    fun `each playback error shown leaves a breadcrumb of the failure and whether it was starting or playing`() =
+        runTest {
+            ShownErrors.forgetAll()
+            val connection = mockk<PlaybackConnection>()
+            every { connection.playbackState } returns MutableStateFlow(PlaybackState())
+            val notices = MutableSharedFlow<PlaybackNotice>()
+            viewModel(connection, notices = notices)
+            advanceUntilIdle()
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                notices.emit(PlaybackNotice.CouldNotPlay(PlaybackFailure.OFFLINE))
+                notices.emit(PlaybackNotice.Stopped(PlaybackFailure.SERVER))
+                notices.emit(PlaybackNotice.MovedToServerProgress(120.0))
+                advanceUntilIdle()
+                assertEquals(
+                    listOf("Showed error OFFLINE on Playback start", "Showed error SERVER on Playback"),
+                    logged.entries.map { it.message },
+                )
+            } finally {
+                Timber.uproot(logged)
+            }
+        }
+
+    @Test
     fun `playback notices show in the app's snackbar`() =
         runTest {
             val connection = mockk<PlaybackConnection>()
@@ -348,6 +415,198 @@ class NowPlayingViewModelTest {
                     awaitItem(),
                 )
             }
+        }
+
+    @Test
+    fun `playback Android held back for the want of local network access asks for it`() =
+        runTest {
+            val connection = mockk<PlaybackConnection>()
+            every { connection.playbackState } returns MutableStateFlow(PlaybackState())
+            val notices = MutableSharedFlow<PlaybackNotice>()
+            val snackbar = SnackbarController()
+            viewModel(connection, notices = notices, snackbar = snackbar)
+            advanceUntilIdle()
+            notices.emit(PlaybackNotice.CouldNotPlay(PlaybackFailure.LOCAL_NETWORK_ACCESS))
+            notices.emit(PlaybackNotice.Stopped(PlaybackFailure.LOCAL_NETWORK_ACCESS))
+            advanceUntilIdle()
+            snackbar.messages.test {
+                repeat(2) {
+                    val message = awaitItem()
+                    assertEquals(UiText.Resource(R.string.local_network_needed), message.text)
+                    assertEquals(UiText.Resource(R.string.local_network_allow), message.action?.label)
+                }
+            }
+        }
+
+    @Test
+    fun `a place from another device shows only while the app is on screen, and Go there takes the book back there`() =
+        runTest {
+            val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
+            val book = testAudiobook()
+            every { connection.playbackState } returns MutableStateFlow(PlaybackState(audiobook = book, isPlaying = true))
+            val notices = MutableSharedFlow<PlaybackNotice>()
+            val snackbar = SnackbarController()
+            viewModel(connection, observe = noDetail(), notices = notices, snackbar = snackbar)
+            advanceUntilIdle()
+            notices.emit(PlaybackNotice.JumpedAheadToServerPlace(11_525.0))
+            advanceUntilIdle()
+            val onScreen = launch { snackbar.whileOnScreen { awaitCancellation() } }
+            advanceUntilIdle()
+            notices.emit(PlaybackNotice.ServerPlaceBehind(book.id, 9_910.0))
+            advanceUntilIdle()
+            onScreen.cancel()
+            snackbar.messages.test {
+                val message = awaitItem()
+                assertEquals(UiText.Resource(R.string.player_server_place_behind, listOf("2:45:10")), message.text)
+                message.action!!.onAction()
+                expectNoEvents()
+            }
+            verify(exactly = 1) { connection.seekToBookSeconds(9_910.0, book.id) }
+        }
+
+    @Test
+    fun `Go there does nothing once another book plays`() =
+        runTest {
+            val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
+            val playback = MutableStateFlow(PlaybackState(audiobook = testAudiobook(), isPlaying = true))
+            every { connection.playbackState } returns playback
+            val notices = MutableSharedFlow<PlaybackNotice>()
+            val snackbar = SnackbarController()
+            viewModel(connection, observe = noDetail(), notices = notices, snackbar = snackbar)
+            val onScreen = launch { snackbar.whileOnScreen { awaitCancellation() } }
+            advanceUntilIdle()
+            notices.emit(PlaybackNotice.ServerPlaceBehind("book-1", 9_910.0))
+            advanceUntilIdle()
+            onScreen.cancel()
+            playback.value = PlaybackState(audiobook = testAudiobook(id = "book-2"), isPlaying = true)
+            snackbar.messages
+                .first()
+                .action!!
+                .onAction()
+            verify(exactly = 0) { connection.seekToBookSeconds(any(), any()) }
+        }
+
+    @Test
+    fun `the last book brought back shows its chapter from the device, and asks nothing of the server until it plays`() =
+        runTest {
+            val (connection, observe) = bookWithTwoChapters()
+            val book = connection.playbackState.value.audiobook!!
+            val playback = MutableStateFlow(PlaybackState(audiobook = book, isRestored = true, currentBookPositionSeconds = 120.0))
+            every { connection.playbackState } returns playback
+            val getValidSession = mockk<GetValidSessionUseCase>()
+            coEvery { getValidSession() } returns LoginSession("access", "refresh", "user-1", "demo", "https://example.com")
+            val refresh = mockk<RefreshAudiobookDetailUseCase>()
+            coEvery { refresh(any(), any(), any(), any()) } returns DomainResult.Success(Unit)
+            val viewModel = viewModel(connection, observe, getValidSession = getValidSession, refreshAudiobookDetail = refresh)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            assertEquals("Spice", viewModel.uiState.value.chapterTitle)
+            coVerify(exactly = 0) { getValidSession() }
+            coVerify(exactly = 0) { refresh(any(), any(), any(), any()) }
+            // play: the book loads, and what the server has of it is asked for once
+            playback.value = playback.value.copy(isRestored = false, isPreparing = true)
+            advanceUntilIdle()
+            playback.value = playback.value.copy(isPreparing = false, isPlaying = true)
+            advanceUntilIdle()
+            coVerify(exactly = 1) { refresh("https://example.com", "access", book.libraryId, book.id) }
+            assertEquals("Spice", viewModel.uiState.value.chapterTitle)
+        }
+
+    @Test
+    fun `the book in the player is current when first read, though nothing collected it before`() =
+        runTest {
+            val playback = MutableStateFlow(PlaybackState())
+            val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
+            every { connection.playbackState } returns playback
+            val viewModel = viewModel(connection, noDetail())
+            // the last book comes back under the splash, where the app draws nothing and collects nothing
+            playback.value = PlaybackState(audiobook = testAudiobook(), isRestored = true)
+            advanceUntilIdle()
+            assertEquals(testAudiobook(), viewModel.playingAudiobook.value)
+        }
+
+    @Test
+    fun `the mini player's book comes in once its chapters, bookmarks and settings are read, with nothing collecting`() =
+        runTest {
+            val book = testAudiobook(id = "book-1").copy(title = "Dune", durationInSeconds = 200L)
+            val playback = MutableStateFlow(PlaybackState())
+            val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
+            every { connection.playbackState } returns playback
+            // the device's answer for the book's chapters, held back
+            val cached = MutableSharedFlow<AudiobookDetail?>()
+            val observe = mockk<ObserveAudiobookDetailUseCase>()
+            every { observe(any(), any()) } returns cached
+            val settings = FakeAppSettingsStore(AppSettings(skipBackwardSeconds = 10, skipForwardSeconds = 45))
+            val viewModel = viewModel(connection, observe, appSettingsStore = settings)
+            playback.value = PlaybackState(audiobook = book, isRestored = true, currentBookPositionSeconds = 120.0)
+            advanceUntilIdle()
+            assertNull(viewModel.playingAudiobook.value)
+            assertFalse(viewModel.uiState.value.isLoaded)
+            cached.emit(
+                AudiobookDetail(
+                    audiobook = book,
+                    description = null,
+                    chapters = listOf(AudiobookChapter("Arrakis", 0, 100), AudiobookChapter("Spice", 100, 200)),
+                    tracks = emptyList(),
+                    refreshedAtMillis = 0L,
+                ),
+            )
+            advanceUntilIdle()
+            assertEquals(book, viewModel.playingAudiobook.value)
+            val state = viewModel.uiState.value
+            assertTrue(state.isLoaded)
+            assertEquals("Spice", state.chapterTitle)
+            assertEquals(10, state.preferences.skipBackwardSeconds)
+            assertEquals(45, state.preferences.skipForwardSeconds)
+        }
+
+    @Test
+    fun `a book with nothing on the device comes in once the device has said so`() =
+        runTest {
+            val playback = MutableStateFlow(PlaybackState())
+            val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
+            every { connection.playbackState } returns playback
+            val viewModel = viewModel(connection, noDetail())
+            playback.value = PlaybackState(audiobook = testAudiobook(), isPreparing = true)
+            advanceUntilIdle()
+            assertEquals(testAudiobook(), viewModel.playingAudiobook.value)
+            assertNull(viewModel.uiState.value.chapterTitle)
+        }
+
+    @Test
+    fun `a book taking over from the one the mini player shows comes in at once`() =
+        runTest {
+            val (connection, observe) = bookWithTwoChapters()
+            val viewModel = viewModel(connection, observe)
+            advanceUntilIdle()
+            assertEquals("book-1", viewModel.playingAudiobook.value?.id)
+            every { observe("lib-1", "book-2") } returns flow { awaitCancellation() }
+            (connection.playbackState as MutableStateFlow<PlaybackState>).value =
+                PlaybackState(audiobook = testAudiobook(id = "book-2"), isPreparing = true)
+            advanceUntilIdle()
+            assertEquals("book-2", viewModel.playingAudiobook.value?.id)
+            assertFalse(viewModel.uiState.value.isLoaded)
+        }
+
+    @Test
+    fun `the splash hears once the book in the player can draw in full`() =
+        runTest {
+            val book = testAudiobook().copy(coverUrl = "")
+            val playback = MutableStateFlow(PlaybackState())
+            val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
+            every { connection.playbackState } returns playback
+            val cached = MutableSharedFlow<AudiobookDetail?>()
+            val observe = mockk<ObserveAudiobookDetailUseCase>()
+            every { observe(any(), any()) } returns cached
+            val readiness = readiness(connection)
+            viewModel(connection, observe, readiness = readiness)
+            playback.value = PlaybackState(audiobook = book, isRestored = true)
+            val ready = async { readiness.awaitFirstFrame() }
+            advanceUntilIdle()
+            assertFalse(ready.isCompleted)
+            cached.emit(null)
+            advanceUntilIdle()
+            assertTrue(ready.isCompleted)
         }
 
     @Test
@@ -415,7 +674,7 @@ class NowPlayingViewModelTest {
         }
 
     @Test
-    fun `sleep duration exposes the persisted pick`() =
+    fun `the sleep duration is the persisted pick before anything shows it`() =
         runTest {
             val connection = mockk<PlaybackConnection>()
             every { connection.playbackState } returns MutableStateFlow(PlaybackState())
@@ -424,10 +683,9 @@ class NowPlayingViewModelTest {
                     connection,
                     appSettingsStore = FakeAppSettingsStore(AppSettings(sleepTimerMinutes = 45)),
                 )
-            viewModel.sleepTimerMinutes.test {
-                assertEquals(AppSettings.DEFAULT_SLEEP_TIMER_MINUTES, awaitItem())
-                assertEquals(45, awaitItem())
-            }
+            advanceUntilIdle()
+            // the sleep sheet's first frame reads it as it opens
+            assertEquals(45, viewModel.sleepTimerMinutes.value)
         }
 
     @Test
@@ -476,6 +734,8 @@ class NowPlayingViewModelTest {
             verify(exactly = 0) { connection.startSleepAtChapterEnd(any()) }
         }
 
+    private fun noDetail() = mockk<ObserveAudiobookDetailUseCase>().also { every { it(any(), any()) } returns flowOf(null) }
+
     private fun viewModel(
         connection: PlaybackConnection,
         observe: ObserveAudiobookDetailUseCase = mockk(),
@@ -484,15 +744,16 @@ class NowPlayingViewModelTest {
         snackbar: SnackbarController = SnackbarController(),
         bookmarkRepository: FakeBookmarkRepository = FakeBookmarkRepository(),
         downloads: List<TrackDownload> = emptyList(),
+        getValidSession: GetValidSessionUseCase = mockk<GetValidSessionUseCase>().also { coEvery { it() } returns null },
+        refreshAudiobookDetail: RefreshAudiobookDetailUseCase = mockk(),
+        readiness: NowPlayingReadiness = readiness(connection),
     ): NowPlayingViewModel {
-        val getValidSession = mockk<GetValidSessionUseCase>()
-        coEvery { getValidSession() } returns null
         every { connection.notices } returns notices
         val scheduler = FakeBookmarkSyncScheduler()
         return NowPlayingViewModel(
             playbackConnection = connection,
             observeAudiobookDetail = observe,
-            refreshAudiobookDetail = mockk(),
+            refreshAudiobookDetail = refreshAudiobookDetail,
             getValidSessionUseCase = getValidSession,
             appSettingsStore = appSettingsStore,
             snackbar = snackbar,
@@ -511,9 +772,15 @@ class NowPlayingViewModelTest {
                         ),
                 ),
             chapterDownloads = chapterDownloads(downloads),
+            readiness = readiness,
+            localNetworkPrompt = LocalNetworkPrompt(snackbar, FakeLocalNetworkAccess()),
             appScope = CoroutineScope(SupervisorJob() + dispatcher),
         )
     }
+
+    /** With the cover theme off, so nothing here needs the device's images. */
+    private fun readiness(connection: PlaybackConnection) =
+        NowPlayingReadiness(connection, FakeAppSettingsStore(AppSettings(useCoverTheme = false)), mockk(), dispatcher)
 
     private val downloadChapter = mockk<DownloadChapterUseCase>()
     private val cancelChapterDownload = mockk<CancelChapterDownloadUseCase>()
@@ -604,6 +871,7 @@ class NowPlayingViewModelTest {
             viewModel.uiState.test {
                 awaitSatisfying { it.chapterDownloads.size == 2 }
                 viewModel.onChapterDownload("book-1", ChapterDownloadAction.Download(0))
+                advanceUntilIdle()
                 viewModel.onChapterDownload("book-1", ChapterDownloadAction.Cancel(0))
                 advanceUntilIdle()
                 coVerify { downloadChapter("lib-1", "book-1", 0, false) }
@@ -639,6 +907,66 @@ class NowPlayingViewModelTest {
                 coVerify(exactly = 0) { deleteChapterDownload(any(), "book-2", any()) }
                 cancelAndIgnoreRemainingEvents()
             }
+        }
+
+    @Test
+    fun `two taps on a chapter delete's confirm delete once, and the dialog shows the delete until it's done`() =
+        runTest {
+            val deleted = CompletableDeferred<Unit>()
+            val (connection, observe) = bookWithTwoChapters()
+            val viewModel = viewModel(connection, observe, downloads = listOf(completed(1)))
+            coEvery { deleteChapterDownload(any(), any(), any()) } coAnswers {
+                deleted.await()
+                DeleteChapterDownloadResult.Deleted(1)
+            }
+            viewModel.uiState.test {
+                awaitSatisfying { it.chapterDownloads.size == 2 }
+                viewModel.onChapterDownload("book-1", ChapterDownloadAction.Delete(1))
+                awaitSatisfying { it.pendingChapterDelete != null }
+                viewModel.confirmChapterDelete()
+                viewModel.confirmChapterDelete()
+                assertEquals(
+                    DeleteDownloadTarget.Chapter(1, "Spice", 500L),
+                    awaitSatisfying { it.isDeletingChapter }.pendingChapterDelete,
+                )
+                deleted.complete(Unit)
+                awaitSatisfying { it.pendingChapterDelete == null && !it.isDeletingChapter }
+                coVerify(exactly = 1) { deleteChapterDownload("lib-1", "book-1", 1) }
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `a tap on the Cancel a chapter's Download just turned into does nothing`() =
+        runTest {
+            val (connection, observe) = bookWithTwoChapters()
+            val viewModel = viewModel(connection, observe)
+            viewModel.uiState.test {
+                awaitSatisfying { it.chapterDownloads.size == 2 }
+                viewModel.onChapterDownload("book-1", ChapterDownloadAction.Download(0))
+                advanceTimeBy(100L)
+                viewModel.onChapterDownload("book-1", ChapterDownloadAction.Cancel(0))
+                advanceUntilIdle()
+                coVerify(exactly = 1) { downloadChapter("lib-1", "book-1", 0, false) }
+                coVerify(exactly = 0) { cancelChapterDownload(any(), any(), any()) }
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `a second Add bookmark tap just after the first adds nothing, though playback moved on a second`() =
+        runTest {
+            val (connection, observe) = playingBook(positionSeconds = 252.6)
+            val bookmarks = FakeBookmarkRepository()
+            val viewModel = viewModel(connection, observe, bookmarkRepository = bookmarks)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            viewModel.addBookmark()
+            advanceTimeBy(100L)
+            (connection.playbackState as MutableStateFlow<PlaybackState>).update { it.copy(currentBookPositionSeconds = 253.4) }
+            viewModel.addBookmark()
+            advanceUntilIdle()
+            assertEquals(listOf(252.0), bookmarks.bookmarks.value.map { it.timeSeconds })
         }
 
     @Test

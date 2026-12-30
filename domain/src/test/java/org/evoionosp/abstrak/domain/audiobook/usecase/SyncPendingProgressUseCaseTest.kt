@@ -1,14 +1,14 @@
 package org.evoionosp.abstrak.domain.audiobook.usecase
-import app.cash.turbine.test
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.domain.audiobook.model.LastBook
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
-import org.evoionosp.abstrak.domain.audiobook.sync.PulledProgress
-import org.evoionosp.abstrak.domain.audiobook.sync.PulledProgressEvents
+import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSendGate
+import org.evoionosp.abstrak.domain.audiobook.sync.SignOutFlush
 import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
 import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginData
@@ -23,31 +23,37 @@ import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.testing.AudiobookshelfProgressServer
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeAuthRepository
+import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
 import org.evoionosp.abstrak.domain.testing.FakePendingProgressStore
 import org.evoionosp.abstrak.domain.testing.FakeProgressSyncScheduler
+import org.evoionosp.abstrak.domain.testing.FakeServerReachability
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
-import org.evoionosp.abstrak.domain.testing.RecordedListeningProgress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SyncPendingProgressUseCaseTest {
     private val store = FakePendingProgressStore()
     private val repository = FakeAudiobookRepository()
-    private val events = PulledProgressEvents()
     private val lock = AccountDataLock()
+    private val lastBook = FakeLastBookStore()
+    private val reachability = FakeServerReachability()
+    private val sendGate = ProgressSendGate(reachability)
 
     @Test
     fun `sends queued progress updated more recently than the server's, dated when it was saved`() =
         runTest {
             store.put("lib-1", "book-1", at(600.0, lastUpdateMillis = 5L))
+            repository.deviceProgress.value = mapOf("book-1" to at(600.0, lastUpdateMillis = 5L))
             repository.fetchProgressResult = DomainResult.Success(at(300.0, lastUpdateMillis = 4L))
             val result = sync()()
             assertEquals(ProgressSyncResult.DONE, result)
             assertEquals(listOf(at(600.0, lastUpdateMillis = 5L)), repository.savedProgress)
             assertTrue(store.queued.isEmpty())
-            assertTrue(repository.recordedProgress.isEmpty())
+            // the server's older record doesn't replace the device's
+            assertEquals(at(600.0, lastUpdateMillis = 5L), repository.deviceProgress.value["book-1"])
         }
 
     @Test
@@ -55,17 +61,12 @@ class SyncPendingProgressUseCaseTest {
         runTest {
             store.put("lib-1", "book-1", at(600.0, lastUpdateMillis = 5L))
             repository.fetchProgressResult = DomainResult.Success(at(200.0, lastUpdateMillis = 6L))
-            events.pulled.test {
-                val result = sync()()
-                assertEquals(ProgressSyncResult.DONE, result)
-                assertTrue(repository.savedProgress.isEmpty())
-                assertTrue(store.queued.isEmpty())
-                assertEquals(
-                    listOf(RecordedListeningProgress("lib-1", "book-1", 200.0, isFinished = false)),
-                    repository.recordedProgress,
-                )
-                assertEquals(PulledProgress("book-1", at(200.0, lastUpdateMillis = 6L)), awaitItem())
-            }
+            val result = sync()()
+            assertEquals(ProgressSyncResult.DONE, result)
+            assertTrue(repository.savedProgress.isEmpty())
+            assertTrue(store.queued.isEmpty())
+            // the device's record is the server's now, which a book in the player follows
+            assertEquals(at(200.0, lastUpdateMillis = 6L), repository.deviceProgress.value["book-1"])
         }
 
     @Test
@@ -83,17 +84,21 @@ class SyncPendingProgressUseCaseTest {
         runTest {
             store.put("lib-1", "book-1", at(300.0, lastUpdateMillis = 5L))
             repository.fetchProgressResult = DomainResult.Success(at(600.0, lastUpdateMillis = 6L))
-            events.pulled.test {
-                val result = sync()()
-                assertEquals(ProgressSyncResult.DONE, result)
-                assertTrue(repository.savedProgress.isEmpty())
-                assertTrue(store.queued.isEmpty())
-                assertEquals(
-                    listOf(RecordedListeningProgress("lib-1", "book-1", 600.0, isFinished = false)),
-                    repository.recordedProgress,
-                )
-                assertEquals(PulledProgress("book-1", at(600.0, lastUpdateMillis = 6L)), awaitItem())
-            }
+            val result = sync()()
+            assertEquals(ProgressSyncResult.DONE, result)
+            assertTrue(repository.savedProgress.isEmpty())
+            assertTrue(store.queued.isEmpty())
+            assertEquals(at(600.0, lastUpdateMillis = 6L), repository.deviceProgress.value["book-1"])
+        }
+
+    @Test
+    fun `the server's newer place pulled for the last book is its place now, a finish included`() =
+        runTest {
+            lastBook.lastBook = LastBook("account", "lib-1", "book-1", at(300.0, lastUpdateMillis = 5L))
+            store.put("lib-1", "book-1", at(300.0, lastUpdateMillis = 5L))
+            repository.fetchProgressResult = DomainResult.Success(finished(lastUpdateMillis = 6L))
+            sync()()
+            assertEquals(finished(lastUpdateMillis = 6L), lastBook.lastBook!!.place)
         }
 
     @Test
@@ -113,7 +118,11 @@ class SyncPendingProgressUseCaseTest {
             repository.fetchProgressResult = DomainResult.Success(finished(lastUpdateMillis = 6L))
             sync()()
             assertTrue(repository.savedProgress.isEmpty())
-            assertTrue(repository.recordedProgress.single().isFinished)
+            assertTrue(
+                repository.deviceProgress.value
+                    .getValue("book-1")
+                    .isFinished,
+            )
         }
 
     @Test
@@ -200,14 +209,14 @@ class SyncPendingProgressUseCaseTest {
         }
 
     @Test
-    fun `drops progress of a book gone from the server, off the shelf too`() =
+    fun `drops progress of a book gone from the server, the device's record too`() =
         runTest {
             store.put("lib-1", "book-1", at(600.0))
-            repository.shelf["book-1"] = 600.0
+            repository.deviceProgress.value = mapOf("book-1" to at(600.0))
             repository.saveProgressResult = DomainResult.Failure(CatalogError.NOT_FOUND)
             assertEquals(ProgressSyncResult.DONE, sync()())
             assertTrue(store.queued.isEmpty())
-            assertTrue(repository.shelf.isEmpty())
+            assertTrue(repository.deviceProgress.value.isEmpty())
         }
 
     @Test
@@ -220,7 +229,7 @@ class SyncPendingProgressUseCaseTest {
             assertEquals(ProgressSyncResult.DONE, sync()())
             assertEquals(listOf("book-1", "book-2"), repository.savedProgressBooks)
             assertTrue(store.queued.isEmpty())
-            assertEquals(listOf("book-1"), repository.droppedFromShelf)
+            assertEquals(listOf("book-1"), repository.droppedProgress)
         }
 
     @Test
@@ -262,9 +271,10 @@ class SyncPendingProgressUseCaseTest {
                     pendingProgressStore = store,
                     audiobookRepository = repository,
                     getValidSessionUseCase = GetValidSessionUseCase(sessionStore, coordinator),
-                    pulledProgressEvents = events,
                     sessionOwnership = replacedMidway,
                     accountDataLock = lock,
+                    lastBookStore = lastBook,
+                    sendGate = sendGate,
                 )
             assertEquals(ProgressSyncResult.RETRY, sync())
             assertTrue(repository.fetchedProgressBooks.isEmpty())
@@ -272,17 +282,17 @@ class SyncPendingProgressUseCaseTest {
         }
 
     @Test
-    fun `a Reset made while the sync takes the server's place ends with the shelf at 0 and the queue holding the Reset`() =
+    fun `a Reset made while the sync takes the server's place ends with the device at 0 and the queue holding the Reset`() =
         runTest {
             store.put("lib-1", "book-1", at(300.0, lastUpdateMillis = 5L))
-            repository.shelf["book-1"] = 300.0
+            repository.deviceProgress.value = mapOf("book-1" to at(300.0, lastUpdateMillis = 5L))
             repository.fetchProgressResult = DomainResult.Success(at(600.0, lastUpdateMillis = 6L))
             // the Reset can't reach the server, so it stays queued
             repository.saveProgressResult = DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE)
             val applying = CompletableDeferred<Unit>()
             val gate = CompletableDeferred<Unit>()
-            repository.beforeRecord = { recording ->
-                if (recording.positionSeconds == 600.0) {
+            store.beforeRemove = { pending ->
+                if (pending.progress.currentTimeSeconds == 300.0) {
                     applying.complete(Unit)
                     gate.await()
                 }
@@ -299,17 +309,26 @@ class SyncPendingProgressUseCaseTest {
                     calculator = PlaybackPositionCalculator(),
                     sessionOwnership = coordinator,
                     accountDataLock = lock,
+                    lastBookStore = lastBook,
+                    sendGate = sendGate,
                 )
             val syncing = launch { sync() }
             applying.await()
-            // the sync has taken the queued row off and is putting the server's place on the shelf
+            // the sync, holding the server's place, is taking the queued row off
             val reset =
                 launch { save("https://example.com", "access-1", "lib-1", "book-1", 0.0, 7_200.0, updatedAtMillis = 10L, readOrder = 1) }
             advanceUntilIdle()
             gate.complete(Unit)
             syncing.join()
             reset.join()
-            assertFalse("book-1" in repository.shelf)
+            assertEquals(
+                0.0,
+                repository.deviceProgress.value
+                    .getValue("book-1")
+                    .currentTimeSeconds,
+                0.0,
+            )
+            assertFalse(repository.isOnShelf("book-1"))
             val queued = store.queued.single().progress
             assertEquals(0.0, queued.currentTimeSeconds, 0.0)
             assertEquals(10L, queued.lastUpdateMillis)
@@ -332,7 +351,7 @@ class SyncPendingProgressUseCaseTest {
             repository.fetchProgressResult = DomainResult.Success(at(600.0, lastUpdateMillis = 6L))
             store.beforeRemove = { store.put("lib-1", "book-1", at(900.0, lastUpdateMillis = 7L)) }
             sync()()
-            assertTrue(repository.recordedProgress.isEmpty())
+            assertNull(lastBook.lastBook)
             assertEquals(at(900.0, lastUpdateMillis = 7L), store.queued.single().progress)
         }
 
@@ -344,7 +363,7 @@ class SyncPendingProgressUseCaseTest {
             repository.fetchProgressByBook = mapOf("book-2" to DomainResult.Success(at(500.0, lastUpdateMillis = 3L)))
             assertEquals(ProgressSyncResult.DONE, sync()())
             assertEquals(listOf("book-1"), repository.savedProgressBooks)
-            assertEquals(listOf("book-2"), repository.recordedProgress.map { it.audiobookId })
+            assertEquals(at(500.0, lastUpdateMillis = 3L), repository.deviceProgress.value["book-2"])
             assertTrue(store.queued.isEmpty())
         }
 
@@ -356,6 +375,36 @@ class SyncPendingProgressUseCaseTest {
             assertEquals(ProgressSyncResult.DONE, sync()("book-2"))
             assertEquals(listOf("book-2"), repository.fetchedProgressBooks)
             assertEquals(listOf("book-1"), store.queued.map { it.audiobookId })
+        }
+
+    @Test
+    fun `while the server is out of reach, the queue tries once a minute, and again once it's in reach`() =
+        runTest {
+            store.put("lib-1", "book-1", at(600.0, lastUpdateMillis = 5L))
+            repository.fetchProgressResult = DomainResult.Failure(CatalogError.NETWORK)
+            reachability.unreachable = true
+            assertEquals(ProgressSyncResult.RETRY, sync()())
+            assertEquals(ProgressSyncResult.RETRY, sync()())
+            assertEquals(ProgressSyncResult.RETRY, sync()())
+            assertEquals("one try a minute", listOf("book-1"), repository.fetchedProgressBooks)
+            // the server answered again, the network came back or the minute was up
+            reachability.unreachable = false
+            repository.fetchProgressResult = DomainResult.Success(at(300.0, lastUpdateMillis = 4L))
+            assertEquals(ProgressSyncResult.DONE, sync()())
+            assertEquals(listOf(at(600.0, lastUpdateMillis = 5L)), repository.savedProgress)
+            assertTrue(store.queued.isEmpty())
+        }
+
+    @Test
+    fun `the sign-out's flush tries even when the minute's try went`() =
+        runTest {
+            store.put("lib-1", "book-1", at(600.0, lastUpdateMillis = 5L))
+            reachability.unreachable = true
+            repository.fetchProgressResult = DomainResult.Failure(CatalogError.NETWORK)
+            sync()()
+            repository.fetchProgressResult = DomainResult.Success(null)
+            assertEquals(ProgressSyncResult.DONE, SignOutFlush.run { sync()() })
+            assertTrue(store.queued.isEmpty())
         }
 
     @Test
@@ -376,9 +425,10 @@ class SyncPendingProgressUseCaseTest {
             pendingProgressStore = store,
             audiobookRepository = audiobookRepository,
             getValidSessionUseCase = GetValidSessionUseCase(sessionStore, coordinator),
-            pulledProgressEvents = events,
             sessionOwnership = coordinator,
             accountDataLock = lock,
+            lastBookStore = lastBook,
+            sendGate = sendGate,
         )
     }
 

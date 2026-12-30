@@ -2,6 +2,7 @@ package org.evoionosp.abstrak.domain.audiobook.usecase
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.server.AskedByUser
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.testAudiobook
 import org.evoionosp.abstrak.domain.testing.testDetail
@@ -35,6 +36,21 @@ class PreparePlaybackUseCaseTest {
             val result = useCase("https://example.com", "token", "lib-1", "book-1")
             assertEquals(PlaybackPreparation.Ready(fresh), result)
             assertEquals(listOf("lib-1" to "book-1"), repository.refreshedDetails)
+        }
+
+    @Test
+    fun `the details Play waits on are asked for as the user's`() =
+        runTest {
+            val repository = FakeAudiobookRepository()
+            var asked: Boolean? = null
+            repository.onRefreshDetail = { libraryId, audiobookId ->
+                asked = AskedByUser.isCurrent()
+                repository.setDetail(libraryId, audiobookId, testDetail())
+            }
+            val result = PreparePlaybackUseCase(repository)("https://example.com", "token", "lib-1", "book-1")
+            assertEquals(PlaybackPreparation.Ready(testDetail()), result)
+            assertEquals(true, asked)
+            assertEquals(false, AskedByUser.isCurrent())
         }
 
     @Test

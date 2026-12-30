@@ -91,11 +91,18 @@ jobs:
           TAG="${{ needs.check-release.outputs.tag }}"
           PLAY_APK="abstrak-${TAG}-${SHORT_SHA}-play.apk"
           FOSS_APK="abstrak-${TAG}-${SHORT_SHA}-foss.apk"
+          # R8's mapping files, gzipped (about 95 MB each unpacked), so a trace's inlined frames retrace exactly
+          PLAY_MAPPING="abstrak-${TAG}-${SHORT_SHA}-play-mapping.txt.gz"
+          FOSS_MAPPING="abstrak-${TAG}-${SHORT_SHA}-foss-mapping.txt.gz"
           cp app/build/outputs/apk/play/release/app-play-release.apk "$PLAY_APK"
           cp app/build/outputs/apk/foss/release/app-foss-release.apk "$FOSS_APK"
+          gzip -9 -c app/build/outputs/mapping/playRelease/mapping.txt > "$PLAY_MAPPING"
+          gzip -9 -c app/build/outputs/mapping/fossRelease/mapping.txt > "$FOSS_MAPPING"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "play_apk=$PLAY_APK" >> "$GITHUB_OUTPUT"
           echo "foss_apk=$FOSS_APK" >> "$GITHUB_OUTPUT"
+          echo "play_mapping=$PLAY_MAPPING" >> "$GITHUB_OUTPUT"
+          echo "foss_mapping=$FOSS_MAPPING" >> "$GITHUB_OUTPUT"
           echo "sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
           # the commit this APK was built from, which the release's tag must name
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -110,7 +117,9 @@ jobs:
               --generate-notes \
               --latest \
               "${{ steps.meta.outputs.play_apk }}#Abstrak release APK (play)" \
-              "${{ steps.meta.outputs.foss_apk }}#Abstrak release APK (foss)"
+              "${{ steps.meta.outputs.foss_apk }}#Abstrak release APK (foss)" \
+              "${{ steps.meta.outputs.play_mapping }}#R8 mapping file, gzipped (play)" \
+              "${{ steps.meta.outputs.foss_mapping }}#R8 mapping file, gzipped (foss)"
           else
             gh release create "${{ steps.meta.outputs.tag }}" \
               --target "${{ steps.meta.outputs.commit }}" \
@@ -118,5 +127,7 @@ jobs:
               --notes "Debug-signed build: it can't update an earlier install. Uninstall the app first, or configure the release signing secrets." \
               --prerelease \
               "${{ steps.meta.outputs.play_apk }}#Abstrak debug-signed APK (play)" \
-              "${{ steps.meta.outputs.foss_apk }}#Abstrak debug-signed APK (foss)"
+              "${{ steps.meta.outputs.foss_apk }}#Abstrak debug-signed APK (foss)" \
+              "${{ steps.meta.outputs.play_mapping }}#R8 mapping file, gzipped (play)" \
+              "${{ steps.meta.outputs.foss_mapping }}#R8 mapping file, gzipped (foss)"
           fi

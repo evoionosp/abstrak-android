@@ -1,0 +1,66 @@
+name: Bug report
+description: Something in Abstrak doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please search the open issues first, and never post your server's address, tokens or passwords.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what the app did instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a book
+        2. Tap play
+        3. ...
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: At the bottom of Settings.
+      placeholder: 0.1.1-foss-release (101)
+    validations:
+      required: true
+  - type: input
+    id: android-version
+    attributes:
+      label: Android version
+      placeholder: Android 14 (API 34)
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      placeholder: Google Pixel 8
+    validations:
+      required: true
+  - type: dropdown
+    id: installed-from
+    attributes:
+      label: Where did you install Abstrak from?
+      options:
+        - GitHub
+        - F-Droid
+        - Google Play
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: server-version
+    attributes:
+      label: Audiobookshelf server version
+      placeholder: "2.17.0"
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics file
+      description: In Abstrak, open Settings > Report a bug and tap Share diagnostics, then attach the file here. It contains the app version, your device, recent app events such as playback starting or a sync finishing, and recent errors and crashes. Your server address, username and passwords are never added to it.

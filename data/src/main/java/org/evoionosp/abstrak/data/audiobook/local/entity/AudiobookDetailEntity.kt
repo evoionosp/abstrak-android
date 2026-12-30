@@ -25,4 +25,6 @@ data class AudiobookDetailEntity(
     val publishedYear: String? = null,
     val language: String? = null,
     val sizeBytes: Long? = null,
+    /** When the server last changed the book these details are of; null for details kept before it was. */
+    val updatedAtMillis: Long? = null,
 )

@@ -5,6 +5,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -29,6 +30,7 @@ import org.evoionosp.abstrak.domain.download.usecase.DeleteBookDownloadUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ObserveDownloadedBooksUseCase
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
+import org.evoionosp.abstrak.presentation.ui.download.DownloadedBooksSnapshot
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 import org.evoionosp.abstrak.presentation.ui.message.UiText
@@ -74,6 +76,14 @@ class DownloadsViewModelTest {
             assertEquals(listOf("lib-1", "lib-2", "lib-3"), state.books.map { it.audiobook.libraryId })
             assertEquals(listOf(300L, 200L, 100L), state.books.map { it.sizeBytes })
             assertFalse(state.isSelectionMode)
+        }
+
+    @Test
+    fun `the downloads in memory are listed from the first state, before anything collects it`() =
+        runTest {
+            val state = viewModel().uiState.value
+            assertTrue(state.isLoaded)
+            assertEquals(listOf("dune", "hail-mary", "dracula"), state.books.ids())
         }
 
     @Test
@@ -306,11 +316,18 @@ class DownloadsViewModelTest {
     fun `the list mapping runs on the injected default dispatcher`() =
         runTest {
             val viewModel = subscribedViewModel(defaultDispatcher = StandardTestDispatcher(testScheduler))
-            assertFalse(viewModel.uiState.value.isLoaded)
+            books.value = listOf(dune)
+            assertEquals(
+                listOf("dune", "hail-mary", "dracula"),
+                viewModel.uiState.value.books
+                    .ids(),
+            )
             advanceUntilIdle()
-            val state = viewModel.uiState.value
-            assertTrue(state.isLoaded)
-            assertEquals(listOf("dune", "hail-mary", "dracula"), state.books.ids())
+            assertEquals(
+                listOf("dune"),
+                viewModel.uiState.value.books
+                    .ids(),
+            )
         }
 
     private fun TestScope.subscribedViewModel(
@@ -322,13 +339,15 @@ class DownloadsViewModelTest {
         return viewModel
     }
 
-    private fun viewModel(
+    /** As the app makes it, with the downloads read into memory as soon as [source] has them. */
+    private fun TestScope.viewModel(
         source: Flow<List<DownloadedBook>> = books,
         defaultDispatcher: CoroutineDispatcher = dispatcher,
     ): DownloadsViewModel {
         val observe = mockk<ObserveDownloadedBooksUseCase>()
         every { observe() } returns source
-        return DownloadsViewModel(observe, deleteBookDownload, defaultDispatcher, snackbar)
+        val appScope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
+        return DownloadsViewModel(DownloadedBooksSnapshot(observe, appScope), deleteBookDownload, defaultDispatcher, snackbar)
     }
 
     private fun deleted(count: Int) = SnackbarMessage(UiText.Plural(R.plurals.downloads_deleted, count), SnackbarType.SUCCESS)

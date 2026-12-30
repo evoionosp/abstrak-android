@@ -52,11 +52,11 @@ class RefreshLibraryCatalogsUseCaseTest {
             val gates = libraries.associate { it.id to CompletableDeferred<Unit>() }
             audiobooks.onRefreshBooks = { libraryId -> gates.getValue(libraryId).await() }
             useCase()().test {
-                assertEquals(CatalogRefreshStage.SELECTED_LIBRARY, awaitItem())
+                assertEquals(reached(CatalogRefreshStage.SELECTED_LIBRARY), awaitItem())
                 runCurrent()
                 assertEquals(listOf("lib-2"), audiobooks.refreshedBookLibraries)
                 gates.getValue("lib-2").complete(Unit)
-                assertEquals(CatalogRefreshStage.OTHER_LIBRARIES, awaitItem())
+                assertEquals(reached(CatalogRefreshStage.OTHER_LIBRARIES), awaitItem())
                 runCurrent()
                 assertEquals(listOf("lib-2", "lib-1"), audiobooks.refreshedBookLibraries)
                 gates.getValue("lib-1").complete(Unit)
@@ -68,14 +68,22 @@ class RefreshLibraryCatalogsUseCaseTest {
         }
 
     @Test
-    fun `a library that fails or throws does not stop the others`() =
+    fun `a library that fails or throws does not stop the others, and what it threw comes back to log`() =
         runTest {
+            val diskFull = IllegalStateException("disk full")
             audiobooks.refreshBooksResult = DomainResult.Failure(CatalogError.NETWORK)
             audiobooks.onRefreshBooks = { libraryId ->
-                if (libraryId == "lib-1") throw IllegalStateException("disk full")
+                if (libraryId == "lib-1") throw diskFull
             }
-            val stages = useCase()().toList()
-            assertEquals(listOf(CatalogRefreshStage.SELECTED_LIBRARY, CatalogRefreshStage.OTHER_LIBRARIES), stages)
+            val events = useCase()().toList()
+            assertEquals(
+                listOf(
+                    reached(CatalogRefreshStage.SELECTED_LIBRARY),
+                    reached(CatalogRefreshStage.OTHER_LIBRARIES),
+                    CatalogRefreshEvent.LibraryFailed("lib-1", diskFull),
+                ),
+                events,
+            )
             assertEquals(listOf("lib-2", "lib-1", "lib-3"), audiobooks.refreshedBookLibraries)
         }
 
@@ -91,7 +99,7 @@ class RefreshLibraryCatalogsUseCaseTest {
                 }
             }
             useCase()().test {
-                assertEquals(CatalogRefreshStage.SELECTED_LIBRARY, awaitItem())
+                assertEquals(reached(CatalogRefreshStage.SELECTED_LIBRARY), awaitItem())
                 runCurrent()
                 sessionStore.clearSession()
                 awaitComplete()
@@ -108,8 +116,8 @@ class RefreshLibraryCatalogsUseCaseTest {
                 runCurrent()
                 assertEquals(emptyList<String>(), audiobooks.refreshedBookLibraries)
                 connectivity.setConnected(true)
-                assertEquals(CatalogRefreshStage.SELECTED_LIBRARY, awaitItem())
-                assertEquals(CatalogRefreshStage.OTHER_LIBRARIES, awaitItem())
+                assertEquals(reached(CatalogRefreshStage.SELECTED_LIBRARY), awaitItem())
+                assertEquals(reached(CatalogRefreshStage.OTHER_LIBRARIES), awaitItem())
                 awaitComplete()
             }
             assertEquals(listOf("lib-2", "lib-1", "lib-3"), audiobooks.refreshedBookLibraries)
@@ -122,7 +130,7 @@ class RefreshLibraryCatalogsUseCaseTest {
             audiobooks.syncStatusByLibrary["lib-3"] =
                 SyncStatus.Success(lastSyncedAtMillis = NOW - LibrarySyncPolicy.INTERVAL_MILLIS)
             val stages = useCase()().toList()
-            assertEquals(listOf(CatalogRefreshStage.OTHER_LIBRARIES), stages)
+            assertEquals(listOf(reached(CatalogRefreshStage.OTHER_LIBRARIES)), stages)
             assertEquals(listOf("lib-1", "lib-3"), audiobooks.refreshedBookLibraries)
         }
 
@@ -130,7 +138,7 @@ class RefreshLibraryCatalogsUseCaseTest {
     fun `reports no stage when no library is due`() =
         runTest {
             libraries.forEach { audiobooks.syncStatusByLibrary[it.id] = SyncStatus.Success(lastSyncedAtMillis = NOW) }
-            assertEquals(emptyList<CatalogRefreshStage>(), useCase()().toList())
+            assertEquals(emptyList<CatalogRefreshEvent>(), useCase()().toList())
             assertEquals(emptyList<String>(), audiobooks.refreshedBookLibraries)
         }
 
@@ -138,9 +146,11 @@ class RefreshLibraryCatalogsUseCaseTest {
     fun `does nothing without a session`() =
         runTest {
             val stages = useCase(FakeSessionStore(null))().toList()
-            assertEquals(emptyList<CatalogRefreshStage>(), stages)
+            assertEquals(emptyList<CatalogRefreshEvent>(), stages)
             assertEquals(emptyList<String>(), audiobooks.refreshedBookLibraries)
         }
+
+    private fun reached(stage: CatalogRefreshStage) = CatalogRefreshEvent.Reached(stage)
 
     private fun useCase(sessionStore: FakeSessionStore = this.sessionStore): RefreshLibraryCatalogsUseCase {
         val auth = FakeAuthRepository(LoginResult.Success(LoginData("new-access", "refresh-2", "user-1")))

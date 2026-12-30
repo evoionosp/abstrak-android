@@ -35,9 +35,10 @@ sealed interface AddBookmarkResult {
         override val bookmark: Bookmark,
     ) : AddBookmarkResult
 
-    /** The device couldn't store it (a full disk, say); nothing was added. */
+    /** The device couldn't store it (a full disk, say); nothing was added. [cause] is for the caller to log. */
     data class Failed(
         override val bookmark: Bookmark,
+        val cause: Throwable,
     ) : AddBookmarkResult
 }
 
@@ -69,8 +70,8 @@ class AddBookmarkUseCase
                     repository.addBookmark(bookmark)
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
-                    return AddBookmarkResult.Failed(bookmark)
+                } catch (e: Exception) {
+                    return AddBookmarkResult.Failed(bookmark, e)
                 }
             if (!added) {
                 return AddBookmarkResult.AlreadyBookmarked(repository.getBookmark(audiobookId, timeSeconds) ?: bookmark)

@@ -25,6 +25,11 @@ data class AppSettings(
     val skipBackwardSeconds: Int = DEFAULT_SKIP_BACKWARD_SECONDS,
     /** How far the skip forward button jumps, one of [SKIP_SECONDS_OPTIONS]. */
     val skipForwardSeconds: Int = DEFAULT_SKIP_FORWARD_SECONDS,
+    /**
+     * Whether the skip buttons outside the app (the notification's, a headset's, a car's) go to the previous or
+     * next chapter instead of jumping [skipBackwardSeconds] and [skipForwardSeconds].
+     */
+    val mediaButtonsSkipChapters: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_THEME_PREFERENCE = "SYSTEM"
@@ -32,7 +37,7 @@ data class AppSettings(
         const val DEFAULT_CONTRAST_LEVEL = "STANDARD"
         const val DEFAULT_SKIP_BACKWARD_SECONDS = 15
         const val DEFAULT_SKIP_FORWARD_SECONDS = 30
-        val SKIP_SECONDS_OPTIONS = listOf(5, 10, 15, 30, 45)
+        val SKIP_SECONDS_OPTIONS = listOf(5, 10, 15, 30)
 
         fun skipSecondsOrDefault(
             stored: Int?,

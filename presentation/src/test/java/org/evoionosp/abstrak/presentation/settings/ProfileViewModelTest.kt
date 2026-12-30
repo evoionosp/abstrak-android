@@ -1,10 +1,12 @@
 package org.evoionosp.abstrak.presentation.settings
+import android.util.Log
 import app.cash.turbine.test
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -21,7 +23,9 @@ import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.session.usecase.ClearAccountDataUseCase
 import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
+import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
+import org.evoionosp.abstrak.presentation.testing.CapturingTree
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarAction
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
@@ -29,8 +33,10 @@ import org.evoionosp.abstrak.presentation.ui.message.UiText
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
+import timber.log.Timber
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProfileViewModelTest {
@@ -51,10 +57,19 @@ class ProfileViewModelTest {
         runTest {
             val viewModel = viewModel(FakeSessionStore(signedInSession()))
             viewModel.uiState.test {
-                assertEquals(ProfileUiState(), awaitItem())
+                assertNull(awaitItem())
                 assertEquals(ProfileUiState(username = "abstrak", serverUrl = "https://example.com"), awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }
+        }
+
+    @Test
+    fun `the profile is read as the page opens, so its first frame has it`() =
+        runTest {
+            // the main thread's immediate dispatch, as a page opens on it
+            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+            val viewModel = viewModel(FakeSessionStore(signedInSession()))
+            assertEquals(ProfileUiState(username = "abstrak", serverUrl = "https://example.com"), viewModel.uiState.value)
         }
 
     @Test
@@ -77,10 +92,10 @@ class ProfileViewModelTest {
             val viewModel = viewModel(sessionStore)
             viewModel.uiState.test {
                 skipItems(1)
-                assertEquals("abstrak", awaitItem().username)
+                assertEquals("abstrak", awaitItem()?.username)
                 viewModel.logout()
                 advanceUntilIdle()
-                assertEquals(ProfileUiState(), awaitItem())
+                assertNull(awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -101,6 +116,27 @@ class ProfileViewModelTest {
             }
             // whichever screen shows the profile then hears it's done
             viewModel.loggedOut.test { awaitItem() }
+            assertNull(sessionStore.session.first())
+        }
+
+    @Test
+    fun `a logout step that fails is logged as a warning with its cause`() =
+        runTest {
+            val playerGone = IllegalStateException("player gone")
+            val sessionStore = FakeSessionStore(signedInSession())
+            val viewModel = viewModel(sessionStore, playerLogoutHandler = PlayerLogoutHandler { throw playerGone })
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                viewModel.logout()
+                advanceUntilIdle()
+                val entry = logged.entries.single()
+                assertEquals(Log.WARN, entry.priority)
+                assertEquals("Logging out: STOP_PLAYBACK failed", entry.message.lines().first())
+                assertSame(playerGone, entry.throwable)
+            } finally {
+                Timber.uproot(logged)
+            }
+            // the rest of the logout still ran
             assertNull(sessionStore.session.first())
         }
 
@@ -145,6 +181,7 @@ class ProfileViewModelTest {
                         CoverArtCache { },
                         LocalCatalogCleaner { },
                         AccountDataLock(),
+                        FakeLastBookStore(),
                     ),
             ),
         snackbar = snackbar,

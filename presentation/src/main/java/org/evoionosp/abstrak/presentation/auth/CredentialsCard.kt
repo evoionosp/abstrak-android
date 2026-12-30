@@ -1,7 +1,9 @@
 package org.evoionosp.abstrak.presentation.auth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +25,9 @@ import org.evoionosp.abstrak.presentation.designsystem.component.button.LoadingB
 import org.evoionosp.abstrak.presentation.designsystem.component.card.TonalCard
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakShapes
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakSpacing
+import org.evoionosp.abstrak.presentation.ui.form.formButtons
+import org.evoionosp.abstrak.presentation.ui.form.formField
+import org.evoionosp.abstrak.presentation.ui.form.formInView
 
 @Composable
 fun CredentialsCard(
@@ -34,7 +39,7 @@ fun CredentialsCard(
     val focusManager = LocalFocusManager.current
     val canLogin = !state.isChecking && !state.isLoggingIn
     TonalCard(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().formInView(keyboard = WindowInsets.ime),
         shadowElevation = 3.dp,
         contentPadding = PaddingValues(AbstrakSpacing.content),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -47,7 +52,7 @@ fun CredentialsCard(
         OutlinedTextField(
             value = state.username,
             onValueChange = { onAction(AuthAction.UsernameChange(it)) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().formField(),
             label = { Text(stringResource(R.string.username_label)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -57,7 +62,7 @@ fun CredentialsCard(
         OutlinedTextField(
             value = state.password,
             onValueChange = { onAction(AuthAction.PasswordChange(it)) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().formField(),
             label = { Text(stringResource(R.string.password_label)) },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
@@ -84,7 +89,7 @@ fun CredentialsCard(
                 onAction(AuthAction.Login)
             },
             enabled = canLogin,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().formButtons(),
         )
     }
 }

@@ -12,6 +12,7 @@ fun DeleteDownloadTargetDialog(
     target: DeleteDownloadTarget,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    isDeleting: Boolean = false,
 ) {
     if (target !is DeleteDownloadTarget.Chapter || target.sharedWith == 0) {
         DeleteDownloadDialog(
@@ -19,6 +20,7 @@ fun DeleteDownloadTargetDialog(
             freedBytes = target.bytes,
             onConfirm = onConfirm,
             onDismiss = onDismiss,
+            isDeleting = isDeleting,
         )
         return
     }
@@ -41,5 +43,6 @@ fun DeleteDownloadTargetDialog(
         onConfirm = onConfirm,
         onDismiss = onDismiss,
         destructive = true,
+        inProgress = isDeleting,
     )
 }

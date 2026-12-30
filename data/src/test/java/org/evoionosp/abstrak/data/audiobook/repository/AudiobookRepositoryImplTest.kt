@@ -1,20 +1,16 @@
 package org.evoionosp.abstrak.data.audiobook.repository
-import android.database.sqlite.SQLiteFullException
 import app.cash.turbine.test
-import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
-import org.evoionosp.abstrak.data.audiobook.local.dao.ContinueListeningDao
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
-import org.evoionosp.abstrak.data.audiobook.local.entity.ContinueListeningEntity
-import org.evoionosp.abstrak.data.audiobook.local.entity.PendingProgressEntity
+import org.evoionosp.abstrak.data.audiobook.local.entity.BookProgressEntity
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.local.entity.LibrarySyncStateEntity
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
@@ -27,7 +23,9 @@ import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
+import org.evoionosp.abstrak.domain.server.ServerReachability
 import org.evoionosp.abstrak.domain.session.SessionOwnership
+import org.evoionosp.abstrak.domain.time.WallClock
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -62,13 +60,15 @@ class AudiobookRepositoryImplTest {
                 database = database,
                 audiobookDao = database.audiobookDao(),
                 audiobookDetailDao = database.audiobookDetailDao(),
-                continueListeningDao = database.continueListeningDao(),
+                bookProgressDao = database.bookProgressDao(),
                 pendingProgressDao = database.pendingProgressDao(),
                 syncStateDao = database.librarySyncStateDao(),
                 serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
                 connectivityObserver = connectivity,
                 ioDispatcher = testDispatcher,
                 sessionOwnership = SessionOwnership { true },
+                clock = WallClock { 0L },
+                serverReachability = ServerReachability { false },
             )
     }
 
@@ -214,6 +214,31 @@ class AudiobookRepositoryImplTest {
         }
 
     @Test
+    fun `the library's sync and a book's details keep when the server last changed the book`() =
+        runTest(testDispatcher) {
+            serverRule.enqueueJson(
+                200,
+                """{"results": [{"id": "item1", "libraryId": "lib1", "mediaType": "book", "updatedAt": 1700000000000,
+                    "media": {"duration": 200.0, "metadata": {"title": "Dune", "authorName": "Frank Herbert"}}}]}""",
+            )
+            repository.refreshAudiobooks(baseUrl = serverRule.baseUrl(), accessToken = "token", libraryId = "lib1")
+            assertEquals(1_700_000_000_000L, repository.observeAudiobook("lib1", "item1").first()?.updatedAtMillis)
+            serverRule.enqueueJson(200, fullBookJson(updatedAt = 1_700_000_500_000L))
+            repository.refreshAudiobookDetail(serverRule.baseUrl(), "token", "lib1", "item1")
+            assertEquals(1_700_000_500_000L, repository.observeAudiobookDetail("lib1", "item1").first()?.updatedAtMillis)
+            assertEquals(1_700_000_500_000L, repository.observeAudiobook("lib1", "item1").first()?.updatedAtMillis)
+        }
+
+    @Test
+    fun `a book's detail asked for again while it's on its way is read once`() =
+        runTest(testDispatcher) {
+            serverRule.enqueueJson(200, fullBookJson())
+            val reads = List(2) { async { repository.refreshAudiobookDetail(serverRule.baseUrl(), "token", "lib1", "item1") } }
+            reads.forEach { assertEquals(DomainResult.Success(Unit), it.await()) }
+            assertEquals(1, serverRule.server.requestCount)
+        }
+
+    @Test
     fun `a book's detail answered after the session ended isn't written`() =
         runTest(testDispatcher) {
             val signedOut =
@@ -221,13 +246,15 @@ class AudiobookRepositoryImplTest {
                     database = database,
                     audiobookDao = database.audiobookDao(),
                     audiobookDetailDao = database.audiobookDetailDao(),
-                    continueListeningDao = database.continueListeningDao(),
+                    bookProgressDao = database.bookProgressDao(),
                     pendingProgressDao = database.pendingProgressDao(),
                     syncStateDao = database.librarySyncStateDao(),
                     serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
                     connectivityObserver = connectivity,
                     ioDispatcher = testDispatcher,
                     sessionOwnership = SessionOwnership { false },
+                    clock = WallClock { 0L },
+                    serverReachability = ServerReachability { false },
                 )
             serverRule.enqueueJson(200, fullBookJson())
             signedOut.refreshAudiobookDetail(serverRule.baseUrl(), "token", "lib1", "item1")
@@ -242,13 +269,15 @@ class AudiobookRepositoryImplTest {
                     database = database,
                     audiobookDao = database.audiobookDao(),
                     audiobookDetailDao = database.audiobookDetailDao(),
-                    continueListeningDao = database.continueListeningDao(),
+                    bookProgressDao = database.bookProgressDao(),
                     pendingProgressDao = database.pendingProgressDao(),
                     syncStateDao = database.librarySyncStateDao(),
                     serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
                     connectivityObserver = connectivity,
                     ioDispatcher = testDispatcher,
                     sessionOwnership = SessionOwnership { false },
+                    clock = WallClock { 0L },
+                    serverReachability = ServerReachability { false },
                 )
             serverRule.enqueueJson(500, "{}")
             signedOut.refreshAudiobooks(serverRule.baseUrl(), "token", "lib1")
@@ -283,170 +312,6 @@ class AudiobookRepositoryImplTest {
         }
 
     @Test
-    fun `refreshContinueListening caches only the requested library`() =
-        runTest(testDispatcher) {
-            serverRule.enqueueJson(
-                200,
-                """{"results": [
-                    ${bookJson(id = "item1", libraryId = "lib1")},
-                    ${bookJson(id = "item9", libraryId = "lib2")}
-                ]}""",
-            )
-            val result =
-                repository.refreshContinueListening(
-                    baseUrl = serverRule.baseUrl(),
-                    accessToken = "token",
-                    libraryId = "lib1",
-                )
-            assertEquals(DomainResult.Success(Unit), result)
-            repository.observeContinueListening("lib1").test {
-                assertEquals(listOf("item1"), awaitItem().map { it.id })
-            }
-            repository.observeContinueListening("lib2").test {
-                assertTrue(awaitItem().isEmpty())
-            }
-        }
-
-    @Test
-    fun `refreshContinueListening persists the reported playback position`() =
-        runTest(testDispatcher) {
-            serverRule.enqueueJson(
-                200,
-                """{"results": [${bookJson(id = "item1", currentTime = 120.5)}]}""",
-            )
-            val result =
-                repository.refreshContinueListening(
-                    baseUrl = serverRule.baseUrl(),
-                    accessToken = "token",
-                    libraryId = "lib1",
-                )
-            assertEquals(DomainResult.Success(Unit), result)
-            repository.observeContinueListening("lib1").test {
-                val item = awaitItem().single()
-                assertEquals("item1", item.id)
-                assertEquals(120.5, item.progressSeconds!!, 0.001)
-            }
-        }
-
-    @Test
-    fun `refreshContinueListening hydrates positions missing from the list response`() =
-        runTest(testDispatcher) {
-            serverRule.enqueueJson(
-                200,
-                """{"results": [${bookJson(id = "item1")}]}""",
-            )
-            serverRule.enqueueJson(
-                200,
-                """{"currentTime": 120.5, "duration": 600.0, "isFinished": false}""",
-            )
-            val result =
-                repository.refreshContinueListening(
-                    baseUrl = serverRule.baseUrl(),
-                    accessToken = "token",
-                    libraryId = "lib1",
-                )
-            assertEquals(DomainResult.Success(Unit), result)
-            repository.observeContinueListening("lib1").test {
-                assertEquals(120.5, awaitItem().single().progressSeconds!!, 0.001)
-            }
-        }
-
-    @Test
-    fun `refreshContinueListening tolerates failed per-item progress`() =
-        runTest(testDispatcher) {
-            serverRule.enqueueJson(
-                200,
-                """{"results": [${bookJson(id = "item1")}]}""",
-            )
-            serverRule.enqueueJson(404, "{}")
-            val result =
-                repository.refreshContinueListening(
-                    baseUrl = serverRule.baseUrl(),
-                    accessToken = "token",
-                    libraryId = "lib1",
-                )
-            assertEquals(DomainResult.Success(Unit), result)
-            repository.observeContinueListening("lib1").test {
-                assertNull(awaitItem().single().progressSeconds)
-            }
-        }
-
-    @Test
-    fun `refreshContinueListening keeps newer queued progress than the server's`() =
-        runTest(testDispatcher) {
-            database.pendingProgressDao().upsert(queued("item1", seconds = 600.0, savedAtMillis = 5_000L))
-            serverRule.enqueueJson(200, """{"results": [${bookJson(id = "item1", currentTime = 120.5)}]}""")
-            repository.refreshContinueListening(baseUrl = serverRule.baseUrl(), accessToken = "token", libraryId = "lib1")
-            repository.observeContinueListening("lib1").test {
-                assertEquals(600.0, awaitItem().single().progressSeconds!!, 0.001)
-            }
-        }
-
-    @Test
-    fun `refreshContinueListening takes the server's more recent progress than the queued`() =
-        runTest(testDispatcher) {
-            database.pendingProgressDao().upsert(queued("item1", seconds = 60.0))
-            serverRule.enqueueJson(
-                200,
-                """{"results": [${bookJson(id = "item1", currentTime = 120.5, progressLastUpdate = 2_000L)}]}""",
-            )
-            repository.refreshContinueListening(baseUrl = serverRule.baseUrl(), accessToken = "token", libraryId = "lib1")
-            repository.observeContinueListening("lib1").test {
-                assertEquals(120.5, awaitItem().single().progressSeconds!!, 0.001)
-            }
-        }
-
-    @Test
-    fun `refreshContinueListening keeps a book started offline the server has not heard of`() =
-        runTest(testDispatcher) {
-            database.audiobookDao().upsertAudiobooks(listOf(cachedBook()))
-            database.pendingProgressDao().upsert(queued("cached", seconds = 42.0, savedAtMillis = Long.MAX_VALUE))
-            serverRule.enqueueJson(200, """{"results": [${bookJson(id = "item1", currentTime = 120.5)}]}""")
-            repository.refreshContinueListening(baseUrl = serverRule.baseUrl(), accessToken = "token", libraryId = "lib1")
-            repository.observeContinueListening("lib1").test {
-                val shelf = awaitItem()
-                assertEquals(listOf("cached", "item1"), shelf.map { it.id })
-                assertEquals(42.0, shelf.first().progressSeconds!!, 0.001)
-            }
-        }
-
-    @Test
-    fun `refreshContinueListening keeps a book whose progress failed to load over an older queued finish`() =
-        runTest(testDispatcher) {
-            database.pendingProgressDao().upsert(
-                queued("item1", seconds = 7_260.0, isFinished = true, savedAtMillis = 1_000L),
-            )
-            serverRule.enqueueJson(200, """{"results": [${bookJson(id = "item1", progressLastUpdate = 9_000L)}]}""")
-            serverRule.enqueueJson(500, "{}")
-            repository.refreshContinueListening(baseUrl = serverRule.baseUrl(), accessToken = "token", libraryId = "lib1")
-            repository.observeContinueListening("lib1").test {
-                assertEquals(listOf("item1"), awaitItem().map { it.id })
-            }
-        }
-
-    @Test
-    fun `refreshContinueListening leaves a book finished on this device off the shelf`() =
-        runTest(testDispatcher) {
-            database.pendingProgressDao().upsert(queued("item1", seconds = 7_260.0, isFinished = true))
-            serverRule.enqueueJson(200, """{"results": [${bookJson(id = "item1", currentTime = 120.5)}]}""")
-            repository.refreshContinueListening(baseUrl = serverRule.baseUrl(), accessToken = "token", libraryId = "lib1")
-            repository.observeContinueListening("lib1").test {
-                assertTrue(awaitItem().isEmpty())
-            }
-        }
-
-    @Test
-    fun `refreshContinueListening ignores progress queued in another library`() =
-        runTest(testDispatcher) {
-            database.pendingProgressDao().upsert(queued("item1", seconds = 600.0, libraryId = "lib2"))
-            serverRule.enqueueJson(200, """{"results": [${bookJson(id = "item1", currentTime = 120.5)}]}""")
-            repository.refreshContinueListening(baseUrl = serverRule.baseUrl(), accessToken = "token", libraryId = "lib1")
-            repository.observeContinueListening("lib1").test {
-                assertEquals(120.5, awaitItem().single().progressSeconds!!, 0.001)
-            }
-        }
-
-    @Test
     fun `refreshAudiobooks keeps ebooks apart from audiobooks`() =
         runTest(testDispatcher) {
             serverRule.enqueueJson(
@@ -462,92 +327,6 @@ class AudiobookRepositoryImplTest {
                 assertTrue(books.getValue("audio").hasAudio)
                 assertFalse(books.getValue("ebook").hasAudio)
             }
-        }
-
-    @Test
-    fun `refreshContinueListening leaves ebooks in progress off the shelf`() =
-        runTest(testDispatcher) {
-            serverRule.enqueueJson(
-                200,
-                """{"results": [
-                    ${minifiedJson(id = "audio", numTracks = 2, duration = 600.0, currentTime = 30.0)},
-                    ${minifiedJson(id = "ebook", numTracks = 0, duration = 0.0, currentTime = 0.0)}
-                ]}""",
-            )
-            repository.refreshContinueListening(baseUrl = serverRule.baseUrl(), accessToken = "token", libraryId = "lib1")
-            repository.observeContinueListening("lib1").test {
-                assertEquals(listOf("audio"), awaitItem().map { it.id })
-            }
-        }
-
-    @Test
-    fun `recordListeningProgress moves the played book to the front of the shelf while offline`() =
-        runTest(testDispatcher) {
-            connectivity.setConnected(false)
-            database.audiobookDao().upsertAudiobooks(
-                listOf(cachedBook().copy(id = "older"), cachedBook().copy(id = "played")),
-            )
-            database.continueListeningDao().upsert(
-                listOf(ContinueListeningEntity("older", "lib1", progressLastUpdateMillis = 1_000L, currentTimeSeconds = 5.0)),
-            )
-            repository.observeContinueListening("lib1").test {
-                assertEquals(listOf("older"), awaitItem().map { it.id })
-                repository.recordListeningProgress("lib1", "played", positionSeconds = 42.0, isFinished = false)
-                val shelf = awaitItem()
-                assertEquals(listOf("played", "older"), shelf.map { it.id })
-                assertEquals(42.0, shelf.first().progressSeconds!!, 0.001)
-                repository.recordListeningProgress("lib1", "older", positionSeconds = 6.0, isFinished = false)
-                assertEquals(listOf("older", "played"), awaitItem().map { it.id })
-                cancelAndIgnoreRemainingEvents()
-            }
-        }
-
-    @Test
-    fun `recordListeningProgress takes a finished book off the shelf`() =
-        runTest(testDispatcher) {
-            database.audiobookDao().upsertAudiobooks(listOf(cachedBook()))
-            database.continueListeningDao().upsert(
-                listOf(ContinueListeningEntity("cached", "lib1", progressLastUpdateMillis = 1_000L, currentTimeSeconds = 5.0)),
-            )
-            repository.recordListeningProgress("lib1", "cached", positionSeconds = 9.0, isFinished = true)
-            repository.observeContinueListening("lib1").test {
-                assertTrue(awaitItem().isEmpty())
-            }
-        }
-
-    @Test
-    fun `recordListeningProgress takes a book back at its start off the shelf`() =
-        runTest(testDispatcher) {
-            database.audiobookDao().upsertAudiobooks(listOf(cachedBook()))
-            database.continueListeningDao().upsert(
-                listOf(ContinueListeningEntity("cached", "lib1", progressLastUpdateMillis = 1_000L, currentTimeSeconds = 5.0)),
-            )
-            repository.recordListeningProgress("lib1", "cached", positionSeconds = 0.0, isFinished = false)
-            repository.observeContinueListening("lib1").test {
-                assertTrue(awaitItem().isEmpty())
-            }
-        }
-
-    @Test
-    fun `recordListeningProgress survives a failed cache write`() =
-        runTest(testDispatcher) {
-            val fullDiskDao = mockk<ContinueListeningDao>()
-            coEvery { fullDiskDao.upsert(any()) } throws SQLiteFullException("disk full")
-            val repository =
-                AudiobookRepositoryImpl(
-                    database = database,
-                    audiobookDao = database.audiobookDao(),
-                    audiobookDetailDao = database.audiobookDetailDao(),
-                    continueListeningDao = fullDiskDao,
-                    pendingProgressDao = database.pendingProgressDao(),
-                    syncStateDao = database.librarySyncStateDao(),
-                    serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
-                    connectivityObserver = connectivity,
-                    ioDispatcher = testDispatcher,
-                    sessionOwnership = SessionOwnership { true },
-                )
-            repository.recordListeningProgress("lib1", "cached", positionSeconds = 9.0, isFinished = false)
-            coVerify { fullDiskDao.upsert(any()) }
         }
 
     @Test
@@ -567,6 +346,55 @@ class AudiobookRepositoryImplTest {
                 DomainResult.Success(PlaybackProgress(120.5, 600.0, false, lastUpdateMillis = 1_700_000_000_000L)),
                 result,
             )
+        }
+
+    @Test
+    fun `the books started are those the device's records say were started or finished`() =
+        runTest(testDispatcher) {
+            database.bookProgressDao().upsertAll(
+                listOf(
+                    BookProgressEntity("started", 60.0, 600.0, 0.1, false, null, 1L),
+                    BookProgressEntity("finished", 0.0, 600.0, 1.0, true, 2L, 2L),
+                    BookProgressEntity("reset", 0.0, 600.0, 0.0, false, null, 3L),
+                ),
+            )
+            assertEquals(setOf("started", "finished"), repository.observeStartedBooks().first())
+        }
+
+    @Test
+    fun `the library's sync keeps when each book was added`() =
+        runTest(testDispatcher) {
+            serverRule.enqueueJson(
+                200,
+                """{"results": [{"id": "item1", "libraryId": "lib1", "mediaType": "book", "addedAt": 1600000000000,
+                    "media": {"duration": 200.0, "metadata": {"title": "Dune", "authorName": "Frank Herbert"}}}]}""",
+            )
+            repository.refreshAudiobooks(baseUrl = serverRule.baseUrl(), accessToken = "token", libraryId = "lib1")
+            assertEquals(1_600_000_000_000L, repository.observeAudiobook("lib1", "item1").first()?.addedAtMillis)
+        }
+
+    @Test
+    fun `the book's own record, the same as the device's, leaves the device's as it is, off Continue Listening too`() =
+        runTest(testDispatcher) {
+            val kept =
+                BookProgressEntity(
+                    audiobookId = "item1",
+                    currentTimeSeconds = 120.5,
+                    durationSeconds = 600.0,
+                    progress = 0.2,
+                    isFinished = false,
+                    finishedAtMillis = null,
+                    lastUpdateMillis = 1_700_000_000_000L,
+                    hiddenFromContinueListening = true,
+                )
+            database.bookProgressDao().upsert(kept)
+            serverRule.enqueueJson(
+                200,
+                """{"libraryItemId": "item1", "currentTime": 120.5, "duration": 600.0, "progress": 0.2,
+                    "isFinished": false, "lastUpdate": 1700000000000, "hideFromContinueListening": true}""",
+            )
+            repository.fetchProgress(baseUrl = serverRule.baseUrl(), accessToken = "token", audiobookId = "item1")
+            assertEquals(kept, database.bookProgressDao().get("item1"))
         }
 
     @Test
@@ -610,19 +438,6 @@ class AudiobookRepositoryImplTest {
                     progress = PlaybackProgress(1.0, 2.0, false),
                 ),
             )
-        }
-
-    @Test
-    fun `dropping a book from Continue Listening leaves the rest of the shelf`() =
-        runTest(testDispatcher) {
-            repository.recordListeningProgress("lib1", "item1", 60.0, isFinished = false)
-            repository.recordListeningProgress("lib1", "item2", 90.0, isFinished = false)
-            repository.dropFromContinueListening("item1")
-            val shelf =
-                database.openHelper.readableDatabase
-                    .query("SELECT audiobookId FROM continue_listening_items")
-                    .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
-            assertEquals(listOf("item2"), shelf)
         }
 
     @Test
@@ -887,13 +702,15 @@ class AudiobookRepositoryImplTest {
                     database = database,
                     audiobookDao = database.audiobookDao(),
                     audiobookDetailDao = database.audiobookDetailDao(),
-                    continueListeningDao = database.continueListeningDao(),
+                    bookProgressDao = database.bookProgressDao(),
                     pendingProgressDao = database.pendingProgressDao(),
                     syncStateDao = database.librarySyncStateDao(),
                     serviceFactory = failingFactory,
                     connectivityObserver = connectivity,
                     ioDispatcher = testDispatcher,
                     sessionOwnership = SessionOwnership { true },
+                    clock = WallClock { 0L },
+                    serverReachability = ServerReachability { false },
                 )
             assertEquals(
                 DomainResult.Failure(CatalogError.UNKNOWN),
@@ -906,66 +723,6 @@ class AudiobookRepositoryImplTest {
             val stale = database.librarySyncStateDao().getSyncState("lib1")!!
             assertEquals("STALE", stale.status)
             assertEquals("UNKNOWN", stale.error)
-        }
-
-    @Test
-    fun `refreshContinueListening maps failures`() =
-        runTest(testDispatcher) {
-            connectivity.setConnected(false)
-            assertEquals(
-                DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE),
-                repository.refreshContinueListening(
-                    baseUrl = serverRule.baseUrl(),
-                    accessToken = "token",
-                    libraryId = "lib1",
-                ),
-            )
-            connectivity.setConnected(true)
-            serverRule.enqueueJson(401, "{}")
-            assertEquals(
-                DomainResult.Failure(CatalogError.AUTH),
-                repository.refreshContinueListening(
-                    baseUrl = serverRule.baseUrl(),
-                    accessToken = "stale",
-                    libraryId = "lib1",
-                ),
-            )
-            serverRule.enqueueJson(404, "{}")
-            assertEquals(
-                DomainResult.Failure(CatalogError.NOT_FOUND),
-                repository.refreshContinueListening(
-                    baseUrl = serverRule.baseUrl(),
-                    accessToken = "token",
-                    libraryId = "lib1",
-                ),
-            )
-            serverRule.enqueueJson(500, "{}")
-            assertEquals(
-                DomainResult.Failure(CatalogError.UNKNOWN),
-                repository.refreshContinueListening(
-                    baseUrl = serverRule.baseUrl(),
-                    accessToken = "token",
-                    libraryId = "lib1",
-                ),
-            )
-            assertEquals(
-                DomainResult.Failure(CatalogError.UNKNOWN),
-                repository.refreshContinueListening(
-                    baseUrl = "",
-                    accessToken = "token",
-                    libraryId = "lib1",
-                ),
-            )
-            val deadUrl = DEAD_URL
-            serverRule.server.shutdown()
-            assertEquals(
-                DomainResult.Failure(CatalogError.NETWORK),
-                repository.refreshContinueListening(
-                    baseUrl = deadUrl,
-                    accessToken = "token",
-                    libraryId = "lib1",
-                ),
-            )
         }
 
     @Test
@@ -1081,13 +838,15 @@ class AudiobookRepositoryImplTest {
                     database = database,
                     audiobookDao = database.audiobookDao(),
                     audiobookDetailDao = database.audiobookDetailDao(),
-                    continueListeningDao = database.continueListeningDao(),
+                    bookProgressDao = database.bookProgressDao(),
                     pendingProgressDao = database.pendingProgressDao(),
                     syncStateDao = database.librarySyncStateDao(),
                     serviceFactory = failingFactory,
                     connectivityObserver = connectivity,
                     ioDispatcher = testDispatcher,
                     sessionOwnership = SessionOwnership { true },
+                    clock = WallClock { 0L },
+                    serverReachability = ServerReachability { false },
                 )
             }
 
@@ -1102,21 +861,6 @@ class AudiobookRepositoryImplTest {
             assertEquals(DomainResult.Failure(CatalogError.NOT_FOUND), saveProgressWith(404))
             assertEquals(DomainResult.Failure(CatalogError.UNKNOWN), saveProgressWith(500))
         }
-
-    private fun queued(
-        audiobookId: String,
-        seconds: Double,
-        libraryId: String = "lib1",
-        isFinished: Boolean = false,
-        savedAtMillis: Long = 1_000L,
-    ) = PendingProgressEntity(
-        audiobookId = audiobookId,
-        libraryId = libraryId,
-        currentTimeSeconds = seconds,
-        durationSeconds = 7_265.0,
-        isFinished = isFinished,
-        savedAtMillis = savedAtMillis,
-    )
 
     private fun cachedBook(): AudiobookEntity =
         AudiobookEntity(
@@ -1133,32 +877,22 @@ class AudiobookRepositoryImplTest {
         id: String,
         libraryId: String = "lib1",
         mediaType: String = "book",
-        currentTime: Double? = null,
-        progressLastUpdate: Long? = null,
-    ): String {
-        val progress =
-            currentTime?.let { """, "userMediaProgress": {"currentTime": $it, "isFinished": false}""" }.orEmpty()
-        val updated = progressLastUpdate?.let { """, "progressLastUpdate": $it""" }.orEmpty()
-        return """{"id": "$id", "libraryId": "$libraryId", "mediaType": "$mediaType",
+    ): String =
+        """{"id": "$id", "libraryId": "$libraryId", "mediaType": "$mediaType",
             "media": {"duration": 7265.0,
-              "metadata": {"title": "Dune", "authorName": "Frank Herbert", "authorNameLF": "Herbert, Frank"}}$progress$updated}"""
-    }
+              "metadata": {"title": "Dune", "authorName": "Frank Herbert", "authorNameLF": "Herbert, Frank"}}}"""
 
     private fun minifiedJson(
         id: String,
         numTracks: Int,
         duration: Double,
-        currentTime: Double? = null,
-    ): String {
-        val progress =
-            currentTime?.let { """, "userMediaProgress": {"currentTime": $it, "isFinished": false}""" }.orEmpty()
-        return """{"id": "$id", "libraryId": "lib1", "mediaType": "book",
+    ): String =
+        """{"id": "$id", "libraryId": "lib1", "mediaType": "book",
             "media": {"duration": $duration, "numTracks": $numTracks,
-              "metadata": {"title": "Title $id", "authorName": "Author"}}$progress}"""
-    }
+              "metadata": {"title": "Title $id", "authorName": "Author"}}}"""
 
-    private fun fullBookJson(): String =
-        """{"id": "item1", "libraryId": "lib1", "mediaType": "book",
+    private fun fullBookJson(updatedAt: Long? = null): String =
+        """{"id": "item1", "libraryId": "lib1", "mediaType": "book",${updatedAt?.let { " \"updatedAt\": $it," }.orEmpty()}
             "media": {"duration": 200.0,
               "metadata": {"title": "Dune", "authorName": "Frank Herbert", "authorNameLF": "Herbert, Frank",
                 "description": "Desert epic."},

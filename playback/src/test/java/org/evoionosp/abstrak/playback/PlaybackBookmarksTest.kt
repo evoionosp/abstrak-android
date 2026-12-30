@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.playback
 
+import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
 import io.mockk.mockk
@@ -18,11 +19,14 @@ import org.evoionosp.abstrak.domain.testing.testAudiobook
 import org.evoionosp.abstrak.domain.time.WallClock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowToast
+import timber.log.Timber
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -91,6 +95,29 @@ class PlaybackBookmarksTest {
             val result = bookmarks(PlaybackState(audiobook = book), playerPositionSeconds = 252.9).addAtPlaybackPosition()
             assertEquals(AddBookmarkResult.AlreadyBookmarked(Bookmark("book-1", 252.0, "Mine", 1L)), result)
             assertEquals("This moment is already bookmarked", ShadowToast.getTextOfLatestToast())
+        }
+
+    @Test
+    fun `a bookmark the device couldn't store says so, and its cause is logged`() =
+        runTest {
+            val diskFull = IllegalStateException("disk full")
+            repository.addFailsWith = diskFull
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                val result = bookmarks(PlaybackState(audiobook = book), playerPositionSeconds = 252.6).addAtPlaybackPosition()
+                assertTrue(result is AddBookmarkResult.Failed)
+                val entry = logged.entries.single { it.priority >= Log.WARN }
+                assertEquals(Log.WARN, entry.priority)
+                assertEquals("Adding a bookmark to book-1 failed", entry.message.lines().first())
+                assertSame(diskFull, entry.throwable)
+                assertEquals(
+                    listOf("Showed error NOT_SAVED on Add bookmark"),
+                    logged.entries.filter { it.priority == Log.INFO }.map { it.message },
+                )
+            } finally {
+                Timber.uproot(logged)
+            }
+            assertEquals("Couldn't save the bookmark on this device", ShadowToast.getTextOfLatestToast())
         }
 
     @Test

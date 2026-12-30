@@ -2,6 +2,9 @@ package org.evoionosp.abstrak.presentation.ui.bookmark
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -114,6 +117,18 @@ class BookmarksSheetTest {
         composeRule.onNodeWithContentDescription(string(R.string.bookmark_options_desc, "The duel")).performClick()
         composeRule.onNodeWithText(string(R.string.bookmark_delete)).performClick()
         assertEquals(listOf("rename The duel", "delete The duel"), events)
+    }
+
+    @Test
+    fun `a bookmark added before the first in a long list shows at its top`() {
+        var bookmarks by mutableStateOf(List(20) { Bookmark("book", (it + 1) * 600.0, "Mark ${it + 1}", it.toLong()) })
+        composeRule.setContent {
+            BookmarksSheet(bookmarks = bookmarks, onOpen = {}, onRename = {}, onDelete = {}, onDismiss = {})
+        }
+        composeRule.waitForIdle()
+        bookmarks = listOf(Bookmark("book", 30.0, "The opening line", 99L)) + bookmarks
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("The opening line").assertIsDisplayed()
     }
 
     @Test

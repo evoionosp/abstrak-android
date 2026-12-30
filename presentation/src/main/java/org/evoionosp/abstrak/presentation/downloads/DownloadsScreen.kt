@@ -6,15 +6,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.designsystem.component.list.KeepFirstItemInView
 import org.evoionosp.abstrak.presentation.designsystem.component.state.EmptyState
 import org.evoionosp.abstrak.presentation.downloads.components.DownloadedBookRow
 import org.evoionosp.abstrak.presentation.downloads.components.DownloadsHeader
+import org.evoionosp.abstrak.presentation.ui.catalog.AudiobookListRowDefaults
+import org.evoionosp.abstrak.presentation.ui.catalog.AudiobookRowPlaceholder
 import org.evoionosp.abstrak.presentation.ui.catalog.RootHeaderDefaults
 import org.evoionosp.abstrak.presentation.ui.catalog.RootScreenSurface
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
@@ -58,7 +64,9 @@ fun DownloadsScreen(
                 onDeleteSelected = { onAction(DownloadsAction.DeleteSelected) },
                 modifier = Modifier.padding(RootHeaderDefaults.PinnedPadding),
             )
-            if (state.isLoaded) {
+            if (!state.isLoaded) {
+                DownloadsPlaceholder()
+            } else {
                 if (state.books.isEmpty()) {
                     EmptyState(
                         title = stringResource(R.string.downloads_empty_title),
@@ -66,8 +74,12 @@ fun DownloadsScreen(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
                     )
                 } else {
+                    // by title: a new download can come first
+                    val listState = rememberLazyListState()
+                    KeepFirstItemInView(listState, state.books[0].audiobook.id)
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
+                        state = listState,
                         contentPadding = PaddingValues(bottom = bottomBarPadding + 16.dp),
                     ) {
                         items(
@@ -100,3 +112,16 @@ fun DownloadsScreen(
         }
     }
 }
+
+/** The downloads' rows while they're read, in their final layout, read by TalkBack as one. */
+@Composable
+private fun DownloadsPlaceholder(modifier: Modifier = Modifier) {
+    val loading = stringResource(R.string.downloads_loading)
+    Column(modifier = modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = loading }) {
+        repeat(PLACEHOLDER_ROWS) {
+            AudiobookRowPlaceholder(modifier = Modifier.padding(AudiobookListRowDefaults.ContentPaddingWithTrailing))
+        }
+    }
+}
+
+private const val PLACEHOLDER_ROWS = 6

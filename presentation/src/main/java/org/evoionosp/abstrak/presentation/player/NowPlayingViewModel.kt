@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
@@ -33,9 +34,11 @@ import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.playback.PlaybackConnection
+import org.evoionosp.abstrak.playback.PlaybackNotice
 import org.evoionosp.abstrak.playback.PlaybackState
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
+import org.evoionosp.abstrak.presentation.ui.action.InFlightActions
 import org.evoionosp.abstrak.presentation.ui.book.PlayFrom
 import org.evoionosp.abstrak.presentation.ui.book.PlayFromConfirmation
 import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkInteractions
@@ -46,10 +49,14 @@ import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadBook
 import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloads
 import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadTarget
 import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
+import org.evoionosp.abstrak.presentation.ui.localnetwork.LocalNetworkPrompt
+import org.evoionosp.abstrak.presentation.ui.message.ShownErrors
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarAction
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 import org.evoionosp.abstrak.presentation.ui.message.UiText
+import org.evoionosp.abstrak.presentation.ui.nowplaying.NowPlayingReadiness
+import timber.log.Timber
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -64,31 +71,33 @@ class NowPlayingViewModel
         private val snackbar: SnackbarController,
         private val bookmarks: BookmarkInteractions,
         private val chapterDownloads: ChapterDownloads,
+        private val readiness: NowPlayingReadiness,
+        private val localNetworkPrompt: LocalNetworkPrompt,
         @param:Named("application_scope") private val appScope: CoroutineScope,
         private val positionCalculator: PlaybackPositionCalculator = PlaybackPositionCalculator(),
     ) : ViewModel() {
         val playbackState: StateFlow<PlaybackState> = playbackConnection.playbackState
-        val playingAudiobook: StateFlow<Audiobook?> =
-            playbackConnection.playbackState
-                .map { it.audiobook }
-                .stateIn(
-                    viewModelScope,
-                    SharingStarted.WhileSubscribed(5_000),
-                    playbackConnection.playbackState.value.audiobook,
-                )
+        private val _playingAudiobook = MutableStateFlow<Audiobook?>(null)
+
+        /**
+         * The book the mini player and Now Playing show: the player's, once what they draw of it is read, or at once
+         * when it takes over from one they show, so they never come in with defaults. Kept current from the start: the
+         * first frame after the splash reads it before anything collected it.
+         */
+        val playingAudiobook: StateFlow<Audiobook?> = _playingAudiobook.asStateFlow()
+
+        /** Read from the start, so the sleep timer sheet opens on the stored pick, never on the default first. */
         val sleepTimerMinutes: StateFlow<Int> =
             appSettingsStore.settings
                 .map { it.sleepTimerMinutes }
-                .stateIn(
-                    viewModelScope,
-                    SharingStarted.WhileSubscribed(5_000),
-                    AppSettings.DEFAULT_SLEEP_TIMER_MINUTES,
-                )
-        private val preferences: StateFlow<PlayerPreferences> =
+                .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings.DEFAULT_SLEEP_TIMER_MINUTES)
+
+        /** Null until the settings are read. */
+        private val preferences: StateFlow<PlayerPreferences?> =
             appSettingsStore.settings
                 .map { it.toPlayerPreferences() }
                 .distinctUntilChanged()
-                .stateIn(viewModelScope, SharingStarted.Eagerly, PlayerPreferences())
+                .stateIn(viewModelScope, SharingStarted.Eagerly, null)
         private val bookmarkList = BookmarkListController(bookmarks, viewModelScope, undoScope = appScope)
 
         /** Bookmark messages, shown in the bookmarks sheet while open: the app's snackbar sits behind it. */
@@ -98,13 +107,28 @@ class NowPlayingViewModel
                 .map {
                     it.audiobook?.id
                 }.distinctUntilChanged()
-        private val playingBookmarks: Flow<BookmarkListState> =
-            bookmarkList.withRenaming(
-                playingBookId.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else bookmarks.observe(id) },
-            )
-        private val totalSeconds = MutableStateFlow(0.0)
-        private val chapters = MutableStateFlow<List<AudiobookChapter>>(emptyList())
-        private val tracks = MutableStateFlow<List<AudiobookTrack>>(emptyList())
+        private val playingBookmarks: Flow<PlayingBookmarks> =
+            playingBookId.flatMapLatest { id ->
+                bookmarkList
+                    .withRenaming(if (id == null) flowOf(emptyList()) else bookmarks.observe(id))
+                    .map { PlayingBookmarks(id, it) }
+            }
+        private val detail = MutableStateFlow(PlayingDetail())
+
+        /** What the device has of the book [audiobookId]: [isRead] once it answered, with whatever it had. */
+        private data class PlayingDetail(
+            val audiobookId: String? = null,
+            val chapters: List<AudiobookChapter> = emptyList(),
+            val tracks: List<AudiobookTrack> = emptyList(),
+            val totalSeconds: Double = 0.0,
+            val isRead: Boolean = false,
+        )
+
+        /** The bookmarks of [audiobookId], once read. */
+        private data class PlayingBookmarks(
+            val audiobookId: String?,
+            val state: BookmarkListState,
+        )
 
         private data class PendingChapterDelete(
             val libraryId: String,
@@ -114,38 +138,77 @@ class NowPlayingViewModel
 
         private val pendingChapterDelete = MutableStateFlow<PendingChapterDelete?>(null)
         private val playFrom = PlayFromConfirmation()
+        private val actions = InFlightActions<Any>(viewModelScope)
         private val playingDownloads: Flow<List<TrackDownload>> =
             playingBookId.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else chapterDownloads.observe(id) }
         private var detailJob: Job? = null
+        private var refreshJob: Job? = null
 
         // computed when the book's chapters, tracks or downloads change, not on every playback tick
         private val chapterDownloadStates: Flow<List<DownloadUiState>> =
-            combine(chapters, tracks, playingDownloads, totalSeconds) { chapterList, trackList, downloads, total ->
-                chapterDownloads.states(chapterList, trackList, downloads, total)
+            combine(detail, playingDownloads) { book, downloads ->
+                chapterDownloads.states(book.chapters, book.tracks, downloads, book.totalSeconds)
             }
+
+        /** Kept current from the start, as [playingAudiobook]. */
         val uiState: StateFlow<NowPlayingUiState> =
             combine(
                 playbackConnection.playbackState,
-                totalSeconds,
-                chapters,
+                detail,
                 preferences,
                 playingBookmarks,
-            ) { playback, total, chapterList, playerPreferences, bookmarkState ->
-                nowPlayingUiState(playback, total, chapterList, positionCalculator, playerPreferences)
-                    .copy(bookmarks = bookmarkState.bookmarks, bookmarkToRename = bookmarkState.toRename)
-            }.combine(
-                combine(chapterDownloadStates, pendingChapterDelete, playFrom.target, ::Triple),
-            ) { state, (downloadStates, deleting, playFromTarget) ->
-                state.copy(
-                    chapterDownloads = downloadStates,
-                    pendingChapterDelete = deleting?.target,
-                    pendingPlayFrom = playFromTarget,
+            ) { playback, book, playerPreferences, playingMarks ->
+                val id = playback.audiobook?.id
+                val isLoaded =
+                    id != null && book.audiobookId == id && book.isRead && playingMarks.audiobookId == id &&
+                        playerPreferences != null
+                nowPlayingUiState(
+                    playback,
+                    book.totalSeconds,
+                    book.chapters,
+                    positionCalculator,
+                    playerPreferences ?: PlayerPreferences(),
+                ).copy(
+                    bookmarks = playingMarks.state.bookmarks,
+                    bookmarkToRename = playingMarks.state.toRename,
+                    isLoaded = isLoaded,
                 )
-            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NowPlayingUiState())
+            }.combine(
+                combine(chapterDownloadStates, pendingChapterDelete, playFrom.target, actions.running, ::Extras),
+            ) { state, extras ->
+                state.copy(
+                    chapterDownloads = extras.downloadStates,
+                    pendingChapterDelete = extras.chapterDelete?.target,
+                    isDeletingChapter = Work.DELETE_CHAPTER in extras.running,
+                    pendingPlayFrom = extras.playFrom,
+                )
+            }.stateIn(viewModelScope, SharingStarted.Eagerly, NowPlayingUiState())
+
+        private data class Extras(
+            val downloadStates: List<DownloadUiState>,
+            val chapterDelete: PendingChapterDelete?,
+            val playFrom: PlayFrom?,
+            val running: Set<Any>,
+        )
 
         init {
             viewModelScope.launch {
-                playbackConnection.notices.collect { snackbar.show(it.toSnackbarMessage()) }
+                uiState.collect { state ->
+                    val book = state.playback.audiobook
+                    _playingAudiobook.value = book?.takeIf { state.isLoaded || _playingAudiobook.value != null }
+                    readiness.onStateLoaded(book?.id?.takeIf { state.isLoaded })
+                }
+            }
+            viewModelScope.launch {
+                playbackConnection.notices.collect { notice ->
+                    if (notice.needsLocalNetworkAccess) {
+                        localNetworkPrompt.show(if (notice is PlaybackNotice.Stopped) "Playback" else "Playback start")
+                        return@collect
+                    }
+                    notice.recordShown()
+                    val message = notice.toSnackbarMessage(::goToServerPlace)
+                    if (notice.isNewsOfTheMoment) snackbar.showIfOnScreen(message) else snackbar.show(message)
+                }
             }
             viewModelScope.launch {
                 playbackConnection.playbackState
@@ -156,11 +219,19 @@ class NowPlayingViewModel
                             loadPlaying(audiobook)
                         } else {
                             detailJob?.cancel()
-                            chapters.value = emptyList()
-                            tracks.value = emptyList()
-                            totalSeconds.value = 0.0
+                            detail.value = PlayingDetail()
                             pendingChapterDelete.value = null
                         }
+                    }
+            }
+            // the last book brought back asks nothing of the server until it plays
+            viewModelScope.launch {
+                playbackConnection.playbackState
+                    .map { playback -> playback.audiobook?.takeUnless { playback.isRestored } }
+                    .distinctUntilChangedBy { it?.id }
+                    .collect { audiobook ->
+                        refreshJob?.cancel()
+                        if (audiobook != null) refreshPlaying(audiobook)
                     }
             }
         }
@@ -183,11 +254,13 @@ class NowPlayingViewModel
         }
 
         fun seekForward() {
-            playbackConnection.seekForward(preferences.value.skipForwardSeconds * MILLIS_PER_SECOND)
+            val seconds = preferences.value?.skipForwardSeconds ?: return
+            playbackConnection.seekForward(seconds * MILLIS_PER_SECOND)
         }
 
         fun seekBackward() {
-            playbackConnection.seekBackward(preferences.value.skipBackwardSeconds * MILLIS_PER_SECOND)
+            val seconds = preferences.value?.skipBackwardSeconds ?: return
+            playbackConnection.seekBackward(seconds * MILLIS_PER_SECOND)
         }
 
         fun setPlaybackSpeed(speed: Float) {
@@ -205,11 +278,12 @@ class NowPlayingViewModel
         }
 
         fun armSleepEndOfChapter() {
+            val book = detail.value
             val target =
                 sleepChapterTargetSeconds(
-                    chapters.value,
+                    book.chapters,
                     playbackState.value.currentBookPositionSeconds,
-                    totalSeconds.value,
+                    book.totalSeconds,
                 ) ?: return
             playbackConnection.startSleepAtChapterEnd(target)
         }
@@ -226,8 +300,10 @@ class NowPlayingViewModel
                 return
             }
             val positionSeconds = playback.currentBookPositionSeconds
-            viewModelScope.launch {
-                when (val result = bookmarks.add(audiobook.id, audiobook.title, chapters.value, positionSeconds)) {
+            // a second tap after the next second's position came in would add a second bookmark
+            actions.launch(Work.ADD_BOOKMARK, InFlightActions.SETTLE_MILLIS) {
+                val chapters = detail.value.chapters
+                when (val result = bookmarks.add(audiobook.id, audiobook.title, chapters, positionSeconds)) {
                     is AddBookmarkResult.Added -> {
                         bookmarkList.show(
                             SnackbarMessage(
@@ -246,6 +322,8 @@ class NowPlayingViewModel
                     }
 
                     is AddBookmarkResult.Failed -> {
+                        Timber.w(result.cause, "Adding a bookmark to %s failed", audiobook.id)
+                        ShownErrors.error("NOT_SAVED", "Add bookmark")
                         bookmarkList.show(
                             SnackbarMessage(UiText.Resource(R.string.bookmark_not_saved), SnackbarType.ERROR),
                         )
@@ -281,16 +359,17 @@ class NowPlayingViewModel
         ) {
             val audiobook = playbackState.value.audiobook?.takeIf { it.id == audiobookId } ?: return
             val state = uiState.value
-            val book = ChapterDownloadBook(state.chapters, tracks.value, state.totalSeconds, state.chapterDownloads)
+            val book =
+                ChapterDownloadBook(state.chapters, detail.value.tracks, state.totalSeconds, state.chapterDownloads)
             chapterDownloads
-                .onAction(viewModelScope, audiobook.libraryId, audiobook.id, action, book)
+                .onAction(actions, audiobook.libraryId, audiobook.id, action, book)
                 ?.let { pendingChapterDelete.value = PendingChapterDelete(audiobook.libraryId, audiobook.id, it) }
         }
 
         /** Deletes the chapter download asked about, of the book it was asked for, whatever plays now. */
         fun confirmChapterDelete() {
             val pending = pendingChapterDelete.value ?: return
-            viewModelScope.launch {
+            actions.launch(Work.DELETE_CHAPTER) {
                 chapterDownloads.delete(pending.libraryId, pending.audiobookId, pending.target.index)
                 pendingChapterDelete.value = null
             }
@@ -301,11 +380,11 @@ class NowPlayingViewModel
         }
 
         fun nextChapter() {
-            playbackConnection.skipToNextChapter(chapters.value)
+            playbackConnection.skipToNextChapter()
         }
 
         fun previousChapter() {
-            playbackConnection.skipToPreviousChapter(chapters.value)
+            playbackConnection.skipToPreviousChapter()
         }
 
         /** Goes to [chapter]'s start, asking first when that would leave the listener's place. */
@@ -322,6 +401,15 @@ class NowPlayingViewModel
 
         fun dismissPlayFrom() = playFrom.dismiss()
 
+        /** Takes the book back to where it was listened to on another device, if it's still the book playing. */
+        private fun goToServerPlace(
+            audiobookId: String,
+            seconds: Double,
+        ) {
+            if (playbackState.value.audiobook?.id != audiobookId) return
+            playbackConnection.seekToBookSeconds(seconds, expectedAudiobookId = audiobookId)
+        }
+
         private fun goTo(target: PlayFrom) {
             // a different book may have loaded, or be loading, while the question was open
             if (playbackState.value.audiobook?.id != target.audiobookId) return
@@ -329,47 +417,56 @@ class NowPlayingViewModel
         }
 
         private fun loadPlaying(audiobook: Audiobook) {
-            refreshBookmarks()
             detailJob?.cancel()
-            chapters.value = emptyList()
-            tracks.value = emptyList()
             // questions asked about the last book don't carry over to this one
             pendingChapterDelete.value = null
             playFrom.dismiss()
-            totalSeconds.value = audiobook.durationInSeconds?.toDouble() ?: 0.0
+            detail.value = PlayingDetail(audiobook.id, totalSeconds = audiobook.durationInSeconds?.toDouble() ?: 0.0)
+            // the cached detail, so chapters and downloads show without waiting on the network
             detailJob =
                 viewModelScope.launch {
-                    // the cached detail first, so chapters and downloads show without waiting on the network
-                    launch {
-                        observeAudiobookDetail(audiobook.libraryId, audiobook.id)
-                            .collect { detail ->
-                                if (detail != null) {
-                                    chapters.value = detail.chapters
-                                    tracks.value = detail.tracks
-                                    val total =
-                                        detail.audiobook.durationInSeconds?.toDouble()
-                                            ?: detail.tracks
-                                                .lastOrNull()
-                                                ?.let {
-                                                    (it.startOffsetInSeconds + it.durationInSeconds)
-                                                        .toDouble()
-                                                }
-                                    if (total != null && total > 0) {
-                                        totalSeconds.update { total }
-                                    }
-                                }
+                    observeAudiobookDetail(audiobook.libraryId, audiobook.id)
+                        .collect { cached ->
+                            detail.update { book ->
+                                if (book.audiobookId != audiobook.id) return@update book
+                                if (cached == null) return@update book.copy(isRead = true)
+                                val total =
+                                    cached.audiobook.durationInSeconds?.toDouble()
+                                        ?: cached.tracks
+                                            .lastOrNull()
+                                            ?.let {
+                                                (it.startOffsetInSeconds + it.durationInSeconds)
+                                                    .toDouble()
+                                            }
+                                book.copy(
+                                    chapters = cached.chapters,
+                                    tracks = cached.tracks,
+                                    totalSeconds = total?.takeIf { it > 0 } ?: book.totalSeconds,
+                                    isRead = true,
+                                )
                             }
-                    }
-                    val session = getValidSessionUseCase()
-                    if (session != null) {
-                        refreshAudiobookDetail(
-                            baseUrl = session.baseUrl,
-                            accessToken = session.accessToken,
-                            libraryId = audiobook.libraryId,
-                            audiobookId = audiobook.id,
-                        )
-                    }
+                        }
                 }
+        }
+
+        /** What the server has of the book in the player: its bookmarks and its detail. */
+        private fun refreshPlaying(audiobook: Audiobook) {
+            refreshBookmarks()
+            refreshJob =
+                viewModelScope.launch {
+                    val session = getValidSessionUseCase() ?: return@launch
+                    refreshAudiobookDetail(
+                        baseUrl = session.baseUrl,
+                        accessToken = session.accessToken,
+                        libraryId = audiobook.libraryId,
+                        audiobookId = audiobook.id,
+                    )
+                }
+        }
+
+        private enum class Work {
+            ADD_BOOKMARK,
+            DELETE_CHAPTER,
         }
     }
 

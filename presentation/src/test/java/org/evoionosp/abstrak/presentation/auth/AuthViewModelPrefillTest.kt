@@ -22,6 +22,7 @@ import org.evoionosp.abstrak.domain.server.usecase.ServerPingUseCase
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.session.usecase.ObserveLastServerUrlUseCase
+import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
 import org.evoionosp.abstrak.domain.testing.testSaveSessionUseCase
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.junit.After
@@ -110,6 +111,7 @@ class AuthViewModelPrefillTest {
             observeLastServerUrlUseCase = ObserveLastServerUrlUseCase(sessionStore),
             serverUrlValidator = ServerUrlValidator { it == "https://books.example.com" },
             snackbar = SnackbarController(),
+            localNetworkAccess = FakeLocalNetworkAccess(),
         )
     }
 }

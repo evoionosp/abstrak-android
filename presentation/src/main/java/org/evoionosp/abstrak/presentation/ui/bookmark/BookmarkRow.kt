@@ -39,8 +39,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.designsystem.theme.hyphenated
 import org.evoionosp.abstrak.presentation.ui.format.toDurationLabel
 
+/** [canPlay] false leaves the row's tap, which plays from the bookmark, off; its menu still works. */
 @Composable
 fun BookmarkRow(
     bookmark: Bookmark,
@@ -49,7 +51,9 @@ fun BookmarkRow(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = BookmarkRowDefaults.ContentPadding,
+    canPlay: Boolean = true,
 ) {
+    val alpha = if (canPlay) 1f else BookmarkRowDefaults.DISABLED_ALPHA
     var menuOpen by remember { mutableStateOf(false) }
     val renameLabel = stringResource(R.string.bookmark_rename)
     val deleteLabel = stringResource(R.string.bookmark_delete)
@@ -57,7 +61,7 @@ fun BookmarkRow(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clickable(role = Role.Button, onClick = onClick)
+                .clickable(enabled = canPlay, role = Role.Button, onClick = onClick)
                 .semantics {
                     customActions =
                         listOf(
@@ -76,22 +80,22 @@ fun BookmarkRow(
         Icon(
             imageVector = Icons.Rounded.Bookmark,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = MaterialTheme.colorScheme.primary.copy(alpha = alpha),
             modifier = Modifier.size(24.dp),
         )
         Spacer(modifier = Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = bookmark.title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.bodyLarge.hyphenated(),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = bookmark.timeSeconds.toLong().toDurationLabel(),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
             )
         }
         Box {
@@ -130,4 +134,5 @@ fun BookmarkRow(
 
 object BookmarkRowDefaults {
     val ContentPadding = PaddingValues(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
+    const val DISABLED_ALPHA = 0.38f
 }

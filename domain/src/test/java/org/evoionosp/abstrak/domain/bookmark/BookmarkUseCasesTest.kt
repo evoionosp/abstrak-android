@@ -60,6 +60,16 @@ class BookmarkUseCasesTest {
         }
 
     @Test
+    fun `a bookmark the device can't store comes back failed, with the cause for the caller to log`() =
+        runTest {
+            val diskFull = IllegalStateException("disk full")
+            repository.addFailsWith = diskFull
+            val result = AddBookmarkUseCase(repository, scheduler, clock)("book", "Dune", chapters, positionSeconds = 252.8)
+            assertEquals(AddBookmarkResult.Failed(Bookmark("book", 252.0, "Chapter 1 · 4:12", 1_700_000_000_000L), diskFull), result)
+            assertEquals(0, scheduler.scheduled)
+        }
+
+    @Test
     fun `a position before the start bookmarks the start`() =
         runTest {
             val result = AddBookmarkUseCase(repository, scheduler, clock)("book", "Dune", chapters, positionSeconds = -2.0)

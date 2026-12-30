@@ -3,6 +3,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.data.auth.remote.api.LoginServiceFactory
 import org.evoionosp.abstrak.data.test.DEAD_URL
+import org.evoionosp.abstrak.data.test.FakeConnectivityObserver
 import org.evoionosp.abstrak.data.test.MockWebServerRule
 import org.evoionosp.abstrak.data.test.testManagedClients
 import org.evoionosp.abstrak.domain.auth.model.AuthError
@@ -20,6 +21,7 @@ class AuthRepositoryImplTest {
     private val repository =
         AuthRepositoryImpl(
             serviceFactory = LoginServiceFactory(testManagedClients()),
+            connectivityObserver = FakeConnectivityObserver(),
             ioDispatcher = testDispatcher,
         )
 
@@ -60,10 +62,18 @@ class AuthRepositoryImplTest {
             )
             val deadUrl = DEAD_URL
             serverRule.server.shutdown()
+            // online, a server that refuses the connection is out of reach; offline, there's no connection
             assertEquals(
-                LoginResult.Failure(AuthError.NETWORK),
+                LoginResult.Failure(AuthError.SERVER_UNREACHABLE),
                 repository.login(deadUrl, "user", "pass"),
             )
+            val offline =
+                AuthRepositoryImpl(
+                    serviceFactory = LoginServiceFactory(testManagedClients()),
+                    connectivityObserver = FakeConnectivityObserver(connected = false),
+                    ioDispatcher = testDispatcher,
+                )
+            assertEquals(LoginResult.Failure(AuthError.NETWORK), offline.login(deadUrl, "user", "pass"))
             assertEquals(
                 LoginResult.Failure(AuthError.INVALID_BASE_URL),
                 repository.login("", "user", "pass"),

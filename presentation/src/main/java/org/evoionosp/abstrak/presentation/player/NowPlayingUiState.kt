@@ -27,8 +27,12 @@ data class NowPlayingUiState(
     /** Each chapter's download button, by index. */
     val chapterDownloads: List<DownloadUiState> = emptyList(),
     val pendingChapterDelete: DeleteDownloadTarget.Chapter? = null,
+    /** The chapter download delete asked about is under way: its dialog shows progress until it's done. */
+    val isDeletingChapter: Boolean = false,
     /** A chapter or bookmark to go to once the listener confirms leaving their place. */
     val pendingPlayFrom: PlayFrom? = null,
+    /** What the device has of the book in the player is read: its chapters, its bookmarks and the settings drawn here. */
+    val isLoaded: Boolean = false,
 )
 
 data class PlayerPreferences(

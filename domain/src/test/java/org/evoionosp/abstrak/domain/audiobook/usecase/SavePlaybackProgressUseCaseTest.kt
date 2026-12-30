@@ -6,25 +6,30 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.domain.audiobook.model.LastBook
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
-import org.evoionosp.abstrak.domain.audiobook.sync.PulledProgressEvents
+import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSendGate
+import org.evoionosp.abstrak.domain.audiobook.sync.SignOutFlush
 import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
 import org.evoionosp.abstrak.domain.auth.model.LoginData
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.server.ServerReachability
 import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.testing.AudiobookshelfProgressServer
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeAuthRepository
+import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
 import org.evoionosp.abstrak.domain.testing.FakePendingProgressStore
 import org.evoionosp.abstrak.domain.testing.FakeProgressSyncScheduler
+import org.evoionosp.abstrak.domain.testing.FakeServerReachability
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
-import org.evoionosp.abstrak.domain.testing.RecordedListeningProgress
+import org.evoionosp.abstrak.domain.testing.RecordedProgress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -36,6 +41,9 @@ class SavePlaybackProgressUseCaseTest {
     private val scheduler = FakeProgressSyncScheduler()
     private val sessionStore by lazy { FakeSessionStore(testSession()) }
     private val lock = AccountDataLock()
+    private val lastBook = FakeLastBookStore()
+    private val reachability = FakeServerReachability()
+    private val gate = ProgressSendGate(reachability)
 
     @Test
     fun `marks progress finished near the end of the book`() =
@@ -81,7 +89,7 @@ class SavePlaybackProgressUseCaseTest {
             assertEquals(ProgressSaveResult.SAVED, reset)
             assertEquals(listOf(120.0, 0.0), repository.savedProgress.map { it.currentTimeSeconds })
             assertEquals(1_000L, repository.savedProgress.last().lastUpdateMillis)
-            assertFalse("book-1" in repository.shelf)
+            assertFalse(repository.isOnShelf("book-1"))
         }
 
     @Test
@@ -161,13 +169,23 @@ class SavePlaybackProgressUseCaseTest {
         }
 
     @Test
-    fun `records the position for Continue Listening`() =
+    fun `records the position on the device, dated when it was read`() =
         runTest {
             save(absoluteSeconds = 120.0, totalSeconds = 300.0)
+            assertEquals(listOf(RecordedProgress("book-1", 120.0, isFinished = false)), repository.recordedProgress)
             assertEquals(
-                listOf(RecordedListeningProgress("lib-1", "book-1", 120.0, isFinished = false)),
-                repository.recordedProgress,
+                PlaybackProgress(120.0, 300.0, isFinished = false, lastUpdateMillis = SAVED_AT),
+                repository.deviceProgress.value["book-1"],
             )
+        }
+
+    @Test
+    fun `a save is queued before it's recorded on the device, so a read of the server's records can't drop it`() =
+        runTest {
+            var queuedWhenRecorded: Double? = null
+            repository.beforeRecord = { queuedWhenRecorded = store.get("book-1")?.progress?.currentTimeSeconds }
+            save(absoluteSeconds = 120.0, totalSeconds = 300.0)
+            assertEquals(120.0, queuedWhenRecorded)
         }
 
     @Test
@@ -298,13 +316,13 @@ class SavePlaybackProgressUseCaseTest {
         }
 
     @Test
-    fun `a save the server turns down for good leaves the queue and the shelf`() =
+    fun `a save the server turns down for good leaves the queue and the device's records`() =
         runTest {
             repository.saveProgressResult = DomainResult.Failure(CatalogError.NOT_FOUND)
             assertEquals(ProgressSaveResult.NOT_SAVED, save(absoluteSeconds = 60.0, totalSeconds = TOTAL))
             assertTrue(store.queued.isEmpty())
-            assertTrue(repository.shelf.isEmpty())
-            assertEquals(listOf("book-1"), repository.droppedFromShelf)
+            assertTrue(repository.deviceProgress.value.isEmpty())
+            assertEquals(listOf("book-1"), repository.droppedProgress)
             assertEquals(0, scheduler.scheduleCount)
         }
 
@@ -320,7 +338,13 @@ class SavePlaybackProgressUseCaseTest {
                     .progress.currentTimeSeconds,
                 0.0,
             )
-            assertEquals(60.0, repository.shelf.getValue("book-1"), 0.0)
+            assertEquals(
+                60.0,
+                repository.deviceProgress.value
+                    .getValue("book-1")
+                    .currentTimeSeconds,
+                0.0,
+            )
             assertEquals(1, scheduler.scheduleCount)
         }
 
@@ -341,7 +365,36 @@ class SavePlaybackProgressUseCaseTest {
             sessionStore.saveSession(testSession().copy(accessToken = "theirs", userId = "user-9"))
             assertEquals(ProgressSaveResult.NOT_SAVED, save(absoluteSeconds = 60.0, totalSeconds = TOTAL))
             assertTrue(store.queued.isEmpty())
-            assertTrue(repository.shelf.isEmpty())
+            assertTrue(repository.deviceProgress.value.isEmpty())
+        }
+
+    @Test
+    fun `a save of the last book records its place there, a finish included`() =
+        runTest {
+            lastBook.lastBook = LastBook("account", "lib-1", "book-1", at(10.0))
+            save(absoluteSeconds = 60.0, totalSeconds = TOTAL)
+            assertEquals(at(60.0, lastUpdateMillis = SAVED_AT), lastBook.lastBook!!.place)
+            save(absoluteSeconds = TOTAL - 1.0, totalSeconds = TOTAL)
+            assertTrue(lastBook.lastBook!!.place.isFinished)
+        }
+
+    @Test
+    fun `a save of another book leaves the last book as it was`() =
+        runTest {
+            val last = LastBook("account", "lib-1", "book-2", at(10.0))
+            lastBook.lastBook = last
+            save(absoluteSeconds = 60.0, totalSeconds = TOTAL)
+            assertEquals(last, lastBook.lastBook)
+        }
+
+    @Test
+    fun `a save whose session ended leaves the last book as it was`() =
+        runTest {
+            val last = LastBook("account", "lib-1", "book-1", at(10.0))
+            lastBook.lastBook = last
+            sessionStore.clearSession()
+            save(absoluteSeconds = 60.0, totalSeconds = TOTAL)
+            assertEquals(last, lastBook.lastBook)
         }
 
     @Test
@@ -353,7 +406,14 @@ class SavePlaybackProgressUseCaseTest {
             assertEquals(ProgressSaveResult.SAVED, result)
             assertTrue(repository.savedProgress.isEmpty())
             assertTrue(store.queued.isEmpty())
-            assertEquals(listOf(320.0, 600.0), repository.recordedProgress.map { it.positionSeconds })
+            assertEquals(listOf(320.0), repository.recordedProgress.map { it.positionSeconds })
+            assertEquals(
+                600.0,
+                repository.deviceProgress.value
+                    .getValue("book-1")
+                    .currentTimeSeconds,
+                0.0,
+            )
         }
 
     @Test
@@ -384,6 +444,101 @@ class SavePlaybackProgressUseCaseTest {
             assertEquals(1, scheduler.scheduleCount)
         }
 
+    @Test
+    fun `while the server is out of reach, saves stay queued but for one try a minute, and go again once it's over`() =
+        runTest {
+            reachability.unreachable = true
+            repository.saveProgressResult = DomainResult.Failure(CatalogError.NETWORK)
+            repository.fetchProgressResult = DomainResult.Failure(CatalogError.NETWORK)
+            assertEquals(ProgressSaveResult.QUEUED, save(absoluteSeconds = 100.0, totalSeconds = 300.0))
+            assertEquals(ProgressSaveResult.QUEUED, save(absoluteSeconds = 115.0, totalSeconds = 300.0))
+            assertEquals(ProgressSaveResult.QUEUED, save(absoluteSeconds = 130.0, totalSeconds = 300.0))
+            // the minute's one try went with the first save; the next ones waited in the queue, the newest kept
+            assertEquals(listOf(100.0), repository.savedProgress.map { it.currentTimeSeconds })
+            assertTrue(repository.fetchedProgressBooks.isEmpty())
+            assertEquals(
+                130.0,
+                store.queued
+                    .single()
+                    .progress.currentTimeSeconds,
+                0.001,
+            )
+            assertTrue(scheduler.scheduleCount > 0)
+            // the server is in reach again: the next save goes, through the queue
+            reachability.unreachable = false
+            repository.saveProgressResult = DomainResult.Success(Unit)
+            repository.fetchProgressResult = DomainResult.Success(null)
+            assertEquals(ProgressSaveResult.SAVED, save(absoluteSeconds = 145.0, totalSeconds = 300.0))
+            assertEquals(listOf(100.0, 145.0), repository.savedProgress.map { it.currentTimeSeconds })
+            assertTrue(store.queued.isEmpty())
+        }
+
+    @Test
+    fun `with the server hung, progress tries are a minute apart, the one that put it out of reach included`() =
+        runTest {
+            val hung = HungServer()
+            val gate = ProgressSendGate(hung) { hung.now }
+            val sync = syncUseCase(hung.repository, gate)
+            val save = useCase(hung.repository, sync, gate)
+            // playing, a save every 15 s, and the queue's worker every 30 s, for five minutes
+            var played = 0L
+            while (played < 300_000L) {
+                save(BASE_URL, TOKEN, "lib-1", "book-1", 100.0 + played / 1_000.0, 3_600.0, hung.now, ++reads)
+                if (played % 30_000L == 0L) sync()
+                played += 15_000L
+                hung.now = maxOf(hung.now, START + played)
+            }
+            assertTrue("tried at ${hung.tries}", hung.tries.size >= 4)
+            assertTrue("tried at ${hung.tries}", hung.tries.zipWithNext { a, b -> b - a }.all { it >= 60_000L })
+            assertEquals(1, store.queued.size)
+        }
+
+    /**
+     * A server that takes each request and never answers, as the app's clients see it: a request fails after the read
+     * limit, 10 s, and puts the server out of reach for a minute from then.
+     */
+    private inner class HungServer : ServerReachability {
+        var now = START
+        val tries = mutableListOf<Long>()
+        private var unreachableUntil = 0L
+
+        override fun isUnreachable(): Boolean = now < unreachableUntil
+
+        val repository =
+            object : AudiobookRepository by this@SavePlaybackProgressUseCaseTest.repository {
+                override suspend fun saveProgress(
+                    baseUrl: String,
+                    accessToken: String,
+                    audiobookId: String,
+                    progress: PlaybackProgress,
+                ): DomainResult<Unit> = hang()
+
+                override suspend fun fetchProgress(
+                    baseUrl: String,
+                    accessToken: String,
+                    audiobookId: String,
+                ): DomainResult<PlaybackProgress?> = hang()
+            }
+
+        private fun <T> hang(): DomainResult<T> {
+            tries += now
+            now += 10_000L
+            unreachableUntil = now + 60_000L
+            return DomainResult.Failure(CatalogError.NETWORK)
+        }
+    }
+
+    @Test
+    fun `the sign-out's flush tries the server though it's out of reach and its minute's try went`() =
+        runTest {
+            reachability.unreachable = true
+            repository.saveProgressResult = DomainResult.Failure(CatalogError.NETWORK)
+            save(absoluteSeconds = 100.0, totalSeconds = 300.0, audiobookId = "book-2")
+            repository.saveProgressResult = DomainResult.Success(Unit)
+            assertEquals(ProgressSaveResult.SAVED, SignOutFlush.run { save(absoluteSeconds = 160.0, totalSeconds = 300.0) })
+            assertEquals(listOf("book-2", "book-1"), repository.savedProgressBooks)
+        }
+
     private var reads = 0L
 
     private suspend fun save(
@@ -396,19 +551,23 @@ class SavePlaybackProgressUseCaseTest {
         SessionRefreshCoordinator(sessionStore, FakeAuthRepository(LoginResult.Success(LoginData("new-access", "refresh-2", "user-1"))))
     }
 
-    private fun syncUseCase(audiobookRepository: AudiobookRepository = repository) =
-        SyncPendingProgressUseCase(
-            pendingProgressStore = store,
-            audiobookRepository = audiobookRepository,
-            getValidSessionUseCase = GetValidSessionUseCase(sessionStore, coordinator),
-            pulledProgressEvents = PulledProgressEvents(),
-            sessionOwnership = coordinator,
-            accountDataLock = lock,
-        )
+    private fun syncUseCase(
+        audiobookRepository: AudiobookRepository = repository,
+        sendGate: ProgressSendGate = gate,
+    ) = SyncPendingProgressUseCase(
+        pendingProgressStore = store,
+        audiobookRepository = audiobookRepository,
+        getValidSessionUseCase = GetValidSessionUseCase(sessionStore, coordinator),
+        sessionOwnership = coordinator,
+        accountDataLock = lock,
+        lastBookStore = lastBook,
+        sendGate = sendGate,
+    )
 
     private fun useCase(
         audiobookRepository: AudiobookRepository = repository,
         sync: SyncPendingProgressUseCase = syncUseCase(),
+        sendGate: ProgressSendGate = gate,
     ): SavePlaybackProgressUseCase =
         SavePlaybackProgressUseCase(
             audiobookRepository = audiobookRepository,
@@ -418,6 +577,8 @@ class SavePlaybackProgressUseCaseTest {
             calculator = PlaybackPositionCalculator(),
             sessionOwnership = coordinator,
             accountDataLock = lock,
+            lastBookStore = lastBook,
+            sendGate = sendGate,
         )
 
     private fun testSession() =
@@ -439,5 +600,8 @@ class SavePlaybackProgressUseCaseTest {
         const val TOKEN = "token"
         const val TOTAL = 7_200.0
         const val SAVED_AT = 1_000L
+
+        /** When the hung server's test starts, on its clock. */
+        const val START = 1_000_000L
     }
 }

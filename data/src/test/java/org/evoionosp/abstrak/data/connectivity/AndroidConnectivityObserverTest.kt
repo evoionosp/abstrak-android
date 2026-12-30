@@ -1,6 +1,7 @@
 package org.evoionosp.abstrak.data.connectivity
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkInfo
 import androidx.test.core.app.ApplicationProvider
@@ -68,7 +69,40 @@ class AndroidConnectivityObserverTest {
             }
         }
 
-    private fun setConnected(connected: Boolean) {
+    @Test
+    fun `a network lost while it still reads as the active one is gone`() =
+        runTest {
+            val wifi = checkNotNull(setConnected(true))
+            observer.observe().test {
+                assertEquals(true, awaitItem())
+                callbacks().forEach { it.onAvailable(wifi) }
+                // airplane mode: the loss is told before the device stops naming it the active network
+                callbacks().forEach { it.onLost(wifi) }
+                assertEquals(false, expectMostRecentItem())
+            }
+        }
+
+    @Test
+    fun `losing one network while another is up stays connected`() =
+        runTest {
+            val wifi = ShadowNetwork.newInstance(ConnectivityManager.TYPE_WIFI)
+            val mobile = ShadowNetwork.newInstance(ConnectivityManager.TYPE_MOBILE)
+            observer.observe().test {
+                assertEquals(false, awaitItem())
+                callbacks().forEach {
+                    it.onAvailable(wifi)
+                    it.onAvailable(mobile)
+                }
+                assertEquals(true, awaitItem())
+                callbacks().forEach { it.onLost(wifi) }
+                assertEquals(true, expectMostRecentItem())
+                callbacks().forEach { it.onLost(mobile) }
+                assertEquals(false, awaitItem())
+            }
+        }
+
+    /** Returns the network it connects, or nothing when it disconnects. */
+    private fun setConnected(connected: Boolean): Network? {
         val shadow =
             shadowOf(context.getSystemService(ConnectivityManager::class.java))
         if (connected) {
@@ -87,9 +121,11 @@ class AndroidConnectivityObserverTest {
             val capabilities = ShadowNetworkCapabilities.newInstance()
             shadowOf(capabilities).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             shadow.setNetworkCapabilities(network, capabilities)
+            return network
         } else {
             shadowOf(context.getSystemService(ConnectivityManager::class.java))
                 .setActiveNetworkInfo(null)
+            return null
         }
     }
 

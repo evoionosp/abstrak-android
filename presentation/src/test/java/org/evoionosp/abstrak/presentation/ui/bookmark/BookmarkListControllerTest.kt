@@ -5,7 +5,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkUseCase
@@ -32,9 +34,9 @@ import org.junit.Test
 class BookmarkListControllerTest {
     private val mark = Bookmark("book-1", 42.0, "Spice", 1L)
     private val repository = FakeBookmarkRepository(listOf(mark))
+    private val scheduler = FakeBookmarkSyncScheduler()
 
     private fun interactions(): BookmarkInteractions {
-        val scheduler = FakeBookmarkSyncScheduler()
         val getValidSession = io.mockk.mockk<GetValidSessionUseCase>()
         io.mockk.coEvery { getValidSession() } returns null
         return BookmarkInteractions(
@@ -97,6 +99,40 @@ class BookmarkListControllerTest {
                 assertEquals(listOf(mark), repository.bookmarks.value)
                 cancelAndIgnoreRemainingEvents()
             }
+        }
+
+    @Test
+    fun `a delete tapped twice deletes once and says so once`() =
+        runTest {
+            val screen = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+            val controller = BookmarkListController(interactions(), screen)
+            controller.messages.test {
+                controller.delete(mark)
+                controller.delete(mark)
+                advanceUntilIdle()
+                assertEquals(UiText.Resource(R.string.bookmark_deleted), awaitItem().text)
+                expectNoEvents()
+            }
+            assertEquals(1, scheduler.scheduled)
+            screen.cancel()
+        }
+
+    @Test
+    fun `a rename saved twice renames once`() =
+        runTest {
+            val screen = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+            val controller = BookmarkListController(interactions(), screen)
+            controller.rename(mark, "Melange")
+            controller.rename(mark, "Melange")
+            advanceUntilIdle()
+            assertEquals(
+                "Melange",
+                repository.bookmarks.value
+                    .single()
+                    .title,
+            )
+            assertEquals(1, scheduler.scheduled)
+            screen.cancel()
         }
 
     @Test

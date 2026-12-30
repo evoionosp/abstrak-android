@@ -8,6 +8,7 @@ import okhttp3.Response
 import okhttp3.Route
 import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
 import org.evoionosp.abstrak.domain.auth.TokenRefreshResult
+import timber.log.Timber
 
 @Singleton
 class TokenAuthenticator
@@ -26,6 +27,7 @@ class TokenAuthenticator
                     ?.removePrefix(BEARER_PREFIX)
                     ?.trim()
                     ?.takeIf { it.isNotEmpty() }
+            Timber.d("A request got HTTP 401: refreshing the session")
             val refreshed = runBlocking { sessionRefreshCoordinator.refresh(staleToken) }
             val newToken =
                 when (refreshed) {

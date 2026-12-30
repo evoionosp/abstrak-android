@@ -15,7 +15,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.designsystem.component.list.KeepFirstItemInView
 import org.evoionosp.abstrak.presentation.designsystem.component.state.EmptyState
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakSpacing
 import org.evoionosp.abstrak.presentation.search.components.SearchField
@@ -81,13 +81,18 @@ fun SearchScreen(
                         .height(4.dp)
                         .padding(horizontal = AbstrakSpacing.catalog),
             ) {
-                if (state.isRefreshing && state.results != null) {
+                // a sync shows over the results of a query, which it can change
+                val answersQuery = state.results is SearchResults.Found || state.results == SearchResults.NoResults
+                if (state.isRefreshing && answersQuery) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
-            val results = state.results
-            when {
-                results == null -> {
+            when (val found = state.results) {
+                SearchResults.Loading -> {
+                    Unit
+                }
+
+                SearchResults.Idle -> {
                     EmptyState(
                         title = stringResource(R.string.search_idle_title),
                         subtitle = searchIdleHint(state),
@@ -95,7 +100,7 @@ fun SearchScreen(
                     )
                 }
 
-                results.isEmpty() -> {
+                SearchResults.NoResults -> {
                     EmptyState(
                         title = stringResource(R.string.search_no_results),
                         subtitle = stringResource(R.string.search_no_results_hint),
@@ -103,7 +108,8 @@ fun SearchScreen(
                     )
                 }
 
-                else -> {
+                is SearchResults.Found -> {
+                    val results = found.results
                     val listState = rememberLazyListState()
                     LaunchedEffect(listState) {
                         snapshotFlow { listState.isScrollInProgress }
@@ -115,17 +121,7 @@ fun SearchScreen(
                             .drop(1)
                             .collect { listState.requestScrollToItem(0) }
                     }
-                    val previousResults = remember { PreviousResults(results) }
-                    SideEffect {
-                        if (previousResults.list != results) {
-                            previousResults.list = results
-                            if (listState.firstVisibleItemIndex == 0 &&
-                                listState.firstVisibleItemScrollOffset == 0
-                            ) {
-                                listState.requestScrollToItem(0)
-                            }
-                        }
-                    }
+                    KeepFirstItemInView(listState, results.firstOrNull()?.audiobook?.id)
                     LazyColumn(
                         state = listState,
                         modifier =
@@ -199,7 +195,3 @@ private fun searchIdleHint(state: SearchUiState): String =
             stringResource(R.string.search_idle_hint)
         }
     }
-
-private class PreviousResults(
-    var list: List<SearchResultUiModel>,
-)

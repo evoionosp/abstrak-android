@@ -5,6 +5,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.googlefonts.Font
 import androidx.compose.ui.text.googlefonts.GoogleFont
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import org.evoionosp.abstrak.presentation.R
 
 private val provider =
@@ -67,6 +69,12 @@ val AbstrakTypography =
         labelSmallEmphasized = baseline.labelSmallEmphasized.copy(fontFamily = bodyFontFamily),
     )
 const val COLLAPSED_TITLE_SCALE = 0.8f
+
+/**
+ * For titles over several lines: lines break between words, and a word too long for a line of its own is hyphenated
+ * rather than cut where the line ends. Android hyphenates from API 23, with the patterns of the text's locale.
+ */
+fun TextStyle.hyphenated(): TextStyle = copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Simple)
 
 fun Typography.collapsingTitle(scale: Float = COLLAPSED_TITLE_SCALE): TextStyle =
     headlineMedium.copy(

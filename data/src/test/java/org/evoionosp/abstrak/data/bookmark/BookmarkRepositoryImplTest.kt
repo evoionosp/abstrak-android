@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.data.bookmark
 
+import android.util.Log
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -11,6 +12,7 @@ import org.evoionosp.abstrak.data.bookmark.local.BookmarkSyncState
 import org.evoionosp.abstrak.data.bookmark.repository.BookmarkRepositoryImpl
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
+import org.evoionosp.abstrak.data.test.CapturingTree
 import org.evoionosp.abstrak.data.test.FakeConnectivityObserver
 import org.evoionosp.abstrak.data.test.MockWebServerRule
 import org.evoionosp.abstrak.data.test.TestDatabase
@@ -31,6 +33,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import timber.log.Timber
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -103,6 +106,35 @@ class BookmarkRepositoryImplTest {
             assertEquals("Chapter 1 · 4:12", body.getString("title"))
             assertEquals(BookmarkSyncState.SYNCED, row()?.syncState)
             assertFalse(repository.hasPendingChanges())
+        }
+
+    @Test
+    fun `a sync that had something to send leaves a breadcrumb of what it sent and what is still queued`() =
+        runTest(testDispatcher) {
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                repository.addBookmark(bookmark)
+                repository.addBookmark(bookmark.copy(timeSeconds = 600.0, title = "The litany"))
+                serverRule.enqueueJson(200, """{"libraryItemId":"book","time":252,"title":"Chapter 1 · 4:12"}""")
+                serverRule.enqueueJson(500, "{}")
+                assertEquals(BookmarkSyncResult.RETRY, sync())
+                val breadcrumb = logged.entries.single { it.priority == Log.INFO }
+                assertEquals("Bookmark sync RETRY: 1 sent or settled, 1 still queued", breadcrumb.message)
+            } finally {
+                Timber.uproot(logged)
+            }
+        }
+
+    @Test
+    fun `a sync with nothing to send leaves no breadcrumb`() =
+        runTest(testDispatcher) {
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                assertEquals(BookmarkSyncResult.DONE, sync())
+                assertTrue(logged.entries.none { it.priority == Log.INFO })
+            } finally {
+                Timber.uproot(logged)
+            }
         }
 
     @Test

@@ -4,8 +4,11 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -26,12 +29,15 @@ import org.evoionosp.abstrak.domain.download.usecase.ObserveDownloadedBooksUseCa
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
+import org.evoionosp.abstrak.presentation.ui.download.DownloadedBooksSnapshot
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 import org.evoionosp.abstrak.presentation.ui.message.UiText
+import org.evoionosp.abstrak.presentation.ui.settings.AppSettingsSnapshot
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -68,16 +74,27 @@ class StorageDownloadsViewModelTest {
     }
 
     @Test
-    fun `isLoaded is false until the first combined state, then true`() =
+    fun `the settings and the downloads in memory show from the first state, the storage figures to come`() =
         runTest {
-            val observe = mockk<ObserveDownloadedBooksUseCase>()
-            every { observe() } returns books
-            val getStorageUsage = mockk<GetStorageUsageUseCase>()
-            every { getStorageUsage() } returns storage
-            val viewModel = StorageDownloadsViewModel(settings, deleteAllDownloads, observe, getStorageUsage, snackbar)
-            assertFalse(viewModel.uiState.value.isLoaded)
+            val state = viewModel(usage = MutableSharedFlow()).uiState.value
+            assertTrue(state.isLoaded)
+            assertEquals(listOf("dune", "hail-mary"), state.downloadedBookTitles)
+            assertNull(state.storage)
+            // clearing all frees what the books take, by their records, until the storage is measured
+            assertEquals(500L, state.clearAllBytes)
+        }
+
+    @Test
+    fun `the storage figures come in once measured`() =
+        runTest {
+            val measured = MutableSharedFlow<StorageUsage>()
+            val viewModel = viewModel(usage = measured)
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
-            assertTrue(viewModel.uiState.value.isLoaded)
+            assertNull(viewModel.uiState.value.storage)
+            val usage = StorageUsage(downloadsBytes = 520, cacheBytes = 40, deviceFreeBytes = 10_000)
+            measured.emit(usage)
+            assertEquals(usage, viewModel.uiState.value.storage)
+            assertEquals(520L, viewModel.uiState.value.clearAllBytes)
         }
 
     @Test
@@ -136,7 +153,11 @@ class StorageDownloadsViewModelTest {
             assertFalse(viewModel.uiState.value.showClearAllDialog)
             assertFalse(viewModel.uiState.value.isClearing)
             assertFalse(viewModel.uiState.value.hasDownloads)
-            assertEquals(0L, viewModel.uiState.value.storage.downloadsBytes)
+            assertEquals(
+                0L,
+                viewModel.uiState.value.storage
+                    ?.downloadsBytes,
+            )
         }
 
     @Test
@@ -180,6 +201,7 @@ class StorageDownloadsViewModelTest {
                     StorageDownloadsUiState(
                         isLoaded = true,
                         downloadedBookTitles = titles,
+                        downloadedBytes = 500,
                         storage = initialStorage,
                     ),
                     awaitItem(),
@@ -190,6 +212,7 @@ class StorageDownloadsViewModelTest {
                         isLoaded = true,
                         downloadWifiOnly = true,
                         downloadedBookTitles = titles,
+                        downloadedBytes = 500,
                         storage = initialStorage,
                     ),
                     awaitItem(),
@@ -201,6 +224,7 @@ class StorageDownloadsViewModelTest {
                         isLoaded = true,
                         downloadWifiOnly = true,
                         downloadedBookTitles = titles,
+                        downloadedBytes = 500,
                         storage = laterStorage,
                     ),
                     awaitItem(),
@@ -209,13 +233,26 @@ class StorageDownloadsViewModelTest {
         }
 
     private fun TestScope.subscribedViewModel(): StorageDownloadsViewModel {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+        return viewModel
+    }
+
+    /** As the app makes it, with the settings and the downloads read into memory. */
+    private fun TestScope.viewModel(usage: Flow<StorageUsage> = storage): StorageDownloadsViewModel {
         val observe = mockk<ObserveDownloadedBooksUseCase>()
         every { observe() } returns books
         val getStorageUsage = mockk<GetStorageUsageUseCase>()
-        every { getStorageUsage() } returns storage
-        val viewModel = StorageDownloadsViewModel(settings, deleteAllDownloads, observe, getStorageUsage, snackbar)
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
-        return viewModel
+        every { getStorageUsage() } returns usage
+        val appScope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
+        return StorageDownloadsViewModel(
+            appSettingsStore = settings,
+            deleteAllDownloads = deleteAllDownloads,
+            settingsSnapshot = AppSettingsSnapshot(settings, appScope),
+            downloadedBooks = DownloadedBooksSnapshot(observe, appScope),
+            getStorageUsage = getStorageUsage,
+            snackbar = snackbar,
+        )
     }
 
     private fun downloaded(

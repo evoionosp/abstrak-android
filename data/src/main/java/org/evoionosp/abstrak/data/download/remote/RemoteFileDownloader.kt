@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Request
 import okhttp3.Response
+import timber.log.Timber
 
 sealed interface DownloadOutcome {
     data class Success(
@@ -40,6 +41,9 @@ sealed interface DownloadError {
     ) : DownloadError
 
     data object Network : DownloadError
+
+    /** The file couldn't be written: the storage is full or failing. */
+    data object Storage : DownloadError
 }
 
 data class ResumeValidators(
@@ -101,6 +105,7 @@ class RemoteFileDownloader
                     buildRequest(url, accessToken, resumeFrom, resumeValidators)
                 } catch (exception: IllegalArgumentException) {
                     currentCoroutineContext().ensureActive()
+                    Timber.e(exception, "A download's request can't be built")
                     return DownloadOutcome.Failed(DownloadError.Network)
                 }
             val call = httpClient.newCall(request)
@@ -111,6 +116,7 @@ class RemoteFileDownloader
                     throw exception
                 } catch (exception: IOException) {
                     currentCoroutineContext().ensureActive()
+                    Timber.d(exception, "A download failed to connect")
                     return DownloadOutcome.Failed(DownloadError.Network)
                 }
             return response.use { answered ->
@@ -151,14 +157,14 @@ class RemoteFileDownloader
                         val total = answered.totalBytes(startOffset)
                         var written = startOffset
                         var lastEmitMillis = 0L
-                        FileOutputStream(destFile, resuming).buffered().use { sink ->
+                        toStorage { FileOutputStream(destFile, resuming).buffered() }.use { sink ->
                             answered.body.byteStream().use { source ->
                                 val buffer = ByteArray(BUFFER_SIZE)
                                 while (true) {
                                     currentCoroutineContext().ensureActive()
                                     val read = source.read(buffer)
                                     if (read == -1) break
-                                    sink.write(buffer, 0, read)
+                                    toStorage { sink.write(buffer, 0, read) }
                                     written += read
                                     val now = System.currentTimeMillis()
                                     if (now - lastEmitMillis >= PROGRESS_THROTTLE_MILLIS) {
@@ -167,7 +173,7 @@ class RemoteFileDownloader
                                     }
                                 }
                             }
-                            sink.flush()
+                            toStorage { sink.flush() }
                         }
                         onProgress(written, total)
                         if (destFile.length() != written) {
@@ -180,8 +186,13 @@ class RemoteFileDownloader
                         return@coroutineScope DownloadOutcome.Success(written, total, resumed = resuming)
                     } catch (exception: CancellationException) {
                         throw exception
+                    } catch (exception: StorageWriteException) {
+                        currentCoroutineContext().ensureActive()
+                        Timber.w(exception.cause, "A download couldn't be written to storage")
+                        return@coroutineScope DownloadOutcome.Failed(DownloadError.Storage)
                     } catch (exception: IOException) {
                         currentCoroutineContext().ensureActive()
+                        Timber.d(exception, "A download was cut off")
                         return@coroutineScope DownloadOutcome.Failed(DownloadError.Network)
                     } finally {
                         watchdog.cancel()
@@ -238,6 +249,14 @@ class RemoteFileDownloader
                 }
             }
 
+        /** Runs a write to the download's file, so a full or failing disk isn't taken for the network. */
+        private inline fun <T> toStorage(write: () -> T): T =
+            try {
+                write()
+            } catch (exception: IOException) {
+                throw StorageWriteException(exception)
+            }
+
         private fun Response.toError(): DownloadError =
             when (code) {
                 401 -> DownloadError.Auth
@@ -289,3 +308,7 @@ class RemoteFileDownloader
             const val PROGRESS_THROTTLE_MILLIS = 500L
         }
     }
+
+private class StorageWriteException(
+    cause: IOException,
+) : IOException(cause)

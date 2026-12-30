@@ -13,6 +13,7 @@ import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.list.DropdownListItem
 import org.evoionosp.abstrak.presentation.designsystem.component.list.GroupDivider
 import org.evoionosp.abstrak.presentation.designsystem.component.list.ListGroup
+import org.evoionosp.abstrak.presentation.designsystem.component.list.SwitchListItem
 
 @Composable
 fun NowPlayingSettingsRoute(
@@ -60,6 +61,13 @@ fun NowPlayingSettingsScreen(
                         supporting = stringResource(R.string.preferences_now_playing_skip_forward_desc),
                         seconds = loaded.skipForwardSeconds,
                         onSelect = { onAction(NowPlayingSettingsAction.SkipForwardChange(it)) },
+                    )
+                    GroupDivider()
+                    SwitchListItem(
+                        headline = stringResource(R.string.preferences_media_buttons_skip_chapters),
+                        supporting = stringResource(R.string.preferences_media_buttons_skip_chapters_desc),
+                        checked = loaded.mediaButtonsSkipChapters,
+                        onCheckedChange = { onAction(NowPlayingSettingsAction.SkipChaptersChange(it)) },
                     )
                 }
             }

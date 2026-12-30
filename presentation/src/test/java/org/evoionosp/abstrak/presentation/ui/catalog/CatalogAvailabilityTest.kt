@@ -24,6 +24,13 @@ class CatalogAvailabilityTest {
     }
 
     @Test
+    fun `before it's read, no audiobook looks unplayable`() {
+        assertTrue(CatalogAvailability.Unknown.isPlayable(book))
+        assertTrue(CatalogAvailability.Unknown.copy(isOnline = false).isPlayable(book))
+        assertFalse(CatalogAvailability.Unknown.isPlayable(ebook))
+    }
+
+    @Test
     fun `a downloaded ebook still does not play`() {
         assertFalse(CatalogAvailability(isOnline = false, downloadedBookIds = setOf("leviathan")).isPlayable(ebook))
     }
@@ -41,7 +48,6 @@ class CatalogAvailabilityTest {
         durationInSeconds = 3_600L,
         durationLabel = "1h",
         progressSeconds = null,
-        timeLeftLabel = null,
         hasAudio = hasAudio,
     )
 }

@@ -1,21 +1,14 @@
 package org.evoionosp.abstrak.playback
-import android.os.Bundle
-import android.util.Log
+import android.content.Intent
+import android.os.Build
 import androidx.annotation.OptIn
+import androidx.annotation.RequiresApi
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.session.CacheBitmapLoader
-import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
-import androidx.media3.session.SessionCommand
-import androidx.media3.session.SessionError
-import androidx.media3.session.SessionResult
-import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.SettableFuture
+import androidx.media3.session.MediaSessionService
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -23,8 +16,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkResult
+import org.evoionosp.abstrak.domain.settings.AppSettingsStore
+import timber.log.Timber
 
 @AndroidEntryPoint
 class PlaybackService : MediaLibraryService() {
@@ -32,47 +28,98 @@ class PlaybackService : MediaLibraryService() {
     lateinit var player: ExoPlayer
 
     @Inject
-    lateinit var dataSourceFactory: DataSource.Factory
+    lateinit var sessionArtwork: SessionArtwork
 
     @Inject
     lateinit var playbackBookmarks: PlaybackBookmarks
 
+    @Inject
+    lateinit var playbackConnection: PlaybackConnection
+
+    @Inject
+    lateinit var appSettingsStore: AppSettingsStore
+
+    @Inject
+    lateinit var chapterNavigator: ChapterNavigator
+
+    @Inject
+    lateinit var streamHealth: StreamHealth
+
     private val serviceScope =
         CoroutineScope(
             SupervisorJob() + Dispatchers.Main.immediate +
-                CoroutineExceptionHandler { _, error -> Log.w(TAG, "Playback service work failed", error) },
+                CoroutineExceptionHandler { _, error -> Timber.w(error, "Playback service work failed") },
         )
     private var mediaLibrarySession: MediaLibrarySession? = null
+    private lateinit var mediaButtonStart: MediaButtonStart
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
-        val bitmapLoader =
-            CacheBitmapLoader(
-                DataSourceBitmapLoader
-                    .Builder(this)
-                    .setDataSourceFactory(dataSourceFactory)
-                    .build(),
-            )
-        mediaLibrarySession =
+        // the one place player errors are logged: they happen whoever drives the player, the app or not
+        player.addAnalyticsListener(PlaybackEventLog())
+        player.addAnalyticsListener(StreamWatch(streamHealth))
+        setListener(ForegroundStartLog)
+        val bitmapLoader = sessionArtwork.bitmapLoader(this, serviceScope)
+        mediaButtonStart =
+            MediaButtonStart(serviceScope, hasMedia = { player.mediaItemCount > 0 }) {
+                Timber.i("A media button started the playback service with nothing to play: it stops")
+                stopWithoutPlaying()
+            }
+        val sessionPlayer = SessionPlayer(player, chapterNavigator)
+        val session =
             MediaLibrarySession
-                .Builder(this, player, LibrarySessionCallback())
-                .setBitmapLoader(bitmapLoader)
-                .setMediaButtonPreferences(listOf(addBookmarkButton()))
+                .Builder(
+                    this,
+                    sessionPlayer,
+                    PlaybackSessionCallback(
+                        packageName,
+                        serviceScope,
+                        playbackConnection::resumeLastBook,
+                        mediaButtonStart,
+                    ) { playbackBookmarks.addAtPlaybackPosition() },
+                ).setBitmapLoader(bitmapLoader)
+                .setMediaButtonPreferences(sessionButtons(this, sessionPlayer.skip))
                 .build()
+        mediaLibrarySession = session
+        followSkipSettings(sessionPlayer, session)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaLibrarySession
 
-    @OptIn(UnstableApi::class)
-    private fun addBookmarkButton(): CommandButton =
-        CommandButton
-            .Builder(CommandButton.ICON_BOOKMARK_UNFILLED)
-            .setDisplayName(getString(R.string.playback_add_bookmark))
-            .setSessionCommand(PlaybackCommands.ADD_BOOKMARK)
-            .build()
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int,
+    ): Int {
+        if (intent?.action == Intent.ACTION_MEDIA_BUTTON) mediaButtonStart.onMediaButton()
+        return super.onStartCommand(intent, flags, startId)
+    }
 
+    /** The session's skip buttons change as soon as the skip settings do, and go by chapters only in a book with some. */
+    @OptIn(UnstableApi::class)
+    private fun followSkipSettings(
+        sessionPlayer: SessionPlayer,
+        session: MediaSession,
+    ) {
+        serviceScope.launch {
+            combine(appSettingsStore.settings, chapterNavigator.hasChapters) { settings, hasChapters ->
+                SessionSkip(
+                    settings.skipBackwardSeconds,
+                    settings.skipForwardSeconds,
+                    skipsChapters = settings.mediaButtonsSkipChapters && hasChapters,
+                )
+            }.distinctUntilChanged()
+                .collect { skip ->
+                    sessionPlayer.skip = skip
+                    session.setMediaButtonPreferences(sessionButtons(this@PlaybackService, skip))
+                }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
     override fun onDestroy() {
+        clearListener()
         serviceScope.cancel()
         mediaLibrarySession?.run {
             player.release()
@@ -81,58 +128,15 @@ class PlaybackService : MediaLibraryService() {
         }
         super.onDestroy()
     }
+}
 
-    private inner class LibrarySessionCallback : MediaLibrarySession.Callback {
-        @OptIn(UnstableApi::class)
-        override fun onConnect(
-            session: MediaSession,
-            controller: MediaSession.ControllerInfo,
-        ): MediaSession.ConnectionResult {
-            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
-            // bookmarking is for the notification, car and watch apps and the app itself, not any app that connects
-            if (session.isMediaNotificationController(controller) ||
-                session.isAutoCompanionController(controller) ||
-                session.isAutomotiveController(controller) ||
-                controller.isTrusted
-            ) {
-                commands.add(PlaybackCommands.ADD_BOOKMARK)
-            }
-            return MediaSession.ConnectionResult
-                .AcceptedResultBuilder(session)
-                .setAvailableSessionCommands(commands.build())
-                .build()
-        }
-
-        @OptIn(UnstableApi::class)
-        override fun onCustomCommand(
-            session: MediaSession,
-            controller: MediaSession.ControllerInfo,
-            customCommand: SessionCommand,
-            args: Bundle,
-        ): ListenableFuture<SessionResult> {
-            if (customCommand.customAction != PlaybackCommands.ACTION_ADD_BOOKMARK) {
-                return super.onCustomCommand(session, controller, customCommand, args)
-            }
-            // answers once the bookmark is in, not before it was tried
-            val result = SettableFuture.create<SessionResult>()
-            serviceScope.launch {
-                try {
-                    val added = playbackBookmarks.addAtPlaybackPosition()
-                    val succeeded = added is AddBookmarkResult.Added || added is AddBookmarkResult.AlreadyBookmarked
-                    result.set(
-                        SessionResult(
-                            if (succeeded) SessionResult.RESULT_SUCCESS else SessionError.ERROR_INVALID_STATE,
-                        ),
-                    )
-                } finally {
-                    result.set(SessionResult(SessionError.ERROR_UNKNOWN))
-                }
-            }
-            return result
-        }
-    }
-
-    private companion object {
-        const val TAG = "PlaybackService"
+/** Android 12 and later refuse to start a foreground service from the background in most cases. */
+@OptIn(UnstableApi::class)
+internal object ForegroundStartLog : MediaSessionService.Listener {
+    @RequiresApi(Build.VERSION_CODES.S)
+    override fun onForegroundServiceStartNotAllowedException() {
+        Timber.w(
+            "The playback notification couldn't start in the foreground: Android didn't allow it from the background",
+        )
     }
 }
