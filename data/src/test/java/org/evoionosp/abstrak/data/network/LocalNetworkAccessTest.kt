@@ -22,6 +22,7 @@ import org.evoionosp.abstrak.data.test.TestDatabase
 import org.evoionosp.abstrak.data.test.localNetworkGate
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.library.model.LibraryListRefresh
 import org.evoionosp.abstrak.domain.server.model.ServerCheckResult
 import org.evoionosp.abstrak.domain.server.model.ServerError
 import org.evoionosp.abstrak.domain.session.SessionOwnership
@@ -147,7 +148,10 @@ class LocalNetworkAccessTest {
         )
         granted = true
         serverRule.enqueueJson(200, LIBRARIES)
-        assertEquals(DomainResult.Success(Unit), timed { libraries.refreshLibraries(serverByName.toString(), "token") }.first)
+        assertEquals(
+            DomainResult.Success(LibraryListRefresh.Ready),
+            timed { libraries.refreshLibraries(serverByName.toString(), "token") }.first,
+        )
         assertEquals(1, serverRule.server.requestCount)
         assertFalse(gate.refusing.value)
         assertTrue(gate.granted.value)
@@ -157,7 +161,10 @@ class LocalNetworkAccessTest {
     fun `a server that isn't on the local network is reached without access`() {
         serverAddress = "203.0.113.7"
         serverRule.enqueueJson(200, LIBRARIES)
-        assertEquals(DomainResult.Success(Unit), timed { libraries.refreshLibraries(serverByName.toString(), "token") }.first)
+        assertEquals(
+            DomainResult.Success(LibraryListRefresh.Ready),
+            timed { libraries.refreshLibraries(serverByName.toString(), "token") }.first,
+        )
         assertEquals(1, serverRule.server.requestCount)
         assertFalse(gate.refusing.value)
     }

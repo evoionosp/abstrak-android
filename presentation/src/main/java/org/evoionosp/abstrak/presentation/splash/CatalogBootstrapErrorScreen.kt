@@ -148,5 +148,5 @@ private fun CatalogError.toMessageResId(): Int =
         CatalogError.CONNECTIVITY_UNAVAILABLE -> R.string.error_network
         CatalogError.NO_AUDIOBOOK_LIBRARIES -> R.string.home_no_libraries
         CatalogError.NOT_FOUND -> R.string.error_unknown
-        CatalogError.UNKNOWN -> R.string.error_unknown
+        CatalogError.SUPERSEDED, CatalogError.UNKNOWN -> R.string.error_unknown
     }

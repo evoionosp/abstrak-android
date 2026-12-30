@@ -17,6 +17,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.font.FontWeight
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.CompletableDeferred
 import org.evoionosp.abstrak.domain.diagnostics.AppEnvironment
 import org.evoionosp.abstrak.domain.diagnostics.DiagnosticsRepository
 import org.evoionosp.abstrak.presentation.R
@@ -85,6 +87,28 @@ class ReportBugRouteTest {
     }
 
     @Test
+    fun `the share chooser waits until the activity is started again`() {
+        val written = CompletableDeferred<String>()
+        val diagnostics =
+            object : DiagnosticsRepository {
+                override val environment = ENVIRONMENT
+
+                override suspend fun writeReport(): String = written.await()
+            }
+        show(diagnostics = diagnostics)
+        composeRule.onNodeWithText(string(R.string.report_bug_share)).performClick()
+        val activity = composeRule.activity
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        written.complete(SHARED_URI)
+        composeRule.waitForIdle()
+        assertNull(shadowOf(activity).nextStartedActivity)
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        composeRule.waitForIdle()
+        assertEquals(Intent.ACTION_CHOOSER, shadowOf(activity).nextStartedActivity.action)
+        assertNull(shadowOf(activity).nextStartedActivity)
+    }
+
+    @Test
     fun `share diagnostics waits while the report is written`() {
         composeRule.setContent {
             ReportBugScreen(
@@ -126,8 +150,11 @@ class ReportBugRouteTest {
         composeRule.onNodeWithText(string(R.string.report_bug_open_issue)).assertExists()
     }
 
-    private fun show(uriHandler: UriHandler = recordingUriHandler) {
-        val viewModel = ReportBugViewModel(FakeDiagnosticsRepository(), SnackbarController())
+    private fun show(
+        uriHandler: UriHandler = recordingUriHandler,
+        diagnostics: DiagnosticsRepository = FakeDiagnosticsRepository(),
+    ) {
+        val viewModel = ReportBugViewModel(diagnostics, SnackbarController())
         composeRule.setContent {
             CompositionLocalProvider(
                 LocalSnackbarController provides SnackbarController(),

@@ -6,7 +6,7 @@ import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.PortUnreachableException
 import java.net.UnknownHostException
-import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
@@ -33,8 +33,8 @@ import timber.log.Timber
  * Follows every request of both clients ([eventListenerFactory]): one that times out or can't connect makes the server
  * unreachable for [UNREACHABLE_FOR_MILLIS], and any answer from it, or the network coming back (offline mode turned off
  * included), makes it reachable again. A request cancelled by its caller, offline mode's, one turned away for the want
- * of local network access and a failed secure connection say nothing of whether the server answers. It tells each
- * answer ([answers]), and each minute out of reach that runs out with none ([outOfReachLapsed]).
+ * of local network access and a failed secure connection say nothing of whether the server answers. A cover's
+ * headers restore reachability, but only a completed cover response can confirm that recovery in [answers].
  */
 @Singleton
 class ServerReachabilityTracker internal constructor(
@@ -48,8 +48,14 @@ class ServerReachabilityTracker internal constructor(
         @Named("io") ioDispatcher: CoroutineDispatcher,
     ) : this(connectivityObserver, ioDispatcher, SystemClock::elapsedRealtime)
 
-    /** Until when, on [elapsedMillis]'s clock, the server is unreachable; 0 while it isn't. */
-    private val unreachableUntil = AtomicLong(0L)
+    /** The outage and the cover retry keep separate deadlines once cover headers restore reachability. */
+    private data class Reachability(
+        val unreachableUntil: Long = 0L,
+        val coverRetryAt: Long = unreachableUntil,
+    )
+
+    private val reachable = Reachability()
+    private val reachability = AtomicReference(reachable)
 
     private val _backInReach = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     override val backInReach: Flow<Unit> = _backInReach.asSharedFlow()
@@ -63,26 +69,57 @@ class ServerReachabilityTracker internal constructor(
     private val outOfReach = Channel<Unit>(Channel.CONFLATED)
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
-    private val listener =
-        object : EventListener() {
-            override fun responseHeadersEnd(
-                call: Call,
-                response: Response,
-            ) {
-                reached()
-                _answers.tryEmit(Unit)
-            }
-
-            override fun callFailed(
-                call: Call,
-                ioe: IOException,
-            ) {
-                if (ioe.meansUnreachable(call.isCanceled())) unreachable()
-            }
+    private open inner class ReachabilityListener : EventListener() {
+        override fun responseHeadersEnd(
+            call: Call,
+            response: Response,
+        ) {
+            reached()
+            _answers.tryEmit(Unit)
         }
 
-    /** For both clients: what their requests come to tells whether the server answers. */
+        override fun callFailed(
+            call: Call,
+            ioe: IOException,
+        ) {
+            if (ioe.meansUnreachable(call.isCanceled())) unreachable()
+        }
+    }
+
+    private inner class CoverReachabilityListener : ReachabilityListener() {
+        private var successful = false
+        private var contentLength = -1L
+        private var bodyRead = false
+
+        override fun responseHeadersEnd(
+            call: Call,
+            response: Response,
+        ) {
+            successful = response.isSuccessful
+            contentLength = response.header("Content-Length")?.toLongOrNull() ?: -1L
+            bodyRead = false
+            reached(awaitCover = true)
+        }
+
+        override fun responseBodyEnd(
+            call: Call,
+            byteCount: Long,
+        ) {
+            bodyRead = byteCount > 0 && (contentLength < 0 || contentLength == byteCount)
+        }
+
+        override fun callEnd(call: Call) {
+            if (successful && bodyRead && !call.isCanceled() && reached()) _answers.tryEmit(Unit)
+        }
+    }
+
+    private val listener = ReachabilityListener()
+
+    /** For the API and auth clients: what their requests come to tells whether the server answers. */
     val eventListenerFactory: EventListener.Factory = EventListener.Factory { listener }
+
+    // Headers end the wait for the server, but a cover needs its body before another cover can rely on that answer.
+    val coverEventListenerFactory: EventListener.Factory = EventListener.Factory { CoverReachabilityListener() }
 
     init {
         scope.launch {
@@ -95,35 +132,48 @@ class ServerReachabilityTracker internal constructor(
         scope.launch { for (started in outOfReach) awaitLapse() }
     }
 
-    /** Waits out the minute out of reach, as later failures extend it, and says so if it runs out with no answer. */
+    /** Waits for the outage's cover retry deadline, even if cover headers have already restored reachability. */
     private suspend fun awaitLapse() {
         while (true) {
-            val until = unreachableUntil.get()
-            // it answered, or the network came back
+            val current = reachability.get()
+            val until = current.coverRetryAt
             if (until == 0L) return
             val left = until - elapsedMillis()
             if (left > 0) {
                 delay(left)
-            } else if (unreachableUntil.compareAndSet(until, 0L)) {
-                Timber.i("The server's minute out of reach is up")
+            } else if (reachability.compareAndSet(current, reachable)) {
+                if (current.unreachableUntil != 0L) Timber.i("The server's minute out of reach is up")
                 _outOfReachLapsed.tryEmit(Unit)
                 return
             }
         }
     }
 
-    override fun isUnreachable(): Boolean = elapsedMillis() < unreachableUntil.get()
+    override fun isUnreachable(): Boolean = elapsedMillis() < reachability.get().unreachableUntil
 
-    private fun reached() {
-        if (unreachableUntil.getAndSet(0L) > elapsedMillis()) {
+    /** Returns whether this answer ended an outage or confirmed the one that cover headers had ended. */
+    private fun reached(awaitCover: Boolean = false): Boolean {
+        val now = elapsedMillis()
+        val previous =
+            reachability.getAndUpdate {
+                when {
+                    !awaitCover -> reachable
+                    it.unreachableUntil == 0L -> it
+                    else -> it.copy(unreachableUntil = 0L)
+                }
+            }
+        val wasUnreachable = previous.unreachableUntil > now
+        if (wasUnreachable) {
             Timber.i("The server answers again")
             _backInReach.tryEmit(Unit)
         }
+        return previous.coverRetryAt != 0L
     }
 
     private fun unreachable() {
         val now = elapsedMillis()
-        if (unreachableUntil.getAndSet(now + UNREACHABLE_FOR_MILLIS) <= now) Timber.i("The server is out of reach")
+        val previous = reachability.getAndSet(Reachability(unreachableUntil = now + UNREACHABLE_FOR_MILLIS))
+        if (previous.unreachableUntil <= now) Timber.i("The server is out of reach")
         outOfReach.trySend(Unit)
     }
 

@@ -286,6 +286,14 @@ class HomeScreenTest {
     }
 
     @Test
+    fun `an ebook-only library shows no Recently Added section`() {
+        val ebook = book("b0", "Emma").copy(hasAudio = false, durationInSeconds = null, durationLabel = "")
+        showHome(content(shelvesOf(books = listOf(ebook)).copy(recentlyAdded = emptyList(), discover = emptyList())))
+        composeRule.onNodeWithText(string(R.string.home_continue_listening)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.home_recently_added)).assertDoesNotExist()
+    }
+
+    @Test
     @Config(qualifiers = "w1280dp-h1200dp")
     fun `Continue Listening shows every book's time left under its title, and no other shelf does`() {
         val started = listOf(book("b0", "Dune", started = true), book("b1", "Ubik", started = true), book("b2", "Kim", started = true))

@@ -82,7 +82,7 @@ internal fun RootNavigationBottomBar(
                 NavigationBarItem(
                     selected = currentRoute == item.route.route,
                     onClick = {
-                        navController.navigate(item.route.route) {
+                        navController.navigateIfResumed(item.route.route) {
                             popUpTo(AppRoute.Home.route) {
                                 saveState = true
                             }

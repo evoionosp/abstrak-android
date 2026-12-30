@@ -4,6 +4,7 @@ import java.net.UnknownHostException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
+import javax.net.ssl.SSLPeerUnverifiedException
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -66,9 +67,35 @@ class DiagnosticsFileTreeTest {
         Timber.w(error, "Refreshing from https://abs.example.com/api/libraries for reader@example.org failed")
         val written = log.read()
         assertTrue(written.contains("W DiagnosticsFileTreeTest: Refreshing from <server> for <email> failed"))
-        assertTrue(written.contains("java.net.UnknownHostException: Unable to resolve host \"<server>\""))
+        assertTrue(written.contains("java.net.UnknownHostException"))
         assertTrue(written.contains("\tat org.evoionosp.abstrak.data.diagnostics.DiagnosticsFileTreeTest"))
         assertFalse("example" in written)
+    }
+
+    @Test
+    fun `certificate names and fingerprints never reach the diagnostics file`() {
+        Timber.plant(tree)
+        val error =
+            SSLPeerUnverifiedException(
+                """
+                Hostname homeNAS not verified:
+                    certificate: sha256/AbCdEf0123456789+/=
+                    DN: CN=homeNAS, O=Private Organization, OU=Family
+                    subjectAltNames: [homeNAS, MyNas.local]
+                Certificate pinning failure!
+                  Peer certificate chain:
+                    sha256/OtherPin0123456789=: CN=homeNAS, O=Private Organization
+                  Pinned certificates for MyNas.local:
+                    sha256/ExpectedPin0123456789=
+                """.trimIndent(),
+            )
+        Timber.w(error, "A secure connection failed")
+        Timber.w("Could not connect to MyNas.local")
+        val written = log.read()
+        listOf("homeNAS", "MyNas", "Private Organization", "Family", "AbCdEf", "OtherPin", "ExpectedPin").forEach {
+            assertFalse("Diagnostics contain $it", it in written)
+        }
+        assertTrue("SSLPeerUnverifiedException" in written)
     }
 
     @Test

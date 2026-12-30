@@ -17,6 +17,7 @@ import org.evoionosp.abstrak.data.bookmark.local.BookmarkSyncState
 import org.evoionosp.abstrak.data.bookmark.local.toDomain
 import org.evoionosp.abstrak.data.bookmark.remote.bookmarkTimePathValue
 import org.evoionosp.abstrak.data.bookmark.remote.dto.BookmarkRequestDto
+import org.evoionosp.abstrak.data.diagnostics.causeClasses
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryApiService
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
@@ -25,6 +26,7 @@ import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.bookmark.repository.BookmarkRepository
 import org.evoionosp.abstrak.domain.bookmark.repository.BookmarkSyncResult
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.SessionOwnership
 import org.evoionosp.abstrak.domain.time.WallClock
 import retrofit2.HttpException
@@ -41,6 +43,7 @@ class BookmarkRepositoryImpl
         private val clock: WallClock,
         @param:Named("io") private val ioDispatcher: CoroutineDispatcher,
         private val sessionOwnership: SessionOwnership,
+        private val accountDataLock: AccountDataLock,
     ) : BookmarkRepository {
         /** Local changes read and then write a row; one at a time keeps two from losing each other. */
         private val localChanges = Mutex()
@@ -182,7 +185,7 @@ class BookmarkRepositoryImpl
                 for (row in pending) {
                     // a change made under another sign-in isn't this session's to send
                     if (!sessionOwnership.isCurrent(accessToken)) return BookmarkSyncResult.SIGNED_OUT
-                    when (send(service, authorization, row)) {
+                    when (send(service, authorization, accessToken, row)) {
                         SendOutcome.SETTLED -> onSettled()
                         SendOutcome.RETRY -> return BookmarkSyncResult.RETRY
                         SendOutcome.SIGNED_OUT -> return BookmarkSyncResult.SIGNED_OUT
@@ -217,7 +220,7 @@ class BookmarkRepositoryImpl
                     Timber.w("Reading the bookmarks failed with HTTP %d", exception.code())
                     return BookmarkSyncResult.RETRY
                 } catch (exception: IOException) {
-                    Timber.d(exception, "Reading the bookmarks failed: no connection")
+                    Timber.d("Reading the bookmarks failed: no connection (%s)", exception.causeClasses())
                     return BookmarkSyncResult.RETRY
                 } catch (exception: RuntimeException) {
                     Timber.e(exception, "Reading the bookmarks failed")
@@ -236,6 +239,7 @@ class BookmarkRepositoryImpl
         private suspend fun send(
             service: AudiobookshelfLibraryApiService,
             authorization: String,
+            accessToken: String,
             row: BookmarkEntity,
         ): SendOutcome {
             val status =
@@ -277,52 +281,74 @@ class BookmarkRepositoryImpl
                 } catch (exception: HttpException) {
                     exception.code()
                 } catch (exception: IOException) {
-                    Timber.d(exception, "Sending a bookmark of %s failed: no connection", row.audiobookId)
+                    Timber.d(
+                        "Sending a bookmark of %s failed: no connection (%s)",
+                        row.audiobookId,
+                        exception.causeClasses(),
+                    )
                     return SendOutcome.RETRY
                 } catch (exception: RuntimeException) {
                     Timber.e(exception, "Sending a bookmark of %s failed", row.audiobookId)
                     return SendOutcome.RETRY
                 }
-            return settle(row, status)
+            return settle(row, status, accessToken)
         }
 
         private suspend fun settle(
             row: BookmarkEntity,
             status: Int,
-        ): SendOutcome {
-            val state = row.syncState.name
-            when {
-                status in 200..299 && row.syncState == BookmarkSyncState.PENDING_DELETE -> {
-                    bookmarkDao.deleteIfUnchanged(row.audiobookId, row.timeSeconds, state, row.changedAtMillis)
-                }
+            accessToken: String,
+        ): SendOutcome =
+            accountDataLock.withLock {
+                database.withTransactionIfOwned(sessionOwnership, accessToken) {
+                    val state = row.syncState.name
+                    when {
+                        status in 200..299 && row.syncState == BookmarkSyncState.PENDING_DELETE -> {
+                            bookmarkDao.deleteIfUnchanged(row.audiobookId, row.timeSeconds, state, row.changedAtMillis)
+                        }
 
-                status in 200..299 -> {
-                    bookmarkDao.markSyncedIfUnchanged(row.audiobookId, row.timeSeconds, state, row.changedAtMillis)
-                }
+                        status in 200..299 -> {
+                            bookmarkDao.markSyncedIfUnchanged(
+                                row.audiobookId,
+                                row.timeSeconds,
+                                state,
+                                row.changedAtMillis,
+                            )
+                        }
 
-                status == 401 -> {
-                    Timber.d("Sending a bookmark of %s failed with HTTP 401", row.audiobookId)
-                    return SendOutcome.SIGNED_OUT
-                }
+                        status == 401 -> {
+                            Timber.d("Sending a bookmark of %s failed with HTTP 401", row.audiobookId)
+                            return@withTransactionIfOwned SendOutcome.SIGNED_OUT
+                        }
 
-                status == 400 && row.syncState == BookmarkSyncState.PENDING_RENAME -> {
-                    // the server can't take this title; the next read brings back its own
-                    Timber.d("The server turned down a bookmark title of %s (HTTP 400)", row.audiobookId)
-                    bookmarkDao.markSyncedIfUnchanged(row.audiobookId, row.timeSeconds, state, row.changedAtMillis)
-                }
+                        status == 400 && row.syncState == BookmarkSyncState.PENDING_RENAME -> {
+                            // the server can't take this title; the next read brings back its own
+                            Timber.d("The server turned down a bookmark title of %s (HTTP 400)", row.audiobookId)
+                            bookmarkDao.markSyncedIfUnchanged(
+                                row.audiobookId,
+                                row.timeSeconds,
+                                state,
+                                row.changedAtMillis,
+                            )
+                        }
 
-                status in SETTLING_FAILURES -> {
-                    Timber.d("A queued bookmark change of %s settled with HTTP %d", row.audiobookId, status)
-                    bookmarkDao.deleteIfUnchanged(row.audiobookId, row.timeSeconds, state, row.changedAtMillis)
-                }
+                        status in SETTLING_FAILURES -> {
+                            Timber.d("A queued bookmark change of %s settled with HTTP %d", row.audiobookId, status)
+                            bookmarkDao.deleteIfUnchanged(row.audiobookId, row.timeSeconds, state, row.changedAtMillis)
+                        }
 
-                else -> {
-                    Timber.w("Sending a bookmark of %s failed with HTTP %d; it stays queued", row.audiobookId, status)
-                    return SendOutcome.RETRY
-                }
+                        else -> {
+                            Timber.w(
+                                "Sending a bookmark of %s failed with HTTP %d; it stays queued",
+                                row.audiobookId,
+                                status,
+                            )
+                            return@withTransactionIfOwned SendOutcome.RETRY
+                        }
+                    }
+                    SendOutcome.SETTLED
+                } ?: SendOutcome.SIGNED_OUT
             }
-            return SendOutcome.SETTLED
-        }
 
         private suspend fun <T> change(block: suspend () -> T): T =
             withContext(ioDispatcher) {

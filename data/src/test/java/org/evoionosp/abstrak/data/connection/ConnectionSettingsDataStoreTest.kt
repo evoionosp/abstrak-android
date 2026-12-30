@@ -109,6 +109,39 @@ class ConnectionSettingsDataStoreTest {
         }
 
     @Test
+    fun `new and legacy non-ASCII header values are omitted without changing their credentials`() =
+        runTest {
+            val headers = listOf(ServerRequestHeader("X-Key", "abcdefé"), ServerRequestHeader("X-Valid", "ok"))
+            val json = Gson().toJson(headers)
+            preferences().edit().putString("custom_headers", json).commit()
+            newStore().settings.test {
+                assertEquals(listOf("X-Valid"), awaitItem().customHeaders.map { it.name })
+            }
+            newStore().setCustomHeaders(headers)
+            newStore().settings.test {
+                assertEquals(listOf("X-Valid"), awaitItem().customHeaders.map { it.name })
+            }
+            assertFalse("abcdefé" in preferences().getString("custom_headers", "").orEmpty())
+        }
+
+    @Test
+    fun `a legacy invalid user agent falls back to the default`() =
+        runTest {
+            preferences().edit().putString("user_agent", "Agent-é").commit()
+            newStore().settings.test { assertEquals(defaultUserAgent, awaitItem().userAgent) }
+        }
+
+    @Test
+    fun `legacy validation preserves valid header values and duplicate ordering`() =
+        runTest {
+            val headers = listOf(ServerRequestHeader("X-Key", "first\tpart"), ServerRequestHeader("X-Key", "second"))
+            preferences().edit().putString("custom_headers", Gson().toJson(headers)).commit()
+            newStore().settings.test {
+                assertEquals(headers, awaitItem().customHeaders)
+            }
+        }
+
+    @Test
     fun `blank user agent falls back to default`() =
         runTest {
             val store = newStore()

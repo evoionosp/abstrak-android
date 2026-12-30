@@ -9,9 +9,14 @@ import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.Call
@@ -24,6 +29,8 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.evoionosp.abstrak.data.audiobook.repository.AudiobookRepositoryImpl
+import org.evoionosp.abstrak.data.auth.remote.api.LoginServiceFactory
+import org.evoionosp.abstrak.data.auth.repository.AuthRepositoryImpl
 import org.evoionosp.abstrak.data.connectivity.OfflineModeState
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.local.entity.LibraryEntity
@@ -35,21 +42,30 @@ import org.evoionosp.abstrak.data.test.MockWebServerRule
 import org.evoionosp.abstrak.data.test.TestDatabase
 import org.evoionosp.abstrak.data.test.openLocalNetworkGate
 import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshProgressUseCase
+import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
+import org.evoionosp.abstrak.domain.auth.TokenRefreshResult
+import org.evoionosp.abstrak.domain.auth.model.LoginData
+import org.evoionosp.abstrak.domain.auth.model.LoginResult
+import org.evoionosp.abstrak.domain.auth.repository.AuthRepository
 import org.evoionosp.abstrak.domain.catalog.CatalogRefreshTracker
 import org.evoionosp.abstrak.domain.catalog.usecase.RefreshHomeCatalogResult
 import org.evoionosp.abstrak.domain.catalog.usecase.RefreshHomeCatalogUseCase
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.library.model.LibraryListRefresh
 import org.evoionosp.abstrak.domain.library.usecase.ObserveLibrariesUseCase
 import org.evoionosp.abstrak.domain.library.usecase.ObserveSelectedLibraryUseCase
 import org.evoionosp.abstrak.domain.library.usecase.RefreshLibrariesUseCase
 import org.evoionosp.abstrak.domain.library.usecase.SyncLibraryBooksUseCase
+import org.evoionosp.abstrak.domain.server.AskedByUser
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionOwnership
+import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.time.WallClock
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -79,6 +95,7 @@ class HungServerTest {
     private val answered = mutableMapOf<String, String>()
     private lateinit var database: AbstrakDatabase
     private lateinit var clients: ManagedOkHttpClients
+    private val authenticator: TokenAuthenticator = mockk()
     private lateinit var libraries: LibraryRepositoryImpl
     private lateinit var audiobooks: AudiobookRepositoryImpl
 
@@ -98,7 +115,7 @@ class HungServerTest {
             ManagedOkHttpClients(
                 context = mockk<Context>(),
                 connectionSettingsStore = FakeConnectionSettingsStore(),
-                tokenAuthenticator = Lazy { mockk<TokenAuthenticator>() },
+                tokenAuthenticator = Lazy { authenticator },
                 offlineModeState = mockk<OfflineModeState> { every { awaitIsEnabled() } returns false },
                 ioDispatcher = Dispatchers.Unconfined,
                 reachability = reachability,
@@ -154,7 +171,7 @@ class HungServerTest {
         timed { libraries.refreshLibraries(serverRule.baseUrl(), "token") }
         hangCovers()
         val (result, tookMillis) = timed { libraries.refreshLibraries(serverRule.baseUrl(), "token") }
-        assertEquals(DomainResult.Success(Unit), result)
+        assertEquals(DomainResult.Success(LibraryListRefresh.Ready), result)
         assertTrue("took $tookMillis ms", tookMillis < ASKED)
     }
 
@@ -224,6 +241,80 @@ class HungServerTest {
         assertTrue("$arrived", arrived.none { (path, _) -> path.startsWith("/api/libraries/lib1/items") })
     }
 
+    @Test
+    fun `a pull to refresh with an expired token stops at the short renewal limit when the server hangs`() {
+        val session =
+            LoginSession("token", "refresh", "user-1", "demo", serverRule.baseUrl(), accessTokenExpiresAtEpochSeconds = 1L)
+        val store = mockk<SessionStore> { every { this@mockk.session } returns flowOf(session) }
+        val auth = AuthRepositoryImpl(LoginServiceFactory(clients), connectivity, Dispatchers.IO)
+        val validSession = GetValidSessionUseCase(store, SessionRefreshCoordinator(store, auth, reachability))
+        markUnreachable()
+
+        val (result, tookMillis) = timed { refreshHome(validSession)(true) }
+        assertEquals(RefreshHomeCatalogResult.Failure(CatalogError.NETWORK), result)
+        assertTrue("took $tookMillis ms", tookMillis in ASKED - 50L until BACKGROUND)
+        assertEquals(listOf("/auth/refresh"), arrived.map { it.first })
+    }
+
+    @Test
+    fun `a late 401 only waits the rest of the short call budget for a background renewal`() =
+        runBlocking {
+            val rotationStarted = CompletableDeferred<Unit>()
+            val rotationAnswer = CompletableDeferred<LoginResult>()
+            val auth = mockk<AuthRepository>()
+            coEvery { auth.refreshSession(any(), any()) } coAnswers {
+                rotationStarted.complete(Unit)
+                rotationAnswer.await()
+            }
+            val session = LoginSession("old", "refresh", "user-1", "demo", serverRule.baseUrl())
+            val store = mockk<SessionStore>()
+            every { store.session } returns flowOf(session)
+            coEvery { store.replaceSessionIfCurrent(any(), any()) } returns true
+            val coordinator = SessionRefreshCoordinator(store, auth, reachability)
+            val realAuthenticator = TokenAuthenticator(coordinator, CoroutineScope(coroutineContext + Dispatchers.Default))
+            val authAt = AtomicLong()
+            every { authenticator.authenticate(any(), any()) } answers {
+                authAt.set(System.nanoTime())
+                val response = secondArg<Response>()
+                checkNotNull(response.request.tag(ShortServerTry::class.java))
+                realAuthenticator.authenticate(firstArg(), response)
+            }
+            val warm = AudiobookshelfLibraryServiceFactory(clients).create(serverRule.baseUrl())
+            answered["/api/libraries"] = """{"libraries": []}"""
+            warm.libraries("Bearer old")
+            serverRule.server.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse =
+                        MockResponse().setResponseCode(401).setHeadersDelay(ASKED * 2 / 3, TimeUnit.MILLISECONDS)
+                }
+            val rotation = async { coordinator.refresh("old") }
+            rotationStarted.await()
+            markUnreachable()
+            assertTrue(reachability.isUnreachable())
+            val started = System.nanoTime()
+            val release =
+                async {
+                    delay(ASKED * 3)
+                    rotationAnswer.complete(LoginResult.Success(LoginData("new", "refresh-2", "user-1")))
+                }
+            try {
+                val failure =
+                    AskedByUser.run {
+                        runCatching { warm.libraries("Bearer old") }.exceptionOrNull()
+                    }
+                val elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+                val before401 = TimeUnit.NANOSECONDS.toMillis(authAt.get() - started)
+                assertTrue("took $elapsed ms, 401 after $before401 ms: $failure", elapsed in ASKED - 100 until ASKED * 2)
+                assertTrue(failure is IOException || failure is retrofit2.HttpException)
+                assertTrue(before401 >= ASKED / 2)
+                assertFalse(rotation.isCompleted)
+            } finally {
+                release.cancel()
+                rotationAnswer.complete(LoginResult.Success(LoginData("new", "refresh-2", "user-1")))
+            }
+            assertTrue(rotation.await() is TokenRefreshResult.Refreshed)
+        }
+
     /** More covers than OkHttp runs to a host at a time, every one of them hanging. */
     private fun hangCovers() {
         repeat(COVERS) { index ->
@@ -250,20 +341,22 @@ class HungServerTest {
         }
     }
 
-    private fun refreshHome(): RefreshHomeCatalogUseCase {
-        val session = LoginSession("token", "refresh", "user-1", "demo", serverRule.baseUrl(), signInId = "sign-in-1")
-        val getValidSession = mockk<GetValidSessionUseCase>()
-        coEvery { getValidSession() } returns session
-        return RefreshHomeCatalogUseCase(
+    private fun refreshHome(getValidSession: GetValidSessionUseCase = validSessionOnDevice()): RefreshHomeCatalogUseCase =
+        RefreshHomeCatalogUseCase(
             getValidSessionUseCase = getValidSession,
             refreshLibrariesUseCase = RefreshLibrariesUseCase(libraries),
             observeSelectedLibraryUseCase = ObserveSelectedLibraryUseCase(libraries),
             observeLibrariesUseCase = ObserveLibrariesUseCase(libraries),
-            syncLibraryBooksUseCase = SyncLibraryBooksUseCase(audiobooks, WallClock { 0L }),
+            syncLibraryBooksUseCase = SyncLibraryBooksUseCase(audiobooks, reachability, WallClock { 0L }),
             refreshProgressUseCase = RefreshProgressUseCase(audiobooks),
             refreshTracker = CatalogRefreshTracker(),
             serverReachability = reachability,
         )
+
+    private fun validSessionOnDevice(): GetValidSessionUseCase {
+        val session = LoginSession("token", "refresh", "user-1", "demo", serverRule.baseUrl(), signInId = "sign-in-1")
+        val store = mockk<SessionStore> { every { this@mockk.session } returns flowOf(session) }
+        return GetValidSessionUseCase(store, mockk<SessionRefreshCoordinator>())
     }
 
     private fun arrivalOf(path: String): Long = arrived.first { it.first.substringBefore('?') == path }.second

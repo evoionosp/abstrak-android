@@ -2,13 +2,20 @@ package org.evoionosp.abstrak.data.audiobook.repository
 import app.cash.turbine.test
 import io.mockk.every
 import io.mockk.mockk
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.BookProgressEntity
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
@@ -130,6 +137,49 @@ class AudiobookRepositoryImplTest {
             assertEquals("SUCCESS", sync.status)
             assertNotNull(sync.lastSyncedAtMillis)
         }
+
+    @Test
+    fun `a late library answer cannot replace a newer library's items`() =
+        runTest(testDispatcher) { overlappingLibrarySyncs(olderStatus = 200, newerStatus = 200, expectedBook = "new") }
+
+    @Test
+    fun `a late library failure cannot mark a newer successful sync stale`() =
+        runTest(testDispatcher) { overlappingLibrarySyncs(olderStatus = 500, newerStatus = 200, expectedBook = "new") }
+
+    @Test
+    fun `a newer sync failure does not discard the background sync's successful snapshot`() =
+        runTest(testDispatcher) { overlappingLibrarySyncs(olderStatus = 200, newerStatus = 500, expectedBook = "old") }
+
+    private suspend fun TestScope.overlappingLibrarySyncs(
+        olderStatus: Int,
+        newerStatus: Int,
+        expectedBook: String,
+    ) {
+        val firstRequest = CompletableDeferred<Unit>()
+        val releaseFirst = CountDownLatch(1)
+        serverRule.server.dispatcher =
+            object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.getHeader("Authorization") == "Bearer old") {
+                        firstRequest.complete(Unit)
+                        check(releaseFirst.await(10, TimeUnit.SECONDS))
+                        return MockResponse().setResponseCode(olderStatus).setBody("""{"results": [${bookJson(id = "old")}]}""")
+                    }
+                    return MockResponse().setResponseCode(newerStatus).setBody("""{"results": [${bookJson(id = "new")}]}""")
+                }
+            }
+        val older = async { repository.refreshAudiobooks(serverRule.baseUrl(), "old", "lib1") }
+        try {
+            firstRequest.await()
+            val expected = if (newerStatus == 200) DomainResult.Success(Unit) else DomainResult.Failure(CatalogError.UNKNOWN)
+            assertEquals(expected, repository.refreshAudiobooks(serverRule.baseUrl(), "new", "lib1"))
+        } finally {
+            releaseFirst.countDown()
+        }
+        older.await()
+        assertEquals(listOf(expectedBook), database.audiobookDao().getAudiobooks("lib1").map { it.id })
+        assertEquals("SUCCESS", database.librarySyncStateDao().getSyncState("lib1")?.status)
+    }
 
     /** The server sends its authors joined twice, "First Last" and then "Last, First"; the first is the one to keep. */
     @Test

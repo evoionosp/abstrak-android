@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -70,6 +72,7 @@ import timber.log.Timber
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModelTest {
     private val unconfined = UnconfinedTestDispatcher()
+    private var snapshotScope = CoroutineScope(SupervisorJob() + unconfined)
     private val shelf = AudiobookLibrary(id = "lib-1", name = "Shelf", isSelected = true)
     private val attic = AudiobookLibrary(id = "lib-2", name = "Attic", isSelected = false)
     private val synced = SyncStatus.Success(lastSyncedAtMillis = 1_000L)
@@ -86,6 +89,7 @@ class HomeViewModelTest {
 
     @After
     fun tearDown() {
+        snapshotScope.cancel()
         Dispatchers.resetMain()
     }
 
@@ -233,6 +237,7 @@ class HomeViewModelTest {
     @Test
     fun `a refresh while offline warns that it shows what's saved`() =
         runTest {
+            useBackgroundSnapshots()
             val snackbar = SnackbarController()
             val viewModel =
                 homeViewModel(snackbar = snackbar, refresh = failure(CatalogError.CONNECTIVITY_UNAVAILABLE))
@@ -246,6 +251,7 @@ class HomeViewModelTest {
     @Test
     fun `a refresh that fails leaves a breadcrumb of the error shown, once for repeats`() =
         runTest {
+            useBackgroundSnapshots()
             ShownErrors.forgetAll()
             val logged = CapturingTree().also(Timber::plant)
             try {
@@ -264,6 +270,7 @@ class HomeViewModelTest {
     @Test
     fun `a refresh the server doesn't answer, the phone online, says it couldn't reach the server`() =
         runTest {
+            useBackgroundSnapshots()
             val snackbar = SnackbarController()
             val viewModel = homeViewModel(snackbar = snackbar, refresh = failure(CatalogError.NETWORK))
             viewModel.refresh()
@@ -276,6 +283,7 @@ class HomeViewModelTest {
     @Test
     fun `a refresh Android held back for the want of local network access asks for it instead of a network error`() =
         runTest {
+            useBackgroundSnapshots()
             val snackbar = SnackbarController()
             val viewModel = homeViewModel(snackbar = snackbar, refresh = failure(CatalogError.LOCAL_NETWORK_ACCESS))
             viewModel.refresh()
@@ -288,6 +296,7 @@ class HomeViewModelTest {
     @Test
     fun `pull to refresh forces a library sync`() =
         runTest {
+            useBackgroundSnapshots()
             val refresh = succeeding()
             homeViewModel(refresh = refresh).refresh()
             coVerify(exactly = 1) { refresh(force = true) }
@@ -296,6 +305,7 @@ class HomeViewModelTest {
     @Test
     fun `coming back to the app syncs the library only when it is due`() =
         runTest {
+            useBackgroundSnapshots()
             val refresh = succeeding()
             homeViewModel(refresh = refresh).refreshSilently()
             coVerify(exactly = 1) { refresh(force = false) }
@@ -304,6 +314,7 @@ class HomeViewModelTest {
     @Test
     fun `switching library syncs it only when it is due`() =
         runTest {
+            useBackgroundSnapshots()
             val refresh = succeeding()
             val selectLibrary = mockk<SelectLibraryUseCase>()
             coEvery { selectLibrary("lib-2") } returns DomainResult.Success(Unit)
@@ -315,6 +326,7 @@ class HomeViewModelTest {
     @Test
     fun `pull to refresh in offline mode explains why it cannot sync instead of trying`() =
         runTest {
+            useBackgroundSnapshots()
             val snackbar = SnackbarController()
             val refresh = succeeding()
             val viewModel =
@@ -357,14 +369,18 @@ class HomeViewModelTest {
 
     private fun failure(error: CatalogError): RefreshHomeCatalogUseCase {
         val refresh = mockk<RefreshHomeCatalogUseCase>()
-        coEvery { refresh(any()) } returns RefreshHomeCatalogResult.Failure(error)
+        coEvery { refresh(any(), any()) } returns RefreshHomeCatalogResult.Failure(error)
         return refresh
     }
 
     private fun succeeding(): RefreshHomeCatalogUseCase {
         val refresh = mockk<RefreshHomeCatalogUseCase>()
-        coEvery { refresh(any()) } returns RefreshHomeCatalogResult.Success
+        coEvery { refresh(any(), any()) } returns RefreshHomeCatalogResult.Success
         return refresh
+    }
+
+    private fun TestScope.useBackgroundSnapshots() {
+        snapshotScope = CoroutineScope(backgroundScope.coroutineContext + unconfined)
     }
 
     private fun snapshot(
@@ -372,7 +388,7 @@ class HomeViewModelTest {
         audiobookRepository: AudiobookRepository = audiobooks,
     ) = HomeShelvesSnapshot(
         ObserveHomeShelvesUseCase(sessions, libraries, audiobookRepository, connectivity, CatalogRefreshTracker(), clock),
-        CoroutineScope(SupervisorJob() + unconfined),
+        snapshotScope,
         unconfined,
     )
 

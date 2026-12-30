@@ -7,28 +7,37 @@ import io.mockk.mockk
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookDetailEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookTrackEntity
 import org.evoionosp.abstrak.data.download.file.DownloadFileStore
 import org.evoionosp.abstrak.data.download.local.dao.TrackDownloadDao
+import org.evoionosp.abstrak.data.download.local.entity.TrackDownloadEntity
 import org.evoionosp.abstrak.data.download.work.DownloadWorkScheduler
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.storage.StorageMeter
 import org.evoionosp.abstrak.data.test.CapturingTree
+import org.evoionosp.abstrak.data.test.DownloadTestSessions
 import org.evoionosp.abstrak.data.test.FakeDownloadWorkScheduler
 import org.evoionosp.abstrak.data.test.TestDatabase
+import org.evoionosp.abstrak.data.test.downloadTestSession
 import org.evoionosp.abstrak.data.test.testTrackDownloadEntity
 import org.evoionosp.abstrak.domain.download.model.DownloadStatus
 import org.evoionosp.abstrak.domain.download.model.StorageUsage
+import org.evoionosp.abstrak.domain.server.localnetwork.LocalNetworkAccess
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,6 +65,7 @@ class DownloadRepositoryImplTest {
     private lateinit var dao: TrackDownloadDao
     private lateinit var scheduler: FakeDownloadWorkScheduler
     private lateinit var repository: DownloadRepositoryImpl
+    private val sessions = DownloadTestSessions()
 
     @Before
     fun setUp() {
@@ -69,6 +79,8 @@ class DownloadRepositoryImplTest {
                 fileStore = DownloadFileStore(tempDir.root),
                 storageMeter = StorageMeter(cacheDir = cacheDir.root, downloadRoot = tempDir.root),
                 scheduler = scheduler,
+                sessionStore = sessions,
+                accountDataLock = AccountDataLock(),
                 ioDispatcher = Dispatchers.Unconfined,
                 applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
             )
@@ -115,6 +127,7 @@ class DownloadRepositoryImplTest {
     @Test
     fun `enqueueTracks inserts queued rows and schedules fresh ones`() =
         runTest {
+            seedTrackUrls(0 to "https://example.com/file/111")
             dao.upsert(testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.COMPLETED, localPath = playableFile(0)))
             repository.enqueueTracks("book-1", listOf(0, 1, 2), wifiOnly = false)
             assertEquals(
@@ -177,6 +190,55 @@ class DownloadRepositoryImplTest {
             )
         }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a grant reschedules uncovered work without duplicating pending tracks`() =
+        runTest {
+            val granted = MutableStateFlow(false)
+            val access = mockk<LocalNetworkAccess> { every { this@mockk.granted } returns granted }
+            scheduler.pending += FakeDownloadWorkScheduler.Scheduled("book-1", listOf(0), true)
+            dao.upsert(testTrackDownloadEntity(wifiOnly = true))
+            val part = DownloadFileStore(tempDir.root).tempFile("book-1", 0).apply { parentFile?.mkdirs() }
+            part.writeText("legacy audio")
+            backgroundScope.launch { repository.followLocalNetworkDownloads(access, flowOf(false)) }
+            runCurrent()
+            assertTrue(scheduler.scheduled.isEmpty())
+            dao.upsert(testTrackDownloadEntity(audiobookId = "book-2"))
+            granted.value = true
+            withTimeout(5_000) { while (scheduler.scheduled.isEmpty()) yield() }
+            assertEquals(listOf(FakeDownloadWorkScheduler.Scheduled("book-2", listOf(0), false)), scheduler.scheduled)
+            assertEquals("legacy audio", part.readText())
+        }
+
+    @Test
+    fun `recovery drops a snapshot if its data owner changed while reading the rows`() =
+        runTest {
+            dao.upsert(testTrackDownloadEntity())
+            val switchingDao =
+                object : TrackDownloadDao by dao {
+                    override suspend fun getAll(): List<TrackDownloadEntity> =
+                        dao.getAll().also {
+                            sessions.saveSession(downloadTestSession.copy(userId = "another-user"))
+                        }
+                }
+            repositoryWith(switchingDao, DownloadFileStore(tempDir.root)).resumeDownloads()
+            assertTrue(scheduler.scheduled.isEmpty())
+        }
+
+    @Test
+    fun `recovery keeps each track on its own network constraint`() =
+        runTest {
+            dao.upsertAll(listOf(testTrackDownloadEntity(trackIndex = 0, wifiOnly = true), testTrackDownloadEntity(trackIndex = 1)))
+            repository.resumeDownloads()
+            assertEquals(
+                setOf(
+                    FakeDownloadWorkScheduler.Scheduled("book-1", listOf(0), true),
+                    FakeDownloadWorkScheduler.Scheduled("book-1", listOf(1), false),
+                ),
+                scheduler.scheduled.toSet(),
+            )
+        }
+
     @Test
     fun `enqueueTracks ignores empty input`() =
         runTest {
@@ -198,6 +260,7 @@ class DownloadRepositoryImplTest {
     @Test
     fun `enqueueTracks schedules nothing when all are complete`() =
         runTest {
+            seedTrackUrls(0 to "https://example.com/file/111")
             dao.upsert(testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.COMPLETED, localPath = playableFile(0)))
             repository.enqueueTracks("book-1", listOf(0), wifiOnly = false)
             assertEquals(emptyList<FakeDownloadWorkScheduler.Scheduled>(), scheduler.scheduled)
@@ -209,11 +272,10 @@ class DownloadRepositoryImplTest {
             repository.enqueueTracks("book-1", listOf(0, 1), wifiOnly = true)
             repository.enqueueTracks("book-1", listOf(2), wifiOnly = false)
             assertEquals(listOf(false, false, false), dao.getForBook("book-1").map { it.wifiOnly })
-            assertEquals(listOf("book-1" to listOf(0, 1, 2)), scheduler.allowedAnyNetwork)
             assertEquals(
                 listOf(
                     FakeDownloadWorkScheduler.Scheduled("book-1", listOf(0, 1), true),
-                    FakeDownloadWorkScheduler.Scheduled("book-1", listOf(2), false),
+                    FakeDownloadWorkScheduler.Scheduled("book-1", listOf(0, 1, 2), false),
                 ),
                 scheduler.scheduled,
             )
@@ -225,7 +287,7 @@ class DownloadRepositoryImplTest {
             repository.enqueueTracks("book-1", listOf(0), wifiOnly = true)
             repository.enqueueTracks("book-1", listOf(0), wifiOnly = false)
             assertEquals(listOf(false), dao.getForBook("book-1").map { it.wifiOnly })
-            assertEquals(listOf("book-1" to listOf(0)), scheduler.allowedAnyNetwork)
+            assertEquals(listOf(FakeDownloadWorkScheduler.Scheduled("book-1", listOf(0), false)), scheduler.resumed)
         }
 
     @Test
@@ -234,7 +296,7 @@ class DownloadRepositoryImplTest {
             repository.enqueueTracks("book-1", listOf(0), wifiOnly = false)
             repository.enqueueTracks("book-1", listOf(1), wifiOnly = true)
             assertEquals(listOf(false, true), dao.getForBook("book-1").map { it.wifiOnly })
-            assertEquals(emptyList<Pair<String, List<Int>>>(), scheduler.allowedAnyNetwork)
+            assertTrue(scheduler.resumed.isEmpty())
         }
 
     @Test
@@ -429,6 +491,8 @@ class DownloadRepositoryImplTest {
         fileStore = fileStore,
         storageMeter = StorageMeter(cacheDir = cacheDir.root, downloadRoot = tempDir.root),
         scheduler = scheduler,
+        sessionStore = sessions,
+        accountDataLock = AccountDataLock(),
         ioDispatcher = Dispatchers.Unconfined,
         applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
     )
@@ -451,15 +515,18 @@ class DownloadRepositoryImplTest {
             var rowsWhenStopped: Int? = null
             val orderingScheduler =
                 object : DownloadWorkScheduler {
-                    override fun scheduleBook(
+                    override suspend fun scheduleBook(
                         audiobookId: String,
                         trackIndexes: List<Int>,
                         wifiOnly: Boolean,
+                        accountKey: String,
                     ) = Unit
 
-                    override suspend fun allowAnyNetwork(
+                    override suspend fun resumeBook(
                         audiobookId: String,
                         trackIndexes: List<Int>,
+                        wifiOnly: Boolean,
+                        accountKey: String,
                     ) = Unit
 
                     override fun cancelBook(audiobookId: String) {
@@ -475,6 +542,8 @@ class DownloadRepositoryImplTest {
                     fileStore = fileStore,
                     storageMeter = StorageMeter(cacheDir = cacheDir.root, downloadRoot = tempDir.root),
                     scheduler = orderingScheduler,
+                    sessionStore = sessions,
+                    accountDataLock = AccountDataLock(),
                     ioDispatcher = Dispatchers.Unconfined,
                     applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
                 )
@@ -505,6 +574,8 @@ class DownloadRepositoryImplTest {
                     fileStore = fileStore,
                     storageMeter = StorageMeter(cacheDir = cacheDir.root, downloadRoot = tempDir.root),
                     scheduler = scheduler,
+                    sessionStore = sessions,
+                    accountDataLock = AccountDataLock(),
                     ioDispatcher = dispatcher,
                     applicationScope = CoroutineScope(applicationJob + dispatcher),
                 )
@@ -521,7 +592,9 @@ class DownloadRepositoryImplTest {
     fun `observeDownloadedBooks pairs each downloaded book's detail with its rollup, by title`() =
         runTest {
             seedDetail(audiobookId = "book-b", libraryId = "lib-1", title = "dune")
+            seedBookTrack("book-b")
             seedDetail(audiobookId = "book-a", libraryId = "lib-2", title = "Children of Dune")
+            seedBookTrack("book-a")
             seedDetail(audiobookId = "book-c", libraryId = "lib-1", title = "Never downloaded")
             dao.upsertAll(
                 listOf(
@@ -569,6 +642,12 @@ class DownloadRepositoryImplTest {
                 cancelAndIgnoreRemainingEvents()
             }
         }
+
+    private suspend fun seedBookTrack(audiobookId: String) {
+        database.audiobookDetailDao().upsertTracks(
+            listOf(AudiobookTrackEntity(audiobookId, 0, 0L, 100L, "Track", "https://example.com/file/111", "audio/mpeg")),
+        )
+    }
 
     private suspend fun seedDetail(
         audiobookId: String,
@@ -619,6 +698,7 @@ class DownloadRepositoryImplTest {
     @Test
     fun `localFileForTrack returns only finished existing files`() =
         runTest {
+            seedTrackUrls(*(0..4).map { it to "https://example.com/file/$it" }.toTypedArray())
             val fileStore = DownloadFileStore(tempDir.root)
             val present = fileStore.trackFile("book-1", 0, "mp3").apply { parentFile?.mkdirs() }
             present.writeText("audio")
@@ -639,6 +719,33 @@ class DownloadRepositoryImplTest {
             assertNull(repository.localFileForTrack("book-1", 3))
             assertNull(repository.localFileForTrack("book-1", 4))
             assertNull(repository.localFileForTrack("book-1", 9))
+        }
+
+    @Test
+    fun `a track removed from the current catalog does not count as playable`() =
+        runTest {
+            seedTrackUrls(0 to "https://example.com/api/items/book-1/file/111")
+            dao.upsert(testTrackDownloadEntity(status = DownloadStatus.COMPLETED, localPath = playableFile(0), trackIno = "111"))
+            assertEquals(setOf(0), repository.usableTrackIndexes("book-1"))
+            database.audiobookDetailDao().deleteTracks("book-1")
+            assertEquals(emptySet<Int>(), repository.usableTrackIndexes("book-1"))
+            assertNull(repository.localFileForTrack("book-1", 0))
+            assertEquals(
+                DownloadStatus.FAILED,
+                repository
+                    .observeTrackDownloads("book-1")
+                    .first()
+                    .single()
+                    .status,
+            )
+            assertEquals(
+                0,
+                repository
+                    .observeDownloadedBooks()
+                    .first()
+                    .single()
+                    .summary.completedTracks,
+            )
         }
 
     @Test
@@ -676,6 +783,7 @@ class DownloadRepositoryImplTest {
     @Test
     fun `reconcileStorage prunes missing-file rows and old orphans`() =
         runTest {
+            seedTrackUrls(*(0..3).map { it to "https://example.com/file/$it" }.toTypedArray())
             val fileStore = DownloadFileStore(tempDir.root)
             val present = fileStore.trackFile("book-1", 0, "mp3").apply { parentFile?.mkdirs() }
             present.writeText("audio")
@@ -711,6 +819,7 @@ class DownloadRepositoryImplTest {
     @Test
     fun `reconcileStorage prunes completed rows whose files can't be played`() =
         runTest {
+            seedTrackUrls(*(0..2).map { it to "https://example.com/file/$it" }.toTypedArray())
             val fileStore = DownloadFileStore(tempDir.root)
             val present = fileStore.trackFile("book-1", 0, "mp3").apply { parentFile?.mkdirs() }
             present.writeText("audio")
@@ -811,6 +920,8 @@ class DownloadRepositoryImplTest {
                     fileStore = fileStore,
                     storageMeter = storageMeter,
                     scheduler = scheduler,
+                    sessionStore = sessions,
+                    accountDataLock = AccountDataLock(),
                     ioDispatcher = Dispatchers.Unconfined,
                     applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
                 )

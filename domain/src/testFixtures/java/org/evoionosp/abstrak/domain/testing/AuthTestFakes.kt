@@ -15,6 +15,7 @@ import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
 import org.evoionosp.abstrak.domain.session.LoginSession
+import org.evoionosp.abstrak.domain.session.SessionChangeLock
 import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.session.usecase.ClearAccountDataUseCase
 import org.evoionosp.abstrak.domain.session.usecase.SaveSessionUseCase
@@ -78,15 +79,19 @@ fun testSaveSessionUseCase(
     bookmarkRepository: BookmarkRepository = FakeBookmarkRepository(),
     bookmarkSyncScheduler: BookmarkSyncScheduler = FakeBookmarkSyncScheduler(),
     lastBookStore: LastBookStore = FakeLastBookStore(),
+    sessionChangeLock: SessionChangeLock = SessionChangeLock(),
+    accountDataLock: AccountDataLock = AccountDataLock(),
 ): SaveSessionUseCase =
     SaveSessionUseCase(
         sessionStore = sessionStore,
+        sessionChangeLock = sessionChangeLock,
+        accountDataLock = accountDataLock,
         clearAccountData =
             ClearAccountDataUseCase(
                 DownloadStore { },
                 CoverArtCache { },
                 catalogCleaner,
-                AccountDataLock(),
+                accountDataLock,
                 lastBookStore,
             ),
         schedulePendingProgressSync =

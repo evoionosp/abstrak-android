@@ -1,13 +1,16 @@
 package org.evoionosp.abstrak.domain.library.usecase
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.domain.library.sync.LibrarySyncPolicy
+import org.evoionosp.abstrak.domain.server.AskedByUser
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
+import org.evoionosp.abstrak.domain.testing.FakeServerReachability
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -16,7 +19,8 @@ import org.junit.Test
 
 class SyncLibraryBooksUseCaseTest {
     private val audiobooks = FakeAudiobookRepository()
-    private val useCase = SyncLibraryBooksUseCase(audiobooks) { NOW }
+    private val reachability = FakeServerReachability()
+    private val useCase = SyncLibraryBooksUseCase(audiobooks, reachability) { NOW }
 
     @Test
     fun `syncs a library that never synced`() =
@@ -135,6 +139,29 @@ class SyncLibraryBooksUseCaseTest {
             other.await()
             assertEquals(listOf("lib-1", "lib-2"), audiobooks.refreshedBookLibraries)
         }
+
+    @Test
+    fun `while the server is out of reach a pull does not join the background sync of the same library`() =
+        runTest { pullWhileSyncing("lib-1") }
+
+    @Test
+    fun `while the server is out of reach a pull does not wait for another library's turn`() = runTest { pullWhileSyncing("lib-2") }
+
+    private suspend fun TestScope.pullWhileSyncing(backgroundLibrary: String) {
+        val release = CompletableDeferred<Unit>()
+        audiobooks.onRefreshBooks = { if (!AskedByUser.isCurrent()) release.await() }
+        val background = async { useCase("https://example.com", "token", backgroundLibrary, force = false) }
+        runCurrent()
+        reachability.unreachable = true
+        val pull = async { AskedByUser.run { sync(force = true) } }
+        runCurrent()
+        assertTrue(pull.isCompleted)
+        assertEquals(DomainResult.Success(Unit), pull.await())
+        assertEquals(listOf(backgroundLibrary, "lib-1"), audiobooks.refreshedBookLibraries)
+        assertFalse(background.isCompleted)
+        release.complete(Unit)
+        background.await()
+    }
 
     /** Holds each sync on its way until the returned signal, then has it finish as a successful sync does. */
     private fun holdSyncs(): CompletableDeferred<Unit> {

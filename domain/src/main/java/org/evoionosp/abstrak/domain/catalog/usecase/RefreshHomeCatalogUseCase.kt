@@ -5,9 +5,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshProgressUseCase
+import org.evoionosp.abstrak.domain.auth.TokenRefreshResult
 import org.evoionosp.abstrak.domain.catalog.CatalogRefreshTracker
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.library.model.LibraryListRefresh
 import org.evoionosp.abstrak.domain.library.usecase.ObserveLibrariesUseCase
 import org.evoionosp.abstrak.domain.library.usecase.ObserveSelectedLibraryUseCase
 import org.evoionosp.abstrak.domain.library.usecase.RefreshLibrariesUseCase
@@ -22,6 +24,8 @@ sealed class RefreshHomeCatalogResult {
     data object Success : RefreshHomeCatalogResult()
 
     data object SessionExpired : RefreshHomeCatalogResult()
+
+    data object Superseded : RefreshHomeCatalogResult()
 
     data class Failure(
         val error: CatalogError,
@@ -51,19 +55,47 @@ class RefreshHomeCatalogUseCase
         )
 
         /**
-         * Syncs the library list and books when the daily sync is due or [force]d (pull to refresh, which the user
-         * asked for: [AskedByUser]). Every book's progress refreshes every time, alongside: Continue Listening follows
-         * listening on other devices and doesn't wait for the catalog. The same refresh on its way, for the same
-         * sign-in and library, is joined.
+         * Syncs the library list and books when the daily sync is due or [force]d, with progress read alongside.
+         * A pull to refresh forces the sync; startup retries are [askedByUser] without forcing it.
+         * The same refresh on its way is joined unless the user needs a short try.
          */
-        suspend operator fun invoke(force: Boolean): RefreshHomeCatalogResult {
-            val session = getValidSessionUseCase() ?: return RefreshHomeCatalogResult.SessionExpired
+        suspend operator fun invoke(
+            force: Boolean,
+            askedByUser: Boolean = force,
+        ): RefreshHomeCatalogResult =
+            if (askedByUser) {
+                AskedByUser.run(shortTry = serverReachability.isUnreachable()) { refreshHome(force) }
+            } else {
+                refreshHome(force)
+            }
+
+        private suspend fun refreshHome(force: Boolean): RefreshHomeCatalogResult {
+            val session = getValidSessionUseCase.current() ?: return RefreshHomeCatalogResult.SessionExpired
             val key = HomeRefresh(session.signInKey, selectedLibraryId(), force)
-            return refreshes.run(key) {
+            val request: suspend () -> RefreshHomeCatalogResult = {
                 refreshTracker.track(session.signInKey) {
-                    if (force) AskedByUser.run { refresh(session, force) } else refresh(session, force)
+                    val renewal = getValidSessionUseCase.refresh(session)
+                    if (renewal == TokenRefreshResult.Unreachable && AskedByUser.isCurrent()) {
+                        return@track RefreshHomeCatalogResult.Failure(CatalogError.NETWORK)
+                    }
+                    val ready =
+                        when (renewal) {
+                            is TokenRefreshResult.Refreshed -> {
+                                renewal.session
+                            }
+
+                            TokenRefreshResult.LoggedOut, TokenRefreshResult.Superseded -> {
+                                return@track RefreshHomeCatalogResult.SessionExpired
+                            }
+
+                            TokenRefreshResult.Retryable, TokenRefreshResult.Unreachable -> {
+                                session
+                            }
+                        }
+                    refresh(ready, force)
                 }
             }
+            return if (AskedByUser.needsShortTry(serverReachability)) request() else refreshes.run(key, request)
         }
 
         private suspend fun refresh(
@@ -74,12 +106,16 @@ class RefreshHomeCatalogUseCase
                 val progress =
                     async { refreshProgressUseCase(baseUrl = session.baseUrl, accessToken = session.accessToken) }
                 val result = refreshCatalog(session, force)
-                if (result == RefreshHomeCatalogResult.SessionExpired) {
+                if (result == RefreshHomeCatalogResult.SessionExpired ||
+                    result == RefreshHomeCatalogResult.Superseded
+                ) {
                     progress.cancel()
                     return@coroutineScope result
                 }
-                val refused = progress.await().isAuthFailure()
-                if (refused && sessionEnded()) RefreshHomeCatalogResult.SessionExpired else result
+                if (!progress.await().isAuthFailure()) return@coroutineScope result
+                if (sessionEnded()) return@coroutineScope RefreshHomeCatalogResult.SessionExpired
+                if (result is RefreshHomeCatalogResult.Failure) return@coroutineScope result
+                RefreshHomeCatalogResult.Failure(CatalogError.AUTH)
             }
 
         private suspend fun refreshCatalog(
@@ -87,7 +123,18 @@ class RefreshHomeCatalogUseCase
             force: Boolean,
         ): RefreshHomeCatalogResult {
             val libraryRefreshResult =
-                if (force || isLibrarySyncDue()) refreshLibraries(session) else DomainResult.Success(Unit)
+                if (force ||
+                    isLibrarySyncDue()
+                ) {
+                    refreshLibraries(session)
+                } else {
+                    DomainResult.Success(LibraryListRefresh.Ready)
+                }
+            if (libraryRefreshResult ==
+                DomainResult.Success(LibraryListRefresh.Superseded)
+            ) {
+                return RefreshHomeCatalogResult.Superseded
+            }
             if (libraryRefreshResult.isAuthFailure() && sessionEnded()) return RefreshHomeCatalogResult.SessionExpired
             // the list couldn't reach the server: the books wouldn't either
             if (libraryRefreshResult is DomainResult.Failure &&
@@ -121,7 +168,7 @@ class RefreshHomeCatalogUseCase
         }
 
         /** A 401 or 403 with the session still here isn't a reason to sign out: only a refused refresh ends it. */
-        private suspend fun sessionEnded(): Boolean = getValidSessionUseCase() == null
+        private suspend fun sessionEnded(): Boolean = getValidSessionUseCase.current() == null
 
         private suspend fun selectedLibraryId(): String? =
             observeSelectedLibraryUseCase().first()?.id
@@ -133,7 +180,7 @@ class RefreshHomeCatalogUseCase
         }
 
         private fun resultFor(
-            libraryRefreshResult: DomainResult<Unit>,
+            libraryRefreshResult: DomainResult<LibraryListRefresh>,
             fallbackError: CatalogError,
         ): RefreshHomeCatalogResult =
             if (libraryRefreshResult is DomainResult.Failure) {
@@ -142,13 +189,13 @@ class RefreshHomeCatalogUseCase
                 RefreshHomeCatalogResult.Failure(fallbackError)
             }
 
-        private suspend fun refreshLibraries(session: LoginSession): DomainResult<Unit> =
+        private suspend fun refreshLibraries(session: LoginSession): DomainResult<LibraryListRefresh> =
             refreshLibrariesUseCase(
                 baseUrl = session.baseUrl,
                 accessToken = session.accessToken,
             )
 
-        private fun DomainResult<Unit>.isAuthFailure(): Boolean =
+        private fun DomainResult<*>.isAuthFailure(): Boolean =
             this is DomainResult.Failure && error == CatalogError.AUTH
 
         private companion object {

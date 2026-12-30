@@ -2,15 +2,19 @@ package org.evoionosp.abstrak.data.audiobook.repository
 import androidx.room.withTransaction
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.evoionosp.abstrak.data.audiobook.local.dao.AudiobookDao
 import org.evoionosp.abstrak.data.audiobook.local.dao.AudiobookDetailDao
@@ -73,9 +77,17 @@ class AudiobookRepositoryImpl
         private val details = SingleFlight<Pair<String, String>, DomainResult<Unit>>()
         private val progressOfEveryBook = SingleFlight<Pair<String, String>, DomainResult<Unit>>()
         private val progressOfBook = SingleFlight<Pair<String, String>, DomainResult<PlaybackProgress?>>()
+        private val progressReads = AtomicLong()
+        private val progressRecordLock = Mutex()
+
+        private val progressReadFences = ProgressReadFences()
 
         /** When the server last took a save of each book: a read of its records sent before can't drop the book's. */
         private val sentAtMillis = ConcurrentHashMap<String, Long>()
+
+        private val librarySyncOrder = AtomicLong()
+        private val settledLibrarySyncs = ConcurrentHashMap<String, Long>()
+        private val savedLibrarySnapshots = ConcurrentHashMap<String, Long>()
 
         /** Where each book in progress is, as the catalog's cards show it. */
         private val places: Flow<Map<String, Double>> =
@@ -224,7 +236,11 @@ class AudiobookRepositoryImpl
                     )
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 } catch (exception: IOException) {
-                    Timber.d(exception, "Refreshing the details of %s failed: no connection", audiobookId)
+                    Timber.d(
+                        "Refreshing the details of %s failed: no connection (%s)",
+                        audiobookId,
+                        exception.causeClasses(),
+                    )
                     DomainResult.Failure(exception.toCatalogError())
                 } catch (exception: CancellationException) {
                     throw exception
@@ -241,11 +257,13 @@ class AudiobookRepositoryImpl
             libraryId: String,
         ): DomainResult<Unit> {
             return withContext(ioDispatcher) {
+                val syncOrder = librarySyncOrder.incrementAndGet()
                 if (!connectivityObserver.isConnected()) {
-                    markSyncFailure(libraryId, CatalogError.CONNECTIVITY_UNAVAILABLE, accessToken)
+                    markSyncFailure(libraryId, CatalogError.CONNECTIVITY_UNAVAILABLE, accessToken, syncOrder)
                     return@withContext DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE)
                 }
                 database.withTransactionIfOwned(sessionOwnership, accessToken) {
+                    if (isOlderLibrarySync(libraryId, syncOrder)) return@withTransactionIfOwned
                     syncStateDao.upsert(
                         LibrarySyncStateEntity(
                             libraryId = libraryId,
@@ -272,6 +290,8 @@ class AudiobookRepositoryImpl
                             )
                         }
                     database.withTransactionIfOwned(sessionOwnership, accessToken) {
+                        // A failed attempt has no snapshot to supersede this one.
+                        if (syncOrder < (savedLibrarySnapshots[libraryId] ?: 0L)) return@withTransactionIfOwned
                         audiobookDao.deleteByLibraryId(libraryId)
                         if (audiobooks.isNotEmpty()) {
                             audiobookDao.upsertAudiobooks(audiobooks)
@@ -284,6 +304,8 @@ class AudiobookRepositoryImpl
                                 error = null,
                             ),
                         )
+                        savedLibrarySnapshots[libraryId] = syncOrder
+                        if (!isOlderLibrarySync(libraryId, syncOrder)) settledLibrarySyncs[libraryId] = syncOrder
                     }
                     Timber.i(
                         "Catalog sync of library %s finished: %d books of %d items in %d ms",
@@ -306,7 +328,7 @@ class AudiobookRepositoryImpl
                         Timber.d("Refreshing the books of library %s failed with HTTP %d", libraryId, exception.code())
                     }
                     catalogSyncFailed(libraryId, error, "HTTP ${exception.code()}", startedAtNanos)
-                    markSyncFailure(libraryId, error, accessToken)
+                    markSyncFailure(libraryId, error, accessToken, syncOrder)
                     DomainResult.Failure(error)
                 } catch (exception: IllegalArgumentException) {
                     Timber.e(
@@ -315,20 +337,24 @@ class AudiobookRepositoryImpl
                         libraryId,
                     )
                     catalogSyncFailed(libraryId, CatalogError.UNKNOWN, exception.causeClasses(), startedAtNanos)
-                    markSyncFailure(libraryId, CatalogError.UNKNOWN, accessToken)
+                    markSyncFailure(libraryId, CatalogError.UNKNOWN, accessToken, syncOrder)
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 } catch (exception: IOException) {
-                    Timber.d(exception, "Refreshing the books of library %s failed: no connection", libraryId)
+                    Timber.d(
+                        "Refreshing the books of library %s failed: no connection (%s)",
+                        libraryId,
+                        exception.causeClasses(),
+                    )
                     val error = exception.toCatalogError()
                     catalogSyncFailed(libraryId, error, exception.causeClasses(), startedAtNanos)
-                    markSyncFailure(libraryId, error, accessToken)
+                    markSyncFailure(libraryId, error, accessToken, syncOrder)
                     DomainResult.Failure(error)
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
                     Timber.e(exception, "Refreshing the books of library %s failed", libraryId)
                     catalogSyncFailed(libraryId, CatalogError.UNKNOWN, exception.causeClasses(), startedAtNanos)
-                    markSyncFailure(libraryId, CatalogError.UNKNOWN, accessToken)
+                    markSyncFailure(libraryId, CatalogError.UNKNOWN, accessToken, syncOrder)
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 }
             }
@@ -368,6 +394,7 @@ class AudiobookRepositoryImpl
                 }
                 // a save the device makes from here on is newer than anything the answer can hold
                 val askedAtMillis = clock.nowMillis()
+                val readOrder = startProgressRead()
                 try {
                     val records =
                         serviceFactory
@@ -377,8 +404,15 @@ class AudiobookRepositoryImpl
                             .orEmpty()
                             .mapNotNull { it.toBookProgressEntity() }
                     val kept =
-                        database.withTransactionIfOwned(sessionOwnership, accessToken) {
-                            keepServerRecords(records, askedAtMillis)
+                        committingProgressRecord {
+                            val committed =
+                                database.withTransactionIfOwned(sessionOwnership, accessToken) {
+                                    keepServerRecords(records, askedAtMillis, readOrder)
+                                }
+                            if (committed != null) {
+                                progressReadFences.bulkAbsence(committed.present, readOrder)
+                            }
+                            committed
                         }
                     if (kept != null) {
                         Timber.i(
@@ -406,13 +440,15 @@ class AudiobookRepositoryImpl
                     Timber.e(exception, "Reading the progress of every book failed")
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 } catch (exception: IOException) {
-                    Timber.d(exception, "Reading the progress of every book failed: no connection")
+                    Timber.d("Reading the progress of every book failed: no connection (%s)", exception.causeClasses())
                     DomainResult.Failure(exception.toCatalogError())
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
                     Timber.e(exception, "Reading the progress of every book failed")
                     DomainResult.Failure(CatalogError.UNKNOWN)
+                } finally {
+                    finishProgressRead(readOrder)
                 }
             }
         }
@@ -420,6 +456,7 @@ class AudiobookRepositoryImpl
         private class KeptRecords(
             val taken: Int,
             val dropped: Int,
+            val present: Set<String>,
         )
 
         /**
@@ -429,22 +466,46 @@ class AudiobookRepositoryImpl
         private suspend fun keepServerRecords(
             server: List<BookProgressEntity>,
             askedAtMillis: Long,
+            readOrder: Long,
         ): KeptRecords {
             val newest =
                 server.groupBy { it.audiobookId }.mapValues { (_, records) ->
                     records.maxBy { it.lastUpdateMillis }
                 }
             val onDevice = bookProgressDao.getAll().associateBy { it.audiobookId }
-            val taken = newest.values.filter { takesOver(onDevice[it.audiobookId], it) }
+            val eligible = newest.filterKeys { !absentAfter(it, readOrder) }
+            val taken = eligible.values.filter { takesOver(onDevice[it.audiobookId], it) }
             val queued = pendingProgressDao.getAll().mapTo(HashSet()) { it.audiobookId }
             val dropped =
                 onDevice.values
-                    .filter { it.audiobookId !in newest && !it.outlives(askedAtMillis, it.audiobookId in queued) }
-                    .map { it.audiobookId }
+                    .filter {
+                        !absentAfter(it.audiobookId, readOrder) &&
+                            it.audiobookId !in newest && !it.outlives(askedAtMillis, it.audiobookId in queued)
+                    }.map { it.audiobookId }
             if (taken.isNotEmpty()) bookProgressDao.upsertAll(taken)
             dropped.chunked(DELETE_BATCH).forEach { bookProgressDao.deleteAll(it) }
-            return KeptRecords(taken.size, dropped.size)
+            return KeptRecords(taken.size, dropped.size, newest.keys)
         }
+
+        /** A committed record and its ordering marker stay together, even if the caller stops waiting. */
+        private suspend fun <T> committingProgressRecord(block: suspend () -> T): T =
+            progressRecordLock.withLock { withContext(NonCancellable) { block() } }
+
+        private suspend fun startProgressRead(): Long =
+            progressRecordLock.withLock {
+                progressReads.incrementAndGet().also { progressReadFences.started(it) }
+            }
+
+        private suspend fun finishProgressRead(readOrder: Long) {
+            withContext(NonCancellable) {
+                progressRecordLock.withLock { progressReadFences.finished(readOrder) }
+            }
+        }
+
+        private fun absentAfter(
+            audiobookId: String,
+            readOrder: Long,
+        ): Boolean = progressReadFences.rejects(audiobookId, readOrder)
 
         /**
          * Whether the device's record stays though an answer to a request sent at [askedAtMillis] has none: a save of the
@@ -463,28 +524,55 @@ class AudiobookRepositoryImpl
             audiobookId: String,
             record: BookProgressEntity?,
             askedAtMillis: Long,
-        ) {
+            readOrder: Long,
+        ): DomainResult<Unit> =
             try {
-                database.withTransactionIfOwned(sessionOwnership, accessToken) {
-                    val onDevice = bookProgressDao.get(audiobookId)
-                    when {
-                        record != null -> {
-                            if (takesOver(onDevice, record)) bookProgressDao.upsert(record)
+                committingProgressRecord {
+                    val committed =
+                        database.withTransactionIfOwned(sessionOwnership, accessToken) {
+                            if (absentAfter(audiobookId, readOrder)) {
+                                return@withTransactionIfOwned DomainResult.Failure(CatalogError.SUPERSEDED)
+                            }
+                            val onDevice = bookProgressDao.get(audiobookId)
+                            val queued = pendingProgressDao.get(audiobookId)
+                            // The queued save itself still needs sending; a record newer than it supersedes this reply.
+                            if (record != null && onDevice != null &&
+                                onDevice.lastUpdateMillis > record.lastUpdateMillis &&
+                                (queued == null || onDevice.lastUpdateMillis > queued.savedAtMillis)
+                            ) {
+                                return@withTransactionIfOwned DomainResult.Failure(CatalogError.SUPERSEDED)
+                            }
+                            val removed =
+                                record == null && onDevice != null &&
+                                    !onDevice.outlives(askedAtMillis, queued != null)
+                            if (record != null) {
+                                if (takesOver(onDevice, record)) bookProgressDao.upsert(record)
+                            } else if (removed) {
+                                bookProgressDao.delete(audiobookId)
+                            }
+                            DomainResult.Success(Unit)
+                        }
+                    when (committed) {
+                        is DomainResult.Success -> {
+                            if (record == null) progressReadFences.absent(audiobookId, readOrder)
+                            DomainResult.Success(Unit)
                         }
 
-                        onDevice != null &&
-                            !onDevice.outlives(askedAtMillis, pendingProgressDao.get(audiobookId) != null) -> {
-                            bookProgressDao.delete(audiobookId)
+                        is DomainResult.Failure -> {
+                            committed
+                        }
+
+                        null -> {
+                            DomainResult.Failure(CatalogError.SUPERSEDED)
                         }
                     }
                 }
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                // what the server said still counts; the device's record catches up with a later read
                 Timber.w(exception, "Keeping the server's progress of %s failed", audiobookId)
+                DomainResult.Failure(CatalogError.UNKNOWN)
             }
-        }
 
         /** The server's [record] replaces the device's, unless the device's is the same or newer (ProgressMerge). */
         private fun takesOver(
@@ -513,6 +601,7 @@ class AudiobookRepositoryImpl
                     return@withContext DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE)
                 }
                 val askedAtMillis = clock.nowMillis()
+                val readOrder = startProgressRead()
                 try {
                     val dto =
                         serviceFactory.create(baseUrl).mediaProgress(
@@ -520,22 +609,25 @@ class AudiobookRepositoryImpl
                             itemId = audiobookId,
                         )
                     val progress = dto.toPlaybackProgress()
-                    keepServerRecord(
-                        accessToken,
-                        audiobookId,
-                        progress
-                            .toEntity(audiobookId, dto.progress)
-                            .copy(hiddenFromContinueListening = dto.hideFromContinueListening == true),
-                        askedAtMillis,
-                    )
-                    DomainResult.Success(progress)
+                    val kept =
+                        keepServerRecord(
+                            accessToken,
+                            audiobookId,
+                            progress
+                                .toEntity(audiobookId, dto.progress)
+                                .copy(hiddenFromContinueListening = dto.hideFromContinueListening == true),
+                            askedAtMillis,
+                            readOrder,
+                        )
+                    if (kept is DomainResult.Failure) kept else DomainResult.Success(progress)
                 } catch (exception: HttpException) {
                     when (exception.code()) {
                         // no progress to read: none yet, the book is gone, or it's no longer the user's
                         403, 404 -> {
                             Timber.d("No progress for %s on the server (HTTP %d)", audiobookId, exception.code())
-                            keepServerRecord(accessToken, audiobookId, record = null, askedAtMillis)
-                            DomainResult.Success(null)
+                            val kept =
+                                keepServerRecord(accessToken, audiobookId, record = null, askedAtMillis, readOrder)
+                            if (kept is DomainResult.Failure) kept else DomainResult.Success(null)
                         }
 
                         401 -> {
@@ -552,13 +644,19 @@ class AudiobookRepositoryImpl
                     Timber.e(exception, "Reading the progress of %s failed", audiobookId)
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 } catch (exception: IOException) {
-                    Timber.d(exception, "Reading the progress of %s failed: no connection", audiobookId)
+                    Timber.d(
+                        "Reading the progress of %s failed: no connection (%s)",
+                        audiobookId,
+                        exception.causeClasses(),
+                    )
                     DomainResult.Failure(exception.toCatalogError())
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
                     Timber.e(exception, "Reading the progress of %s failed", audiobookId)
                     DomainResult.Failure(CatalogError.UNKNOWN)
+                } finally {
+                    finishProgressRead(readOrder)
                 }
             }
         }
@@ -589,7 +687,10 @@ class AudiobookRepositoryImpl
         override suspend fun dropProgress(audiobookId: String) {
             withContext(ioDispatcher) {
                 try {
-                    bookProgressDao.delete(audiobookId)
+                    committingProgressRecord {
+                        database.withTransaction { bookProgressDao.delete(audiobookId) }
+                        progressReadFences.absent(audiobookId, progressReads.incrementAndGet())
+                    }
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
@@ -633,7 +734,12 @@ class AudiobookRepositoryImpl
                                 ),
                         )
                     if (response.isSuccessful) {
-                        sentAtMillis[audiobookId] = clock.nowMillis()
+                        committingProgressRecord {
+                            val owned = database.withTransactionIfOwned(sessionOwnership, accessToken) { true }
+                            if (owned == true) {
+                                sentAtMillis[audiobookId] = clock.nowMillis()
+                            }
+                        }
                         DomainResult.Success(Unit)
                     } else {
                         DomainResult.Failure(saveProgressFailure(audiobookId, response.code()))
@@ -644,7 +750,11 @@ class AudiobookRepositoryImpl
                     Timber.e(exception, "Saving the progress of %s failed", audiobookId)
                     DomainResult.Failure(CatalogError.UNKNOWN)
                 } catch (exception: IOException) {
-                    Timber.d(exception, "Saving the progress of %s failed: no connection", audiobookId)
+                    Timber.d(
+                        "Saving the progress of %s failed: no connection (%s)",
+                        audiobookId,
+                        exception.causeClasses(),
+                    )
                     DomainResult.Failure(exception.toCatalogError())
                 } catch (exception: CancellationException) {
                     throw exception
@@ -678,8 +788,10 @@ class AudiobookRepositoryImpl
             libraryId: String,
             error: CatalogError,
             accessToken: String,
+            syncOrder: Long,
         ) {
             database.withTransactionIfOwned(sessionOwnership, accessToken) {
+                if (isOlderLibrarySync(libraryId, syncOrder)) return@withTransactionIfOwned
                 val hasCachedItems = audiobookDao.countByLibraryId(libraryId) > 0
                 syncStateDao.upsert(
                     LibrarySyncStateEntity(
@@ -689,8 +801,14 @@ class AudiobookRepositoryImpl
                         error = error.name,
                     ),
                 )
+                settledLibrarySyncs[libraryId] = syncOrder
             }
         }
+
+        private fun isOlderLibrarySync(
+            libraryId: String,
+            syncOrder: Long,
+        ): Boolean = syncOrder < (settledLibrarySyncs[libraryId] ?: 0L)
 
         private suspend fun currentLastSyncedAt(libraryId: String): Long? =
             syncStateDao.getSyncState(libraryId)?.lastSyncedAtMillis

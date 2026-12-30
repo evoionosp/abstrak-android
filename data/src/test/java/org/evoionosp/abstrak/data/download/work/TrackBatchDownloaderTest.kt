@@ -1,14 +1,20 @@
 package org.evoionosp.abstrak.data.download.work
 import android.util.Log
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookDetailEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookTrackEntity
@@ -16,11 +22,13 @@ import org.evoionosp.abstrak.data.download.file.DownloadFileStore
 import org.evoionosp.abstrak.data.download.local.dao.TrackDownloadDao
 import org.evoionosp.abstrak.data.download.remote.RemoteFileDownloader
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
+import org.evoionosp.abstrak.data.network.LocalNetworkAccessException
 import org.evoionosp.abstrak.data.test.CapturingTree
 import org.evoionosp.abstrak.data.test.MockWebServerRule
 import org.evoionosp.abstrak.data.test.TestDatabase
 import org.evoionosp.abstrak.data.test.testTrackDownloadEntity
 import org.evoionosp.abstrak.domain.download.model.DownloadStatus
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -63,6 +71,7 @@ class TrackBatchDownloaderTest {
                 fileStore = fileStore,
                 downloader = RemoteFileDownloader(OkHttpClient(), Dispatchers.Unconfined),
                 bookLocks = DownloadBookLocks(),
+                accountDataLock = AccountDataLock(),
                 ioDispatcher = Dispatchers.Unconfined,
             )
     }
@@ -80,8 +89,43 @@ class TrackBatchDownloaderTest {
             fileStore = fileStore,
             downloader = RemoteFileDownloader(OkHttpClient(), Dispatchers.IO),
             bookLocks = bookLocks,
+            accountDataLock = AccountDataLock(),
             ioDispatcher = Dispatchers.IO,
         )
+
+    private fun batchWithResponse(
+        status: Int,
+        body: String,
+        trackDao: TrackDownloadDao = dao,
+        headers: Map<String, String> = emptyMap(),
+        onRequest: (Request) -> Unit = {},
+    ): TrackBatchDownloader {
+        val client =
+            OkHttpClient
+                .Builder()
+                .addInterceptor { chain ->
+                    val request = chain.request()
+                    onRequest(request)
+                    Response
+                        .Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(status)
+                        .message("Test response")
+                        .body(body.toResponseBody())
+                        .apply { headers.forEach { (name, value) -> header(name, value) } }
+                        .build()
+                }.build()
+        return TrackBatchDownloader(
+            trackDownloadDao = trackDao,
+            audiobookDetailDao = database.audiobookDetailDao(),
+            fileStore = fileStore,
+            downloader = RemoteFileDownloader(client, Dispatchers.Unconfined),
+            bookLocks = DownloadBookLocks(),
+            accountDataLock = AccountDataLock(),
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+    }
 
     private suspend fun seedCatalog() {
         database.audiobookDetailDao().upsertDetail(
@@ -248,6 +292,53 @@ class TrackBatchDownloaderTest {
         }
 
     @Test
+    fun `a connected batch skips Wi-Fi-only rows without touching their partials`() =
+        runTest {
+            seedCatalog()
+            val part = fileStore.tempFile("book-1", 0).apply { parentFile?.mkdirs() }
+            part.writeText("HEAD-")
+            dao.upsert(testTrackDownloadEntity(wifiOnly = true, bytesDownloaded = 5L))
+            dao.upsert(testTrackDownloadEntity(trackIndex = 1))
+            server.enqueuePlainText(200, "eligible track")
+            server.enqueuePlainText(200, "unused response")
+            batcher.downloadBatch("book-1", listOf(0, 1), tokenProvider = { "tok" }, wifiOnly = false)
+            assertEquals(DownloadStatus.QUEUED.name, dao.getTrack("book-1", 0)?.status)
+            assertEquals("HEAD-", part.readText())
+            assertEquals(DownloadStatus.COMPLETED.name, dao.getTrack("book-1", 1)?.status)
+            assertEquals("/file1/download", server.takeRequest().path)
+            assertEquals(1, server.server.requestCount)
+        }
+
+    @Test
+    fun `local network denial keeps the part queued even with no retries left`() =
+        runTest {
+            seedCatalog()
+            val partial = fileStore.tempFile("book-1", 0).apply { parentFile?.mkdirs() }
+            partial.writeText("HEAD-")
+            dao.upsert(testTrackDownloadEntity(bytesDownloaded = 5L, etag = "\"v1\""))
+            val client = OkHttpClient.Builder().addInterceptor { throw LocalNetworkAccessException() }.build()
+            val blockedBatcher =
+                TrackBatchDownloader(
+                    trackDownloadDao = dao,
+                    audiobookDetailDao = database.audiobookDetailDao(),
+                    fileStore = fileStore,
+                    downloader = RemoteFileDownloader(client, Dispatchers.Unconfined),
+                    bookLocks = DownloadBookLocks(),
+                    accountDataLock = AccountDataLock(),
+                    ioDispatcher = Dispatchers.Unconfined,
+                )
+            val result = blockedBatcher.downloadBatch("book-1", listOf(0), tokenProvider = { "tok" }, runAttemptCount = 5)
+            assertFalse(result.retryNeeded)
+            assertEquals(listOf(0), result.deniedTrackIndexes)
+            val row = dao.getTrack("book-1", 0)
+            assertEquals(DownloadStatus.QUEUED.name, row?.status)
+            assertEquals(5L, row?.bytesDownloaded)
+            assertEquals("\"v1\"", row?.etag)
+            assertEquals("HEAD-", partial.readText())
+            assertEquals(0, server.server.requestCount)
+        }
+
+    @Test
     fun `releases network failures back to queued for retry`() =
         runTest {
             seedCatalog()
@@ -376,8 +467,7 @@ class TrackBatchDownloaderTest {
         runTest {
             seedCatalog()
             dao.upsert(testTrackDownloadEntity(trackIndex = 0, wifiOnly = true))
-            server.enqueuePlainText(404, "gone")
-            batcher.downloadBatch("book-1", listOf(0), tokenProvider = { "tok" }) { _, _ -> }
+            batchWithResponse(404, "gone").downloadBatch("book-1", listOf(0), tokenProvider = { "tok" }, wifiOnly = true)
             val row = dao.getTrack("book-1", 0)
             assertEquals(DownloadStatus.FAILED.name, row?.status)
             assertEquals(true, row?.wifiOnly)
@@ -395,7 +485,7 @@ class TrackBatchDownloaderTest {
         }
 
     @Test
-    fun `fails active rows and aborts without a token`() =
+    fun `leaves active rows recoverable and aborts without a token`() =
         runTest {
             seedCatalog()
             dao.upsert(testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.QUEUED))
@@ -405,7 +495,7 @@ class TrackBatchDownloaderTest {
             assertEquals(BatchResult(retryNeeded = false, aborted = true), result)
             assertEquals(0, server.server.requestCount)
             assertEquals(
-                listOf(DownloadStatus.FAILED, DownloadStatus.FAILED),
+                listOf(DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING),
                 dao.getForBook("book-1").map { DownloadStatus.valueOf(it.status) },
             )
         }
@@ -418,15 +508,14 @@ class TrackBatchDownloaderTest {
             resumeTemp.parentFile?.mkdirs()
             resumeTemp.writeText("HEAD-")
             dao.upsert(testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.DOWNLOADING, etag = "\"v1\""))
-            server.server.enqueue(
-                MockResponse()
-                    .setResponseCode(206)
-                    .setBody("ABCDE")
-                    .addHeader("Content-Range", "bytes 5-9/10")
-                    .addHeader("ETag", "\"v1\""),
-            )
-            batcher.downloadBatch("book-1", listOf(0), tokenProvider = { "tok" }) { _, _ -> }
-            assertEquals("\"v1\"", server.takeRequest().getHeader("If-Range"))
+            val requests = mutableListOf<Request>()
+            batchWithResponse(
+                status = 206,
+                body = "ABCDE",
+                headers = mapOf("Content-Range" to "bytes 5-9/10", "ETag" to "\"v1\""),
+                onRequest = { requests += it },
+            ).downloadBatch("book-1", listOf(0), tokenProvider = { "tok" })
+            assertEquals("\"v1\"", requests.single().header("If-Range"))
             assertEquals("\"v1\"", dao.getTrack("book-1", 0)?.etag)
             assertEquals("HEAD-ABCDE", fileStore.trackFile("book-1", 0, "mp3").readText())
         }
@@ -715,31 +804,73 @@ class TrackBatchDownloaderTest {
 
     @Test
     fun `a system stop mid-stream returns the row to queued and keeps the part`() =
-        runBlocking(Dispatchers.IO) {
+        runTest {
             seedCatalog()
             dao.upsert(testTrackDownloadEntity(trackIndex = 0))
+            val progressRecorded = CompletableDeferred<Unit>()
+            val gatedDao =
+                object : TrackDownloadDao by dao {
+                    override suspend fun updateProgress(
+                        audiobookId: String,
+                        trackIndex: Int,
+                        bytesDownloaded: Long,
+                        totalBytes: Long?,
+                        updatedAtMillis: Long,
+                    ): Int {
+                        dao.updateProgress(audiobookId, trackIndex, bytesDownloaded, totalBytes, updatedAtMillis)
+                        progressRecorded.complete(Unit)
+                        awaitCancellation()
+                    }
+                }
             val body = "B".repeat(50_000)
+            val run =
+                async {
+                    batchWithResponse(200, body, trackDao = gatedDao).downloadBatch("book-1", listOf(0), tokenProvider = { "tok" })
+                }
+            progressRecorded.await()
+            run.cancelAndJoin()
+            assertEquals(DownloadStatus.QUEUED.name, dao.getTrack("book-1", 0)?.status)
+            val partial = fileStore.tempFile("book-1", 0).readText()
+            assertTrue(partial.isNotEmpty() && partial.length < body.length)
+            assertTrue(body.startsWith(partial))
+        }
+
+    @Test
+    fun `a track cancelled and queued again mid-stream downloads anew, not with the download that was cancelled`() =
+        runBlocking(Dispatchers.IO) {
+            seedCatalog()
+            database.audiobookDetailDao().upsertTracks(listOf(trackEntity(0, server.baseUrl() + "file/ino-7")))
+            dao.upsert(testTrackDownloadEntity(trackIndex = 0))
             server.server.enqueue(
                 MockResponse()
                     .setResponseCode(200)
-                    .setBody(body)
+                    .setBody("B".repeat(50_000))
                     .throttleBody(1024, 100, TimeUnit.MILLISECONDS),
             )
-            val run = async { ioBatcher().downloadBatch("book-1", listOf(0), tokenProvider = { "tok" }) { _, _ -> } }
+            val batcher = ioBatcher()
+            val cancelled = async { batcher.downloadBatch("book-1", listOf(0), tokenProvider = { "tok" }) { _, _ -> } }
             val temp = fileStore.tempFile("book-1", 0)
             withTimeout(15_000) {
                 while (temp.length() < 1024) delay(25)
             }
-            withTimeout(15_000) { run.cancelAndJoin() }
-            assertEquals(DownloadStatus.QUEUED.name, dao.getTrack("book-1", 0)?.status)
-            val partial = temp.length()
-            assertTrue("expected a partial file, got $partial bytes", partial in 1 until 50_000)
+            val queuedAgain = testTrackDownloadEntity(trackIndex = 0)
+            assertEquals(1, dao.deleteUnfinishedTrack("book-1", 0))
+            fileStore.deleteTrackFiles("book-1", 0)
+            dao.insertIgnore(listOf(queuedAgain))
+            val result = withTimeout(30_000) { cancelled.await() }
+            assertEquals(BatchResult(retryNeeded = false, aborted = false), result)
+            assertEquals(queuedAgain, dao.getTrack("book-1", 0))
+            server.enqueuePlainText(200, "new bytes")
+            batcher.downloadBatch("book-1", listOf(0), tokenProvider = { "tok" }) { _, _ -> }
+            assertEquals(DownloadStatus.COMPLETED.name, dao.getTrack("book-1", 0)?.status)
+            assertEquals("new bytes", fileStore.trackFile("book-1", 0, "mp3").readText())
         }
 
     @Test
     fun `reclaims a row returned to queued mid-stream and completes`() =
         runBlocking(Dispatchers.IO) {
             seedCatalog()
+            database.audiobookDetailDao().upsertTracks(listOf(trackEntity(0, server.baseUrl() + "file/ino-7")))
             dao.upsert(testTrackDownloadEntity(trackIndex = 0))
             val body = "B".repeat(50_000)
             server.server.enqueue(

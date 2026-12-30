@@ -239,12 +239,14 @@ private fun Shelves(
                 )
             }
         }
-        SectionBlock(title = stringResource(R.string.home_recently_added)) {
-            HorizontalBookRow(
-                audiobooks = shelves.recentlyAdded,
-                subtitle = CardSubtitle.Author,
-                onBookClick = onOpenAudiobook,
-            )
+        if (shelves.recentlyAdded.isNotEmpty()) {
+            SectionBlock(title = stringResource(R.string.home_recently_added)) {
+                HorizontalBookRow(
+                    audiobooks = shelves.recentlyAdded,
+                    subtitle = CardSubtitle.Author,
+                    onBookClick = onOpenAudiobook,
+                )
+            }
         }
         if (shelves.discover.isNotEmpty()) {
             SectionBlock(title = stringResource(R.string.home_discover)) {

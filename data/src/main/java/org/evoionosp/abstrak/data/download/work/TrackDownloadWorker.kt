@@ -10,16 +10,21 @@ import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.first
 import org.evoionosp.abstrak.data.R
 import org.evoionosp.abstrak.data.connectivity.OfflineModeState
+import org.evoionosp.abstrak.data.diagnostics.causeClasses
 import org.evoionosp.abstrak.data.diagnostics.loggingUnexpectedFailures
-import org.evoionosp.abstrak.data.download.local.dao.TrackDownloadDao
+import org.evoionosp.abstrak.data.download.repository.DownloadRepositoryImpl
 import org.evoionosp.abstrak.domain.download.repository.DownloadRepository
+import org.evoionosp.abstrak.domain.server.localnetwork.LocalNetworkAccess
+import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import timber.log.Timber
 
@@ -28,13 +33,17 @@ import timber.log.Timber
 interface DownloadWorkerEntryPoint {
     fun batchDownloader(): TrackBatchDownloader
 
-    fun trackDownloadDao(): TrackDownloadDao
-
     fun downloadRepository(): DownloadRepository
+
+    fun downloadRecovery(): DownloadRepositoryImpl
 
     fun offlineModeState(): OfflineModeState
 
     fun getValidSession(): GetValidSessionUseCase
+
+    fun sessionStore(): SessionStore
+
+    fun localNetworkAccess(): LocalNetworkAccess
 }
 
 class TrackDownloadWorker(
@@ -42,8 +51,9 @@ class TrackDownloadWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(appContext, params) {
     private var foregroundDenied = false
+    private val notificationId = nextNotificationId.getAndIncrement()
 
-    override suspend fun doWork(): Result = loggingUnexpectedFailures { download() }
+    override suspend fun doWork(): Result = loggingUnexpectedFailures(logCauseClassesOnly = true) { download() }
 
     private suspend fun download(): Result {
         val audiobookId = inputData.getString(KEY_BOOK) ?: return Result.failure()
@@ -56,18 +66,50 @@ class TrackDownloadWorker(
             )
         // Offline mode keeps the tracks queued until it resumes them; trying would spend their retries for nothing.
         if (entryPoint.offlineModeState().isEnabled.first()) return Result.success()
+        val sessions = entryPoint.sessionStore()
+        val owner = sessions.dataOwner() ?: return Result.success()
+        val account = inputData.getString(KEY_ACCOUNT) ?: owner
+        if (account != owner) return Result.success()
+
+        suspend fun ownsWork(): Boolean =
+            sessions.dataOwner() == account && sessions.session.first()?.accountKey == account
+
+        suspend fun leaveQueued(indexes: List<Int>) {
+            // Publish before checking the session or grant so its observer and this fallback cannot miss each other.
+            setProgress(workDataOf(KEY_UNCOVERED_TRACKS to indexes.toIntArray()))
+            if (ownsWork() && !entryPoint.offlineModeState().isEnabled.first()) {
+                entryPoint.downloadRecovery().resumeDownloads(audiobookId, indexes, account)
+            }
+        }
+        if (!ownsWork()) {
+            if (sessions.session.first() == null && sessions.dataOwner() == account) leaveQueued(trackIndexes)
+            return Result.success()
+        }
+        val wifiOnly = inputData.getBoolean(KEY_WIFI_ONLY, false)
         val getValidSession = entryPoint.getValidSession()
         trySetForeground(foregroundInfo(audiobookId, doneCount = 0, totalCount = trackIndexes.size))
         val result =
             entryPoint.batchDownloader().downloadBatch(
                 audiobookId = audiobookId,
                 trackIndexes = trackIndexes,
-                tokenProvider = { getValidSession()?.accessToken },
+                tokenProvider = { getValidSession()?.takeIf { it.accountKey == account }?.accessToken },
+                wifiOnly = wifiOnly,
+                ownsWork = ::ownsWork,
                 runAttemptCount = runAttemptCount,
             ) { done, total ->
                 trySetForeground(foregroundInfo(audiobookId, done, total))
             }
-        return if (result.retryNeeded && !result.aborted) Result.retry() else Result.success()
+        if (result.aborted || !ownsWork()) {
+            if (sessions.dataOwner() == account) leaveQueued(trackIndexes)
+            return Result.success()
+        }
+        if (result.deniedTrackIndexes.isNotEmpty()) {
+            setProgress(workDataOf(KEY_UNCOVERED_TRACKS to result.deniedTrackIndexes.toIntArray()))
+            if (entryPoint.localNetworkAccess().granted.value && !entryPoint.offlineModeState().isEnabled.first()) {
+                entryPoint.downloadRecovery().resumeDownloads(audiobookId, result.deniedTrackIndexes, account)
+            }
+        }
+        return if (result.retryNeeded) Result.retry() else Result.success()
     }
 
     private suspend fun trySetForeground(info: ForegroundInfo) {
@@ -75,7 +117,7 @@ class TrackDownloadWorker(
         try {
             setForeground(info)
         } catch (denied: IllegalStateException) {
-            Timber.d(denied, "Downloading without a foreground notification: the system didn't allow one")
+            Timber.d("Downloading without a foreground notification (%s)", denied.causeClasses())
             foregroundDenied = true
         }
     }
@@ -121,7 +163,6 @@ class TrackDownloadWorker(
                     context.getString(R.string.download_notification_cancel),
                     cancelIntent,
                 ).build()
-        val notificationId = NOTIFICATION_ID_BASE + audiobookId.hashCode()
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(notificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -158,8 +199,10 @@ class TrackDownloadWorker(
         const val KEY_BOOK = "audiobookId"
         const val KEY_TRACKS = "trackIndexes"
         const val KEY_WIFI_ONLY = "wifiOnly"
+        internal const val KEY_ACCOUNT = "downloadAccount"
+        internal const val KEY_UNCOVERED_TRACKS = "localNetworkDenied"
         private const val CHANNEL_ID = "abstrak-downloads"
-        private const val NOTIFICATION_ID_BASE = 41_000
+        private val nextNotificationId = AtomicInteger(41_000)
         private const val CANCEL_REQUEST_CODE_BASE = 43_000
     }
 }

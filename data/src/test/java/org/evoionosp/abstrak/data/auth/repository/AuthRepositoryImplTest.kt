@@ -105,7 +105,7 @@ class AuthRepositoryImplTest {
             val deadUrl = DEAD_URL
             serverRule.server.shutdown()
             assertEquals(
-                LoginResult.Failure(AuthError.NETWORK),
+                LoginResult.Failure(AuthError.SERVER_UNREACHABLE),
                 repository.refreshSession(deadUrl, "refresh"),
             )
         }

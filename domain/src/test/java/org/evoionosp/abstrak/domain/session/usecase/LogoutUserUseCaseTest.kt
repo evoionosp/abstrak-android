@@ -14,6 +14,7 @@ import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.LogoutStep
 import org.evoionosp.abstrak.domain.session.LogoutStepFailure
 import org.evoionosp.abstrak.domain.session.PlayerLogoutHandler
+import org.evoionosp.abstrak.domain.session.SessionChangeLock
 import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
 import org.junit.Assert.assertEquals
@@ -90,6 +91,7 @@ class LogoutUserUseCaseTest {
             playerLogoutHandler = playerLogoutHandler,
             sessionStore = sessionStore,
             pendingBookmarksFlusher = pendingBookmarksFlusher,
+            sessionChangeLock = SessionChangeLock(),
             clearAccountData =
                 ClearAccountDataUseCase(downloadStore, coverArtCache, localCatalogCleaner, AccountDataLock(), lastBookStore),
         )

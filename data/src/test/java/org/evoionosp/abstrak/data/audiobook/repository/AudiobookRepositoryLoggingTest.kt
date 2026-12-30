@@ -1,7 +1,6 @@
 package org.evoionosp.abstrak.data.audiobook.repository
 import android.util.Log
 import com.google.gson.JsonSyntaxException
-import java.io.IOException
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
@@ -108,7 +107,12 @@ class AudiobookRepositoryLoggingTest {
             serverRule.server.shutdown()
             assertEquals(DomainResult.Failure(CatalogError.NETWORK), saveProgress(DEAD_URL))
             assertTrue(logged.entries.none { it.priority >= Log.WARN })
-            assertTrue(logged.entries.any { it.priority == Log.DEBUG && it.throwable is IOException })
+            assertTrue(
+                logged.entries.any {
+                    it.priority == Log.DEBUG && it.throwable == null &&
+                        it.message.matches(Regex("Saving the progress of li_1 failed: no connection \\(\\w+Exception.*\\)"))
+                },
+            )
         }
 
     @Test

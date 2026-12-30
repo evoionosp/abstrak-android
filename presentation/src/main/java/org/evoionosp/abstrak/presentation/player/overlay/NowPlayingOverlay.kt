@@ -130,7 +130,11 @@ internal fun NowPlayingOverlay(
                             layout(constraints.maxWidth, constraints.maxHeight) {
                                 placeable.placeRelative(sidePx, g.cardTopPx.roundToInt())
                             }
-                        }.graphicsLayer {
+                        }
+                        // outside the layer they move: a drag measured from the moving card loses half its way
+                        .sheetDragGesture(sheetDrag)
+                        .miniSwipeGesture(miniSwipe, enabled = miniSwipeEnabled, distancePx = maxWidthPx)
+                        .graphicsLayer {
                             val g = geometry()
                             translationY = -sheetDrag.overshootPx
                             translationX = miniSwipe.offsetPx
@@ -153,9 +157,7 @@ internal fun NowPlayingOverlay(
                                     style = Stroke(width = outlineWidthPx),
                                 )
                             }
-                        }.semantics { isTraversalGroup = true }
-                        .sheetDragGesture(sheetDrag)
-                        .miniSwipeGesture(miniSwipe, enabled = miniSwipeEnabled, distancePx = maxWidthPx),
+                        }.semantics { isTraversalGroup = true },
             ) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                     if (showFull) {

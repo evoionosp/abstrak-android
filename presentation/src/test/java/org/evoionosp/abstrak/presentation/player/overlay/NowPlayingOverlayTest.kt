@@ -16,10 +16,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.domain.testing.testAudiobook
@@ -124,6 +130,31 @@ class NowPlayingOverlayTest {
         }
     }
 
+    /** With a frame drawn between its movements, as on a phone, so the card has moved by the next one. */
+    @Test
+    fun `the mini player goes as far as the finger`() {
+        composeRule.setContent {
+            Overlay(rememberSheetDrag(), bottomInset = { 0.dp }) {
+                Box(Modifier.fillMaxWidth().height(MINI_HEIGHT).testTag(MINI))
+            }
+        }
+        composeRule.waitForIdle()
+
+        fun mini() = composeRule.onNodeWithTag(MINI, useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+        fun drag(distance: Dp) {
+            composeRule.onRoot().performTouchInput { moveBy(Offset(distance.toPx(), 0f)) }
+            composeRule.waitForIdle()
+        }
+        val y = with(composeRule.density) { (mini().top + MINI_HEIGHT / 2).toPx() }
+        composeRule.onRoot().performTouchInput { down(Offset(width * 0.3f, y)) }
+        // a drag starts here, short of the distance that tells it from a tap
+        drag(20.dp)
+        val start = mini().left
+        repeat(5) { drag(20.dp) }
+        assertEquals((start + 100.dp).value, mini().left.value, 0.5f)
+    }
+
     @Composable
     private fun rememberSheetDrag(): SheetDragState {
         val scope = rememberCoroutineScope()
@@ -157,6 +188,7 @@ class NowPlayingOverlayTest {
     }
 
     private companion object {
+        const val MINI = "mini"
         val BAR_HEIGHT = 80.dp
         val MINI_HEIGHT = 64.dp
     }

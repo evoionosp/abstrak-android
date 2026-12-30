@@ -2,6 +2,8 @@ package org.evoionosp.abstrak.domain.catalog.usecase
 import app.cash.turbine.test
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
@@ -249,10 +251,72 @@ class ObserveHomeShelvesUseCaseTest {
         assertEquals(ShelvesContent.Loading, libraryListContent(otherSignIn, otherSignIn.lastFor("sign-in-1"), canSync = true))
     }
 
+    @Test
+    fun `Discover changes at local midnight with no change to the catalog`() =
+        runTest {
+            val zone = ZoneId.of("Pacific/Auckland")
+            val midnight =
+                DAY
+                    .plusDays(1)
+                    .atStartOfDay(zone)
+                    .toInstant()
+                    .toEpochMilli()
+            val graph =
+                graph(
+                    libraries = listOf(testLibrary(isSelected = true)),
+                    clock = WallClock { midnight - 1_000 + testScheduler.currentTime },
+                    zone = { zone },
+                )
+            val candidates = (1..20).map { testAudiobook("book-$it") }
+            graph.audiobooks.setAudiobooks("lib-1", candidates)
+            graph.audiobooks.setSyncStatus("lib-1", synced)
+            graph.useCase().test {
+                assertEquals(picks.discover(candidates), (awaitItem()?.content as ShelvesContent.Books).discover)
+                advanceTimeBy(999)
+                expectNoEvents()
+                advanceTimeBy(1)
+                runCurrent()
+                val tomorrow = picks.copy(day = DAY.plusDays(1)).discover(candidates)
+                assertEquals(tomorrow, (awaitItem()?.content as ShelvesContent.Books).discover)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `Discover uses the current zone on the next shelf update`() =
+        runTest {
+            var zone = ZoneId.of("UTC")
+            val beforeMidnight =
+                DAY
+                    .atTime(23, 0)
+                    .atZone(zone)
+                    .toInstant()
+                    .toEpochMilli()
+            val graph =
+                graph(
+                    libraries = listOf(testLibrary(isSelected = true)),
+                    clock = WallClock { beforeMidnight + testScheduler.currentTime },
+                    zone = { zone },
+                )
+            val candidates = (1..20).map { testAudiobook("book-$it") }
+            graph.audiobooks.setAudiobooks("lib-1", candidates)
+            graph.audiobooks.setSyncStatus("lib-1", synced)
+            graph.useCase().test {
+                assertEquals(picks.discover(candidates), (awaitItem()?.content as ShelvesContent.Books).discover)
+                zone = ZoneId.of("Europe/Paris")
+                graph.connectivity.setConnected(false)
+                val tomorrow = picks.copy(day = DAY.plusDays(1)).discover(candidates)
+                assertEquals(tomorrow, (awaitItem()?.content as ShelvesContent.Books).discover)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
     private fun graph(
         libraries: List<org.evoionosp.abstrak.domain.library.model.AudiobookLibrary>,
         online: Boolean = true,
         signedIn: LoginSession? = session,
+        clock: WallClock = WallClock { NOON },
+        zone: () -> ZoneId = ZoneId::systemDefault,
     ): Graph {
         val sessions = FakeSessionStore(signedIn)
         val libraryRepository =
@@ -261,7 +325,7 @@ class ObserveHomeShelvesUseCaseTest {
         val connectivity = FakeConnectivityObserver(initiallyConnected = online)
         val tracker = CatalogRefreshTracker()
         return Graph(
-            useCase = ObserveHomeShelvesUseCase(sessions, libraryRepository, audiobooks, connectivity, tracker, WallClock { NOON }),
+            useCase = ObserveHomeShelvesUseCase(sessions, libraryRepository, audiobooks, connectivity, tracker, clock, zone),
             sessions = sessions,
             libraries = libraryRepository,
             audiobooks = audiobooks,

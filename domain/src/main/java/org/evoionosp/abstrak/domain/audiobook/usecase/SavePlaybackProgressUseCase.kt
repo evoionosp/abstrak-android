@@ -150,31 +150,42 @@ class SavePlaybackProgressUseCase
             queued: PendingProgress,
             unfinishFirst: Boolean,
         ): ProgressSaveResult {
-            val send =
-                suspend { audiobookRepository.saveProgress(baseUrl, accessToken, queued.audiobookId, queued.progress) }
-            val result = send().let { first -> if (unfinishFirst && first is DomainResult.Success) send() else first }
-            return when {
-                result is DomainResult.Success -> {
-                    pendingProgressStore.remove(queued)
-                    ProgressSaveResult.SAVED
+            suspend fun send(progress: PlaybackProgress): DomainResult<Unit> =
+                if (sessionOwnership.isCurrent(accessToken)) {
+                    audiobookRepository.saveProgress(baseUrl, accessToken, queued.audiobookId, progress)
+                } else {
+                    DomainResult.Failure(CatalogError.AUTH)
                 }
-
-                // Turned down for good (gone, or not the user's): no record kept, unless a newer save took the row.
-                (result as DomainResult.Failure).error == CatalogError.NOT_FOUND -> {
+            // The first step must not acknowledge the place that only the second step sends.
+            val first =
+                send(
+                    if (unfinishFirst) {
+                        queued.progress.copy(
+                            lastUpdateMillis =
+                                queued.progress.lastUpdateMillis - 1L,
+                        )
+                    } else {
+                        queued.progress
+                    },
+                )
+            val result = if (unfinishFirst && first is DomainResult.Success) send(queued.progress) else first
+            val gone = (result as? DomainResult.Failure)?.error == CatalogError.NOT_FOUND
+            if (result is DomainResult.Success || gone) {
+                val settled =
                     accountDataLock.withLock {
-                        if (pendingProgressStore.remove(queued)) {
-                            audiobookRepository.dropProgress(queued.audiobookId)
+                        if (!sessionOwnership.isCurrent(accessToken)) return@withLock null
+                        val removed = pendingProgressStore.remove(queued)
+                        if (gone) {
+                            if (removed) audiobookRepository.dropProgress(queued.audiobookId)
+                            ProgressSaveResult.NOT_SAVED
+                        } else {
+                            ProgressSaveResult.SAVED
                         }
                     }
-                    ProgressSaveResult.NOT_SAVED
-                }
-
-                // Kept for later: offline, a failing server, or a 401 the authenticator couldn't fix now.
-                // The session may come back, and the save with it; another account's sign-in removes it.
-                else -> {
-                    progressSyncScheduler.schedule()
-                    ProgressSaveResult.QUEUED
-                }
+                if (settled != null) return settled
             }
+            // Kept for later: a failing server or an answer that no longer owns this sign-in's queue.
+            progressSyncScheduler.schedule()
+            return ProgressSaveResult.QUEUED
         }
     }

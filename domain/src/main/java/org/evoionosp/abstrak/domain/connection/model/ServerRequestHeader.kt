@@ -6,6 +6,9 @@ data class ServerRequestHeader(
     val value: String,
     val id: String = UUID.randomUUID().toString(),
 ) {
+    val isValidForRequest: Boolean
+        get() = name.isNotEmpty() && !HEADER_NAME_INVALID_CHARS.containsMatchIn(name) && value.isValidHeaderValue()
+
     fun clean(): ServerRequestHeader =
         copy(
             name = name.cleanHeaderName(),
@@ -27,7 +30,15 @@ fun List<ServerRequestHeader>.sanitizedForStorage(): List<ServerRequestHeader> =
         .distinctBy { it.name }
         .filterNot { it.name.isEmpty() }
         .filterNot { it.value.isEmpty() }
+        .filter { it.isValidForRequest }
 
-fun sanitizeUserAgent(raw: String): String = raw.replace(USER_AGENT_INVALID_CHARS, "").trim()
+fun String.isValidHeaderValue(): Boolean = all { it == '\t' || it in ' '..'~' }
+
+fun sanitizeUserAgent(raw: String): String =
+    raw
+        .replace(USER_AGENT_INVALID_CHARS, "")
+        .trim()
+        .takeIf { it.isValidHeaderValue() }
+        .orEmpty()
 
 private val USER_AGENT_INVALID_CHARS = Regex("[\\x00-\\x1F\\x7F]")

@@ -20,18 +20,20 @@ import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.appicon.AppIconCoordinator
 import org.evoionosp.abstrak.catalog.CatalogSyncCoordinator
 import org.evoionosp.abstrak.cover.CoverReloadCoordinator
+import org.evoionosp.abstrak.data.connectivity.OfflineModeState
 import org.evoionosp.abstrak.data.diagnostics.AppExitRecorder
 import org.evoionosp.abstrak.data.diagnostics.CrashRecorder
 import org.evoionosp.abstrak.data.diagnostics.DiagnosticsFileTree
 import org.evoionosp.abstrak.data.diagnostics.DiagnosticsLog
-import org.evoionosp.abstrak.data.diagnostics.readAppEnvironment
+import org.evoionosp.abstrak.data.diagnostics.LogSanitizer
+import org.evoionosp.abstrak.data.download.repository.DownloadRepositoryImpl
 import org.evoionosp.abstrak.data.network.ManagedOkHttpClients
 import org.evoionosp.abstrak.diagnostics.AppStateLog
 import org.evoionosp.abstrak.domain.audiobook.usecase.ResumeProgressDeliveryUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.SchedulePendingProgressSyncUseCase
 import org.evoionosp.abstrak.domain.bookmark.usecase.SchedulePendingBookmarkSyncUseCase
 import org.evoionosp.abstrak.domain.connectivity.usecase.FollowOfflineModeUseCase
-import org.evoionosp.abstrak.domain.download.repository.DownloadRepository
+import org.evoionosp.abstrak.domain.server.localnetwork.LocalNetworkAccess
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.playback.Media3Logging
 import org.evoionosp.abstrak.presentation.designsystem.theme.ColorPalette
@@ -54,7 +56,13 @@ class AbstrakApplication :
     lateinit var httpClients: ManagedOkHttpClients
 
     @Inject
-    lateinit var downloadRepository: DownloadRepository
+    lateinit var downloadRepository: DownloadRepositoryImpl
+
+    @Inject
+    lateinit var localNetworkAccess: LocalNetworkAccess
+
+    @Inject
+    lateinit var offlineModeState: OfflineModeState
 
     @Inject
     lateinit var schedulePendingProgressSync: SchedulePendingProgressSyncUseCase
@@ -105,7 +113,7 @@ class AbstrakApplication :
         val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         logTrees(debuggable = debuggable, fileTree = DiagnosticsFileTree(diagnosticsLog)).forEach(Timber::plant)
         Media3Logging.install(debuggable)
-        Timber.i("App started, cold start: %s", readAppEnvironment().appVersion)
+        Timber.i("App started, cold start: %s (%d)", BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
         appStateLog.start()
         applicationScope.launch {
             appExitRecorder.recordNewExits()
@@ -119,6 +127,7 @@ class AbstrakApplication :
         }
         applicationScope.launch {
             downloadRepository.reconcileStorage()
+            downloadRepository.followLocalNetworkDownloads(localNetworkAccess, offlineModeState.isEnabled)
         }
         applicationScope.launch {
             schedulePendingProgressSync()
@@ -162,4 +171,15 @@ class AbstrakApplication :
 internal fun logTrees(
     debuggable: Boolean,
     fileTree: Timber.Tree,
-): List<Timber.Tree> = if (debuggable) listOf(Timber.DebugTree(), fileTree) else listOf(fileTree)
+): List<Timber.Tree> = if (debuggable) listOf(SanitizingDebugTree(), fileTree) else listOf(fileTree)
+
+internal class SanitizingDebugTree : Timber.DebugTree() {
+    override fun log(
+        priority: Int,
+        tag: String?,
+        message: String,
+        t: Throwable?,
+    ) {
+        super.log(priority, tag?.let(LogSanitizer::sanitize), LogSanitizer.sanitizeTimberMessage(message, t), null)
+    }
+}

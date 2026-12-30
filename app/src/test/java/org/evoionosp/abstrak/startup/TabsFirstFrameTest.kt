@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookDetailEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
+import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookTrackEntity
 import org.evoionosp.abstrak.data.audiobook.repository.AudiobookRepositoryImpl
 import org.evoionosp.abstrak.data.download.file.DownloadFileStore
 import org.evoionosp.abstrak.data.download.local.entity.TrackDownloadEntity
@@ -51,6 +52,7 @@ import org.evoionosp.abstrak.domain.download.usecase.ObserveDownloadedBooksUseCa
 import org.evoionosp.abstrak.domain.library.usecase.ObserveSelectedLibraryUseCase
 import org.evoionosp.abstrak.domain.search.usecase.SearchAudiobooksUseCase
 import org.evoionosp.abstrak.domain.server.ServerReachability
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
 import org.evoionosp.abstrak.domain.testing.FakeConnectivityObserver
@@ -146,6 +148,8 @@ class TabsFirstFrameTest {
             fileStore = DownloadFileStore(downloadRoot),
             storageMeter = StorageMeter(cacheDir = files.newFolder("cache"), downloadRoot = downloadRoot),
             scheduler = mockk(relaxed = true),
+            sessionStore = sessions,
+            accountDataLock = AccountDataLock(),
             ioDispatcher = Dispatchers.IO,
             applicationScope = background,
         )
@@ -284,6 +288,9 @@ class TabsFirstFrameTest {
             val file = File(downloadRoot, "dune-0.mp3").apply { writeBytes(ByteArray(5_000)) }
             database.audiobookDetailDao().upsertDetail(
                 AudiobookDetailEntity("dune", "lib-1", "Dune", "Frank Herbert", "", null, 36_000L, null, NOW),
+            )
+            database.audiobookDetailDao().upsertTracks(
+                listOf(AudiobookTrackEntity("dune", 0, 0L, 36_000L, "Track", "https://example.com/file/123", "audio/mpeg")),
             )
             database.trackDownloadDao().upsertAll(
                 listOf(

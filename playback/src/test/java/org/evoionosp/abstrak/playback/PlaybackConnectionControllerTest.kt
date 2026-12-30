@@ -88,6 +88,9 @@ class PlaybackConnectionControllerTest {
     private lateinit var controller: MediaController
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val saveProgress = mockk<SavePlaybackProgressUseCase>()
+    private val getValidSession = mockk<GetValidSessionUseCase>()
+    private val signedIn = LoginSession("access-1", "refresh-1", "user-1", "demo", "https://example.com", signInId = "sign-in-1")
+    private val sessions = MutableStateFlow<LoginSession?>(signedIn)
     private val resolveResume = mockk<ResolveResumePositionUseCase>()
     private val lastBook = FakeLastBookStore()
     private val catalog = FakeAudiobookRepository()
@@ -143,6 +146,100 @@ class PlaybackConnectionControllerTest {
         idle()
         assertEquals(false, player.playWhenReady)
         coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a queued pause save cannot use a new sign-in to the same account`() {
+        sessions.value = signedIn.copy(accessToken = "access-2", signInId = "sign-in-2")
+        connection.pause()
+        idle()
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a queued pause save cannot use another account's sign-in`() {
+        sessions.value = signedIn.copy(accessToken = "access-2", userId = "user-2", signInId = "sign-in-2")
+        connection.pause()
+        idle()
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `an outside stop save waiting for a session cannot use a replacement sign-in`() {
+        val answer = CompletableDeferred<LoginSession?>()
+        var saving = false
+        coEvery { getValidSession() } coAnswers {
+            saving = true
+            answer.await()
+        }
+        val car = connect()
+        car.stop()
+        idleUntil { saving }
+        val replacement = signedIn.copy(accessToken = "access-2", signInId = "sign-in-2")
+        sessions.value = replacement
+        answer.complete(replacement)
+        idle()
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        car.release()
+    }
+
+    @Test
+    fun `a token refresh of the loaded sign-in still sends its save`() {
+        sessions.value = signedIn.copy(accessToken = "access-2", refreshToken = "refresh-2")
+        connection.pause()
+        idle()
+        coVerify(exactly = 1) { saveProgress("https://example.com", "access-2", "lib-1", "book-1", any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a stop from a car saves once and keeps the last book restorable`() {
+        val car = connect()
+        val stoppedAt = player.currentPosition / 1_000.0
+        car.stop()
+        idle()
+        assertEquals(Player.STATE_IDLE, player.playbackState)
+        assertTrue(player.playWhenReady)
+        coVerify(exactly = 1) {
+            saveProgress(any(), any(), "lib-1", "book-1", match { it in stoppedAt..stoppedAt + 1.0 }, any(), any(), any())
+        }
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        car.stop()
+        idle()
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        assertEquals("book-1", lastBook.lastBook?.audiobookId)
+        car.release()
+    }
+
+    @Test
+    fun `the app's stop saves once and forgets the last book`() {
+        connection.stopPlayback()
+        idle()
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        assertEquals(null, lastBook.lastBook)
+    }
+
+    @Test
+    fun `stopping a playing book without saving suppresses its idle event`() {
+        connection.stopWithoutSaving()
+        idle()
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a stop that also pauses saves only once`() {
+        player.stopAndPause()
+        idle()
+        coVerify(exactly = 1) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `stopping without saving and an error's idle transition save nothing`() {
+        player.fail(streamTimedOut())
+        idle()
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
+        connection.stopWithoutSaving()
+        idle()
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -1034,9 +1131,7 @@ class PlaybackConnectionControllerTest {
     }
 
     private fun connection(): PlaybackConnection {
-        val getValidSession = mockk<GetValidSessionUseCase>()
-        val signedIn = LoginSession("access-1", "refresh-1", "user-1", "demo", "https://example.com")
-        coEvery { getValidSession() } returns signedIn
+        coEvery { getValidSession() } coAnswers { sessions.value }
         val prepare = mockk<PreparePlaybackUseCase>()
         coEvery { prepare(any(), any(), any(), "book-1") } returns PlaybackPreparation.Ready(detail)
         coEvery { prepare(any(), any(), any(), "book-2") } answers {
@@ -1047,7 +1142,7 @@ class PlaybackConnectionControllerTest {
         coEvery { resolveResume.fromServer(any(), any(), any()) } returns null
         every { resolveResume.serverWaitMillis() } returns ResolveResumePositionUseCase.SERVER_WAIT_MILLIS
         val observeSession = mockk<ObserveSessionUseCase>()
-        every { observeSession() } returns MutableStateFlow(signedIn)
+        every { observeSession() } returns sessions
         val settings = mockk<AppSettingsStore>()
         every { settings.settings } returns MutableStateFlow(AppSettings())
         val deleteFinished = mockk<DeleteFinishedChapterDownloadsUseCase>()
@@ -1204,6 +1299,17 @@ class PlaybackConnectionControllerTest {
 
         override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters) =
             change { setPlaybackParameters(playbackParameters) }
+
+        fun stopAndPause() {
+            state =
+                state
+                    .buildUpon()
+                    .setContentPositionMs(currentPosition)
+                    .setPlaybackState(Player.STATE_IDLE)
+                    .setPlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                    .build()
+            invalidateState()
+        }
 
         override fun handleStop() = change { setPlaybackState(Player.STATE_IDLE) }
 

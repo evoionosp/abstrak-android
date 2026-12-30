@@ -6,7 +6,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Guards local writes of where books are, and an account's data wipe; a write checks its session inside it.
+ * Guards local account writes and sign-in publication; a write checks its session inside it.
  * Hold it only around local writes, never across a network call.
  */
 @Singleton

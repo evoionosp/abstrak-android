@@ -7,6 +7,7 @@ import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
+import javax.net.ssl.SSLPeerUnverifiedException
 import org.evoionosp.abstrak.data.diagnostics.DiagnosticsFileTree
 import org.evoionosp.abstrak.data.diagnostics.DiagnosticsFiles
 import org.evoionosp.abstrak.data.diagnostics.DiagnosticsLog
@@ -47,11 +48,71 @@ class Media3LoggingTest {
         Media3Log.e("DefaultAudioSink", "Audio track failed")
         assertEquals(
             listOf(
-                CapturingTree.Entry(Log.WARN, "MediaSessionImpl: Exception in a controller", cause, Media3Logging.TAG),
+                CapturingTree.Entry(Log.WARN, "MediaSessionImpl: Exception in a controller", null, Media3Logging.TAG),
                 CapturingTree.Entry(Log.ERROR, "DefaultAudioSink: Audio track failed", null, Media3Logging.TAG),
             ),
             logged.entries.map { it.copy(message = it.message.lines().first()) },
         )
+    }
+
+    @Test
+    fun `Media3 text and throwable details are sanitized before any Timber tree sees them`() {
+        Media3Logging.install(debuggable = true)
+        val error = IllegalStateException("Fetching https://MyNas.local/audio?token=secret failed")
+        Media3Log.d("Loader", "Host MyNas.local", error)
+        Media3Log.i("Loader", "From https://MyNas.local/audio", error)
+        Media3Log.w("Loader", "Loading https://MyNas.local/audio failed", error)
+        Media3Log.e("Loader", "Loading https://MyNas.local/audio failed", error)
+        assertEquals(4, logged.entries.size)
+        logged.entries.forEach {
+            assertTrue(it.throwable == null)
+            assertFalse("MyNas" in it.message)
+            assertFalse("secret" in it.message)
+            assertTrue("java.lang.IllegalStateException" in it.message)
+            assertTrue("\tat " in it.message)
+        }
+    }
+
+    @Test
+    fun `Media3 certificate failures log classes only even without recognizable certificate text`() {
+        val log = DiagnosticsLog(DiagnosticsFiles(folder.newFolder("no_backup"), folder.newFolder("cache")))
+        Timber.plant(DiagnosticsFileTree(log))
+        Media3Logging.install(debuggable = false)
+        Media3Log.e("Loader", "Secure source failed", SSLPeerUnverifiedException("PrivateCertificateName rejected"))
+        val written = log.read()
+        assertFalse("PrivateCertificateName" in written)
+        assertTrue("SSLPeerUnverifiedException" in written)
+        assertTrue(logged.entries.all { it.throwable == null && "PrivateCertificateName" !in it.message })
+    }
+
+    @Test
+    fun `ordinary file IO failures keep their frames without their message`() {
+        Media3Logging.install(debuggable = true)
+        Media3Log.e("Loader", "File source failed", java.io.FileNotFoundException("PrivateFileName"))
+        val written = logged.entries.single().message
+        assertFalse("PrivateFileName" in written)
+        assertTrue("java.io.FileNotFoundException" in written)
+        assertTrue("\tat " in written)
+    }
+
+    @Test
+    fun `suppressed and deep certificate failures are sanitized before every Timber tree`() {
+        Media3Logging.install(debuggable = true)
+        val suppressed =
+            RuntimeException("source").apply {
+                addSuppressed(SSLPeerUnverifiedException("SuppressedCertificateName"))
+            }
+        val deep =
+            (1..12).fold<Int, Throwable>(SSLPeerUnverifiedException("DeepCertificateName")) { cause, _ ->
+                RuntimeException("source", cause)
+            }
+        Media3Log.e("Loader", "Secure source failed", suppressed)
+        Media3Log.e("Loader", "Secure source failed", deep)
+        logged.entries.forEach {
+            assertFalse("SuppressedCertificateName" in it.message)
+            assertFalse("DeepCertificateName" in it.message)
+            assertTrue("SSLPeerUnverifiedException" in it.message)
+        }
     }
 
     @Test

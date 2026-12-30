@@ -26,6 +26,7 @@ import org.evoionosp.abstrak.domain.download.model.TrackDownload
 import org.evoionosp.abstrak.domain.download.repository.DownloadRepository
 import org.evoionosp.abstrak.domain.library.model.AudiobookLibrary
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.library.model.LibraryListRefresh
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.domain.library.repository.LibraryRepository
 import org.evoionosp.abstrak.domain.server.ServerReachability
@@ -39,7 +40,7 @@ import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 class FakeLibraryRepository(
     libraries: List<AudiobookLibrary> = emptyList(),
     selectedLibrary: AudiobookLibrary? = null,
-    var refreshResult: DomainResult<Unit> = DomainResult.Success(Unit),
+    var refreshResult: DomainResult<LibraryListRefresh> = DomainResult.Success(LibraryListRefresh.Ready),
     var selectResultOverride: DomainResult<Unit>? = null,
 ) : LibraryRepository {
     val librariesFlow = MutableStateFlow(libraries)
@@ -58,7 +59,7 @@ class FakeLibraryRepository(
     override suspend fun refreshLibraries(
         baseUrl: String,
         accessToken: String,
-    ): DomainResult<Unit> {
+    ): DomainResult<LibraryListRefresh> {
         refreshCallCount++
         onRefresh?.invoke()
         return refreshResult

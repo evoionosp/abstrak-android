@@ -13,13 +13,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
+import androidx.core.graphics.scale
 import androidx.core.graphics.withTranslation
 import coil.decode.DataSource
 import coil.intercept.Interceptor
+import coil.network.HttpException
 import coil.request.ErrorResult
+import coil.request.ImageRequest
 import coil.request.ImageResult
 import coil.request.SuccessResult
 import java.io.IOException
+import java.net.HttpURLConnection
 import kotlin.coroutines.cancellation.CancellationException
 import timber.log.Timber
 
@@ -177,27 +181,49 @@ internal class CoverArtInterceptor(
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                couldNotLoad(model, exception)
+                couldNotLoad(chain.request, model, exception)
                 return generatedResult(chain, model)
             }
         if (result is ErrorResult) {
-            couldNotLoad(model, result.throwable)
+            couldNotLoad(chain.request, model, result.throwable)
             return generatedResult(chain, model)
         }
         reloads.onLoaded(model.url)
         return result
     }
 
-    /** No answer from the server is expected offline or with it out of reach; anything else is worth a warning. */
+    /**
+     * No answer from the server is expected offline or with it out of reach, Not Found for a book without a cover, and
+     * no copy on the device for a request that keeps to it; anything else is worth a warning.
+     */
     private fun couldNotLoad(
+        request: ImageRequest,
         model: CoverArt,
         error: Throwable,
     ) {
-        if (error is IOException) {
-            Timber.d(error, "Loading a cover failed: no answer from the server")
-            reloads.onFailed(model.url)
-        } else {
-            Timber.w(error, "Loading a cover failed")
+        val status = (error as? HttpException)?.response?.code
+        when {
+            error is IOException -> {
+                Timber.d(error, "Loading a cover failed: no answer from the server")
+                reloads.onFailed(model.url)
+            }
+
+            // the HTTP client says 504 itself when it has no copy and mustn't ask the server
+            status != null && !request.networkCachePolicy.readEnabled -> {
+                Timber.d("The device has no copy of a cover")
+            }
+
+            status == HttpURLConnection.HTTP_NOT_FOUND -> {
+                Timber.d("The server has no cover for a book")
+            }
+
+            status != null -> {
+                Timber.w("Loading a cover failed: HTTP %d", status)
+            }
+
+            else -> {
+                Timber.w(error, "Loading a cover failed")
+            }
         }
     }
 
@@ -205,10 +231,24 @@ internal class CoverArtInterceptor(
         chain: Interceptor.Chain,
         model: CoverArt,
     ): ImageResult {
-        val bitmap = generateCoverBitmap(model.title, model.author)
-        val drawable = bitmap.toDrawable(chain.request.context.resources)
-        return SuccessResult(drawable, chain.request, DataSource.MEMORY)
+        val cover = generateCoverBitmap(model.title, model.author)
+        val blurPx = chain.request.parameters.value<Int>(BLUR_PX)
+        val bitmap = if (blurPx == null) cover else cover.shrunkTo(blurPx)
+        return SuccessResult(bitmap.toDrawable(chain.request.context.resources), chain.request, DataSource.MEMORY)
     }
+}
+
+/**
+ * For a request that stretches a few pixels of its cover into a blur: how many, so a cover drawn for it blurs too. Any
+ * other request gets a drawn cover whole, whatever its size: the page's colors are read from all of it.
+ */
+internal const val BLUR_PX = "blur_px"
+
+/** Halved on the way, so all of it counts in the [px] pixels left across. */
+private fun Bitmap.shrunkTo(px: Int): Bitmap {
+    var shrunk = this
+    while (shrunk.width / 2 >= px) shrunk = shrunk.scale(shrunk.width / 2, shrunk.height / 2)
+    return shrunk.scale(px, px)
 }
 
 fun newCoverArtInterceptor(reloads: CoverReloads = CoverReloads()): Interceptor = CoverArtInterceptor(reloads)

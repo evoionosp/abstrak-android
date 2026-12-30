@@ -57,7 +57,10 @@ interface AudiobookRepository {
         accessToken: String,
     ): DomainResult<Unit>
 
-    /** The server's record of the book, null when it has none; the device keeps it when it's the newer. */
+    /**
+     * The server's record, null when it has none; the device keeps the newer place.
+     * A superseded or unapplied answer is a failure, never a place to act on or settle queued saves with.
+     */
     suspend fun fetchProgress(
         baseUrl: String,
         accessToken: String,

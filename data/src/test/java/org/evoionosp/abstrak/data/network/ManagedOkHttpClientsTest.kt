@@ -1,8 +1,10 @@
 package org.evoionosp.abstrak.data.network
 import android.content.Context
+import app.cash.turbine.test
 import dagger.Lazy
 import io.mockk.every
 import io.mockk.mockk
+import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
@@ -151,6 +153,61 @@ class ManagedOkHttpClientsTest {
             .tag(Invocation::class.java, Invocation.of(serviceMethod, arguments.toList()))
             .build()
     }
+
+    @Test
+    fun `a cover that fails after its headers cannot trigger another cover retry`() =
+        runBlocking {
+            MockWebServer().use { server ->
+                val holder = newHolder()
+                val cover = Request.Builder().url(server.url("/api/items/1/cover")).build()
+                reachability.markUnreachable()
+                reachability.answers.test {
+                    server.enqueue(MockResponse())
+                    holder.apiCallFactory
+                        .newCall(cover)
+                        .execute()
+                        .close()
+                    awaitItem()
+                    assertFalse(reachability.isUnreachable())
+
+                    val partial =
+                        MockResponse()
+                            .setBody("an incomplete cover")
+                            .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+                    server.enqueue(partial)
+                    holder.coverCallFactory.newCall(cover).execute().use { response ->
+                        assertTrue(response.isSuccessful)
+                        assertThrows(IOException::class.java) { response.body.bytes() }
+                    }
+                    expectNoEvents()
+                }
+            }
+        }
+
+    @Test
+    fun `a cover that finishes its body after a timeout confirms recovery once`() =
+        runBlocking {
+            MockWebServer().use { server ->
+                val holder = newHolder()
+                val request = Request.Builder().url(server.url("/api/items/1/cover")).build()
+                reachability.answers.test {
+                    server.enqueue(MockResponse().setBody("cover"))
+                    holder.coverCallFactory.newCall(request).execute().use { response ->
+                        reachability.markUnreachable()
+                        assertThrows(ServerOutOfReachException::class.java) { holder.coverCallFactory.newCall(request).execute() }
+                        expectNoEvents()
+                        assertEquals("cover", response.body.string())
+                        awaitItem()
+                        assertFalse(reachability.isUnreachable())
+                    }
+                    server.enqueue(MockResponse().setBody("another cover"))
+                    holder.coverCallFactory.newCall(request).execute().use { response ->
+                        assertEquals("another cover", response.body.string())
+                    }
+                    expectNoEvents()
+                }
+            }
+        }
 
     @Test
     fun `clients carry the headers interceptor`() {

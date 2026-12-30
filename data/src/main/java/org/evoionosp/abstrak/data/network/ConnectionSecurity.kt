@@ -16,6 +16,7 @@ import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509TrustManager
 import okhttp3.OkHttpClient
+import org.evoionosp.abstrak.data.diagnostics.causeClasses
 import timber.log.Timber
 
 @SuppressLint("TrustAllX509TrustManager", "CustomX509TrustManager")
@@ -101,7 +102,7 @@ internal fun <T> readClientCertificate(
             }
         }
     } catch (exception: Exception) {
-        Timber.w(exception, "Reading the client certificate's %s failed", part)
+        Timber.w("Reading the client certificate's %s failed (%s)", part, exception.causeClasses())
         null
     }
 

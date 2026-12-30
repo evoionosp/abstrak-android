@@ -3,6 +3,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import javax.inject.Named
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -51,6 +54,8 @@ class SplashViewModel
         private val connectivityObserver: ConnectivityObserver,
         private val lastBookRestore: LastBookRestore,
         private val nowPlaying: NowPlayingReadiness,
+        @param:Named("application_scope") private val applicationScope: CoroutineScope,
+        @param:Named("main") private val mainDispatcher: CoroutineDispatcher,
     ) : ViewModel() {
         private val actions = InFlightActions<StartupAction>(viewModelScope)
         private val _uiState = MutableStateFlow(SplashUiState())
@@ -89,18 +94,21 @@ class SplashViewModel
                 appSettingsStore.setOfflineMode(false)
                 // connectivity follows the setting a moment later; without a network, try anyway and say so
                 withTimeoutOrNull(OFFLINE_MODE_SETTLE_MILLIS) { connectivityObserver.observe().first { it } }
-                refreshHomeCatalogUseCase(force = false)
+                refreshHomeCatalogUseCase(force = false, askedByUser = true)
             }
         }
 
         fun retryCatalogBootstrap() {
             if (currentSession == null) return
-            runAlone(StartupAction.LOAD_CATALOG) { refreshHomeCatalogUseCase(force = false) }
+            runAlone(StartupAction.LOAD_CATALOG) { refreshHomeCatalogUseCase(force = false, askedByUser = true) }
         }
 
         fun logout() {
-            runAlone(StartupAction.LOG_OUT) {
-                logoutUserUseCase().failures.forEach { Timber.w(it.cause, "Logging out: %s failed", it.step) }
+            if (actions.running.value.isNotEmpty()) return
+            actions.track(StartupAction.LOG_OUT) {
+                applicationScope.launch(mainDispatcher) {
+                    logoutUserUseCase().failures.forEach { Timber.w(it.cause, "Logging out: %s failed", it.step) }
+                }
             }
         }
 

@@ -31,12 +31,13 @@ class ClientCertificateReadTest {
     }
 
     @Test
-    fun `a client certificate that can't be read is a warning with its cause`() {
+    fun `a client certificate that can't be read is a warning with its cause classes`() {
         val error = IllegalStateException("keystore locked")
         assertNull(readClientCertificate<String>("certificate chain") { throw error })
         val warning = logged.entries.single()
         assertEquals(Log.WARN, warning.priority)
-        assertTrue(warning.throwable === error)
+        assertNull(warning.throwable)
+        assertTrue("IllegalStateException" in warning.message)
     }
 
     @Test

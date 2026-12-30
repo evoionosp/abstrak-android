@@ -131,7 +131,7 @@ class TrackDownloadDaoTest {
     fun `markComplete sets the finished fields`() =
         runTest {
             dao.upsert(testTrackDownloadEntity(status = DownloadStatus.DOWNLOADING))
-            assertEquals(1, dao.markComplete("book-1", 0, 100L, 100L, "/root/track_0.mp3", 11L))
+            assertEquals(1, dao.markComplete("book-1", 0, null, 100L, 100L, "/root/track_0.mp3", 11L))
             val row = dao.getTrack("book-1", 0) as TrackDownloadEntity
             assertEquals(DownloadStatus.COMPLETED.name, row.status)
             assertEquals(100L, row.bytesDownloaded)
@@ -140,18 +140,20 @@ class TrackDownloadDaoTest {
         }
 
     @Test
-    fun `markComplete accepts a requeued row but not a failed one`() =
+    fun `markComplete accepts a requeued row but not a failed one, nor one queued anew after a cancel`() =
         runTest {
             dao.upsertAll(
                 listOf(
-                    testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.QUEUED),
-                    testTrackDownloadEntity(trackIndex = 1, status = DownloadStatus.FAILED),
+                    testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.QUEUED, trackIno = "ino-0"),
+                    testTrackDownloadEntity(trackIndex = 1, status = DownloadStatus.FAILED, trackIno = "ino-1"),
+                    testTrackDownloadEntity(trackIndex = 2, status = DownloadStatus.QUEUED),
                 ),
             )
-            assertEquals(1, dao.markComplete("book-1", 0, 100L, 100L, "/root/track_0.mp3", 11L))
-            assertEquals(0, dao.markComplete("book-1", 1, 100L, 100L, "/root/track_1.mp3", 11L))
+            assertEquals(1, dao.markComplete("book-1", 0, "ino-0", 100L, 100L, "/root/track_0.mp3", 11L))
+            assertEquals(0, dao.markComplete("book-1", 1, "ino-1", 100L, 100L, "/root/track_1.mp3", 11L))
+            assertEquals(0, dao.markComplete("book-1", 2, "ino-2", 100L, 100L, "/root/track_2.mp3", 11L))
             assertEquals(
-                listOf("COMPLETED", "FAILED"),
+                listOf("COMPLETED", "FAILED", "QUEUED"),
                 dao.getForBook("book-1").map { it.status },
             )
         }

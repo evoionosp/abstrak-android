@@ -1,7 +1,6 @@
 package org.evoionosp.abstrak.data.download.remote
 import android.util.Log
 import java.io.File
-import java.io.IOException
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -15,6 +14,7 @@ import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
+import org.evoionosp.abstrak.data.network.LocalNetworkAccessException
 import org.evoionosp.abstrak.data.test.CapturingTree
 import org.evoionosp.abstrak.data.test.MockWebServerRule
 import org.junit.Assert.assertEquals
@@ -81,8 +81,8 @@ class RemoteFileDownloaderTest {
                 assertEquals(DownloadOutcome.Failed(DownloadError.Storage), outcome)
                 val warning = logged.entries.single()
                 assertEquals(Log.WARN, warning.priority)
-                assertEquals("A download couldn't be written to storage", warning.message.lines().first())
-                assertTrue(warning.throwable is IOException)
+                assertTrue(warning.message.startsWith("A download couldn't be written to storage (StorageWriteException caused by "))
+                assertNull(warning.throwable)
             } finally {
                 Timber.uproot(logged)
             }
@@ -245,6 +245,52 @@ class RemoteFileDownloaderTest {
         }
 
     @Test
+    fun `discards the old part before reporting validators from a full response`() =
+        runBlocking {
+            destFile.writeText("OLD!!")
+            server.server.enqueue(MockResponse().setBody("NEW").addHeader("ETag", "\"v2\""))
+            val outcome =
+                downloader.download(
+                    url = server.baseUrl() + "file",
+                    destFile = destFile,
+                    accessToken = "tok",
+                    resumeValidators = ResumeValidators("\"v1\"", null),
+                    onProgress = { _, _ -> },
+                    onHeaders = { tag, _ ->
+                        assertEquals("\"v2\"", tag)
+                        assertEquals(0L, destFile.length())
+                    },
+                )
+            assertEquals(DownloadOutcome.Success(3, 3, resumed = false), outcome)
+            assertEquals("NEW", destFile.readText())
+        }
+
+    @Test
+    fun `does not report validators from a rejected range`() =
+        runBlocking {
+            destFile.writeText("HEAD-")
+            server.server.enqueue(
+                MockResponse()
+                    .setResponseCode(206)
+                    .setBody("ABCDE")
+                    .addHeader("Content-Range", "bytes 5-9/10")
+                    .addHeader("ETag", "\"rejected\""),
+            )
+            server.server.enqueue(MockResponse().setBody("FRESH").addHeader("ETag", "\"fresh\""))
+            val seen = mutableListOf<String?>()
+            downloader.download(
+                url = server.baseUrl() + "file",
+                destFile = destFile,
+                accessToken = "tok",
+                resumeValidators = ResumeValidators("\"v1\"", null),
+                onProgress = { _, _ -> },
+                onHeaders = { tag, _ -> seen += tag },
+            )
+            assertEquals(listOf("\"fresh\""), seen)
+            assertEquals("FRESH", destFile.readText())
+        }
+
+    @Test
     fun `restarts when the server ignores range`() =
         runBlocking {
             destFile.writeText("STALE")
@@ -338,19 +384,64 @@ class RemoteFileDownloaderTest {
         }
 
     @Test
+    fun `losing permission before the full request leaves the partial intact`() =
+        runBlocking {
+            destFile.writeText("HEAD-")
+            server.server.enqueue(MockResponse().setResponseCode(416).addHeader("Content-Range", "bytes */5"))
+            val client =
+                OkHttpClient
+                    .Builder()
+                    .addInterceptor { chain ->
+                        if (chain.request().header("Range") == null) throw LocalNetworkAccessException()
+                        chain.proceed(chain.request())
+                    }.build()
+            val outcome =
+                RemoteFileDownloader(client, Dispatchers.IO).download(
+                    url = server.baseUrl() + "file",
+                    destFile = destFile,
+                    accessToken = "tok",
+                    onProgress = { _, _ -> },
+                )
+            assertEquals(DownloadOutcome.Failed(DownloadError.LocalNetworkBlocked), outcome)
+            assertEquals("HEAD-", destFile.readText())
+        }
+
+    @Test
+    fun `a same-length 416 without identity evidence downloads the whole file`() =
+        runBlocking {
+            destFile.writeText("STALE")
+            server.server.enqueue(MockResponse().setResponseCode(416).addHeader("Content-Range", "bytes */5"))
+            server.enqueuePlainText(200, "FRESH")
+            val outcome =
+                downloader.download(
+                    url = server.baseUrl() + "file",
+                    destFile = destFile,
+                    accessToken = "tok",
+                    resumeValidators = ResumeValidators("\"v1\"", null),
+                    onProgress = { _, _ -> },
+                )
+            assertEquals(DownloadOutcome.Success(5L, 5L, resumed = false), outcome)
+            assertEquals("FRESH", destFile.readText())
+            assertEquals("bytes=5-", server.takeRequest().getHeader("Range"))
+            assertNull(server.takeRequest().getHeader("Range"))
+        }
+
+    @Test
     fun `treats matching 416 as already complete`() =
         runBlocking {
             destFile.writeText("DONE!")
             server.server.enqueue(
                 MockResponse()
                     .setResponseCode(416)
-                    .addHeader("Content-Range", "bytes */5"),
+                    .addHeader("Content-Range", "bytes */5")
+                    .addHeader("ETag", "\"same\""),
             )
             val outcome =
                 downloader.download(
                     url = server.baseUrl() + "file",
                     destFile = destFile,
                     accessToken = "tok",
+                    resumeValidators = ResumeValidators("\"same\"", null),
                     onProgress = { _, _ -> },
                 )
             assertEquals(DownloadOutcome.Success(5L, 5L, resumed = true), outcome)

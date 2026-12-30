@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Scale
+import org.evoionosp.abstrak.presentation.ui.image.BLUR_PX
 import org.evoionosp.abstrak.presentation.ui.image.CoverArt
 import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.image.authorizedImageRequest
@@ -69,6 +70,7 @@ internal fun bookCoverBackdropRequest(
     authorizedImageRequest(context, accessToken, cover, round)
         .newBuilder()
         .size(BACKDROP_PX)
+        .setParameter(BLUR_PX, BACKDROP_PX, memoryCacheKey = null)
         // as its cropping image asks for it, so a copy loaded ahead is the one it draws
         .scale(Scale.FILL)
         .memoryCacheKey("backdrop:${cover.url}")

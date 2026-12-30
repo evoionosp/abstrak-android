@@ -153,7 +153,7 @@ class HomeViewModel
                     _uiState.update { it.copy(isRefreshing = true) }
                 }
                 when (val result = refreshHomeCatalogUseCase(force = !silent)) {
-                    is RefreshHomeCatalogResult.Success -> {
+                    RefreshHomeCatalogResult.Success, RefreshHomeCatalogResult.Superseded -> {
                     }
 
                     is RefreshHomeCatalogResult.SessionExpired -> {
@@ -215,7 +215,7 @@ class HomeViewModel
                 CatalogError.CONNECTIVITY_UNAVAILABLE -> R.string.error_network
                 CatalogError.NO_AUDIOBOOK_LIBRARIES -> R.string.home_no_libraries
                 CatalogError.NOT_FOUND -> R.string.error_home_library_select
-                CatalogError.UNKNOWN -> R.string.error_unknown
+                CatalogError.SUPERSEDED, CatalogError.UNKNOWN -> R.string.error_unknown
             }
 
         private companion object {

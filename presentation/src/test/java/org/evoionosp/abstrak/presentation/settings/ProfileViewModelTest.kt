@@ -1,9 +1,12 @@
 package org.evoionosp.abstrak.presentation.settings
 import android.util.Log
+import androidx.lifecycle.viewModelScope
 import app.cash.turbine.test
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -12,6 +15,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import org.evoionosp.abstrak.domain.audiobook.model.LastBook
+import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.bookmark.sync.PendingBookmarksFlusher
 import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.CoverArtCache
@@ -19,6 +24,7 @@ import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.PlayerLogoutHandler
+import org.evoionosp.abstrak.domain.session.SessionChangeLock
 import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.session.usecase.ClearAccountDataUseCase
 import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
@@ -41,6 +47,7 @@ import timber.log.Timber
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProfileViewModelTest {
     private val dispatcher = StandardTestDispatcher()
+    private val applicationScope = CoroutineScope(dispatcher)
 
     @Before
     fun setUp() {
@@ -49,6 +56,7 @@ class ProfileViewModelTest {
 
     @After
     fun tearDown() {
+        applicationScope.cancel()
         Dispatchers.resetMain()
     }
 
@@ -164,10 +172,51 @@ class ProfileViewModelTest {
             assertEquals(1, invocations)
         }
 
+    @Test
+    fun `logout finishes cleanup and delivers completion after the profile is destroyed`() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            val cleaning = CompletableDeferred<Unit>()
+            val store = FakeSessionStore(signedInSession())
+            val lastBook =
+                FakeLastBookStore(
+                    LastBook(
+                        signedInSession().accountKey,
+                        "library",
+                        "book",
+                        PlaybackProgress(10.0, 100.0, false, 1L),
+                    ),
+                )
+            val snackbar = SnackbarController()
+            val viewModel =
+                viewModel(
+                    store,
+                    snackbar = snackbar,
+                    downloadStore =
+                        DownloadStore {
+                            cleaning.complete(Unit)
+                            gate.await()
+                        },
+                    lastBookStore = lastBook,
+                )
+            viewModel.logout()
+            cleaning.await()
+            assertNull(store.session.first())
+            viewModel.viewModelScope.cancel()
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertNull(store.dataOwner())
+            assertNull(lastBook.lastBook)
+            assertEquals(1, snackbar.clears.value)
+            viewModel.loggedOut.test { awaitItem() }
+        }
+
     private fun viewModel(
         sessionStore: SessionStore,
         playerLogoutHandler: PlayerLogoutHandler = PlayerLogoutHandler { },
         snackbar: SnackbarController = SnackbarController(),
+        downloadStore: DownloadStore = DownloadStore { },
+        lastBookStore: FakeLastBookStore = FakeLastBookStore(),
     ) = ProfileViewModel(
         observeSessionUseCase = ObserveSessionUseCase(sessionStore),
         logoutUserUseCase =
@@ -175,16 +224,19 @@ class ProfileViewModelTest {
                 playerLogoutHandler = playerLogoutHandler,
                 sessionStore = sessionStore,
                 pendingBookmarksFlusher = PendingBookmarksFlusher { },
+                sessionChangeLock = SessionChangeLock(),
                 clearAccountData =
                     ClearAccountDataUseCase(
-                        DownloadStore { },
+                        downloadStore,
                         CoverArtCache { },
                         LocalCatalogCleaner { },
                         AccountDataLock(),
-                        FakeLastBookStore(),
+                        lastBookStore,
                     ),
             ),
         snackbar = snackbar,
+        applicationScope = applicationScope,
+        mainDispatcher = dispatcher,
     )
 
     private fun signedInSession() =

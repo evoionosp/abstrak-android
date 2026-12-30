@@ -26,7 +26,13 @@ class CatalogRefreshTracker
             state.update { it.copy(running = it.running + 1) }
             var finished: FinishedRefresh? = null
             try {
-                return refresh().also { finished = FinishedRefresh(signInKey, it) }
+                return refresh().also {
+                    if (it !=
+                        RefreshHomeCatalogResult.Superseded
+                    ) {
+                        finished = FinishedRefresh(signInKey, it)
+                    }
+                }
             } finally {
                 state.update { it.copy(running = it.running - 1, last = finished ?: it.last) }
             }

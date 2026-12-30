@@ -33,6 +33,9 @@ import org.evoionosp.abstrak.domain.download.model.DownloadedBook
 import org.evoionosp.abstrak.domain.download.model.StorageUsage
 import org.evoionosp.abstrak.domain.download.model.TrackDownload
 import org.evoionosp.abstrak.domain.download.repository.DownloadRepository
+import org.evoionosp.abstrak.domain.server.localnetwork.LocalNetworkAccess
+import org.evoionosp.abstrak.domain.session.AccountDataLock
+import org.evoionosp.abstrak.domain.session.SessionStore
 import timber.log.Timber
 
 @Singleton
@@ -44,6 +47,8 @@ class DownloadRepositoryImpl
         private val fileStore: DownloadFileStore,
         private val storageMeter: StorageMeter,
         private val scheduler: DownloadWorkScheduler,
+        private val sessionStore: SessionStore,
+        private val accountDataLock: AccountDataLock,
         @Named("io") private val ioDispatcher: CoroutineDispatcher,
         @Named("application_scope") private val applicationScope: CoroutineScope,
     ) : DownloadRepository {
@@ -101,31 +106,38 @@ class DownloadRepositoryImpl
             wifiOnly: Boolean,
         ) {
             if (trackIndexes.isEmpty()) return
+            val owner = sessionStore.dataOwner() ?: return
             withContext(ioDispatcher) {
-                val rows = trackDownloadDao.getForBook(audiobookId)
-                val usable = rows.filter { isUsable(it) }.map { it.trackIndex }.toSet()
-                val fresh = trackIndexes.filter { it !in usable }
-                if (fresh.isEmpty()) return@withContext
-                // a download that can't play any more (gone, unreadable, or replaced on the server) starts over
-                rows
-                    .filter { it.status == DownloadStatus.COMPLETED.name && it.trackIndex in fresh }
-                    .forEach { trackDownloadDao.deleteTrack(it.audiobookId, it.trackIndex) }
-                trackDownloadDao.insertIgnore(
-                    fresh.map { queuedRow(audiobookId, it, wifiOnly, now()) },
-                )
-                trackDownloadDao.requeueTracks(audiobookId, fresh, wifiOnly, now())
-                if (!wifiOnly && rows.any { it.wifiOnly && it.isActive }) {
-                    trackDownloadDao.allowAnyNetwork(audiobookId, now())
-                    val active = trackDownloadDao.getForBook(audiobookId).filter { it.isActive }
-                    scheduler.allowAnyNetwork(audiobookId, active.map { it.trackIndex })
+                accountDataLock.withLock {
+                    if (sessionStore.dataOwner() != owner) return@withLock
+                    val rows = trackDownloadDao.getForBook(audiobookId)
+                    val usable = rows.filter { isUsable(it) }.map { it.trackIndex }.toSet()
+                    val fresh = trackIndexes.filter { it !in usable }
+                    if (fresh.isEmpty()) return@withLock
+                    // a download that can't play any more (gone, unreadable, or replaced on the server) starts over
+                    rows
+                        .filter { it.status == DownloadStatus.COMPLETED.name && it.trackIndex in fresh }
+                        .forEach { trackDownloadDao.deleteTrack(it.audiobookId, it.trackIndex) }
+                    trackDownloadDao.insertIgnore(
+                        fresh.map { queuedRow(audiobookId, it, wifiOnly, now()) },
+                    )
+                    trackDownloadDao.requeueTracks(audiobookId, fresh, wifiOnly, now())
+                    if (!wifiOnly && rows.any { it.wifiOnly && it.isActive }) {
+                        trackDownloadDao.allowAnyNetwork(audiobookId, now())
+                        val active = trackDownloadDao.getForBook(audiobookId).filter { it.isActive }
+                        if (sessionStore.dataOwner() != owner) return@withLock
+                        scheduler.resumeBook(audiobookId, active.map { it.trackIndex }, wifiOnly = false, owner)
+                    } else {
+                        if (sessionStore.dataOwner() != owner) return@withLock
+                        scheduler.scheduleBook(audiobookId, fresh, wifiOnly, owner)
+                    }
+                    Timber.i(
+                        "Downloads queued: tracks %s of %s%s",
+                        fresh,
+                        audiobookId,
+                        if (wifiOnly) ", on Wi-Fi only" else "",
+                    )
                 }
-                scheduler.scheduleBook(audiobookId, fresh, wifiOnly)
-                Timber.i(
-                    "Downloads queued: tracks %s of %s%s",
-                    fresh,
-                    audiobookId,
-                    if (wifiOnly) ", on Wi-Fi only" else "",
-                )
             }
         }
 
@@ -173,9 +185,18 @@ class DownloadRepositoryImpl
             trackIndex: Int,
         ) {
             withContext(ioDispatcher) {
+                val owner = sessionStore.dataOwner()
                 fileStore.deleteTrackFiles(audiobookId, trackIndex)
                 trackDownloadDao.deleteTrack(audiobookId, trackIndex)
-                rescheduleActive(audiobookId)
+                if (owner !=
+                    null
+                ) {
+                    scheduleRecovery(
+                        owner,
+                        audiobookId,
+                        trackDownloadDao.getForBook(audiobookId).filter { it.isActive },
+                    )
+                }
                 Timber.i("Download deleted: track %d of %s", trackIndex, audiobookId)
             }
         }
@@ -242,13 +263,50 @@ class DownloadRepositoryImpl
 
         override suspend fun resumeDownloads() {
             withContext(ioDispatcher) {
-                trackDownloadDao
-                    .getAll()
-                    .filter { it.isActive }
-                    .map { it.audiobookId }
-                    .distinct()
-                    .forEach { rescheduleActive(it) }
+                val owner = sessionStore.dataOwner() ?: return@withContext
+                trackDownloadDao.getAll().filter { it.isActive }.groupBy { it.audiobookId }.forEach { (book, tracks) ->
+                    scheduleRecovery(owner, book, tracks)
+                }
             }
+        }
+
+        suspend fun resumeDownloads(
+            audiobookId: String,
+            trackIndexes: List<Int>,
+            accountKey: String,
+        ) {
+            withContext(ioDispatcher) {
+                if (sessionStore.dataOwner() != accountKey) return@withContext
+                val denied = trackIndexes.toSet()
+                scheduleRecovery(
+                    accountKey,
+                    audiobookId,
+                    trackDownloadDao.getForBook(audiobookId).filter {
+                        it.isActive &&
+                            it.trackIndex in denied
+                    },
+                )
+            }
+        }
+
+        suspend fun followLocalNetworkDownloads(
+            access: LocalNetworkAccess,
+            offline: Flow<Boolean>,
+        ) {
+            val signIn = sessionStore.session.map { it?.signInKey }.distinctUntilChanged()
+            var previousSignIn: String? = null
+            var wasGranted = false
+            var wasOffline = true
+            combine(signIn, access.granted, offline) { key, granted, isOffline -> Triple(key, granted, isOffline) }
+                .collect { (key, granted, isOffline) ->
+                    val shouldResume =
+                        key != null && !isOffline &&
+                            (key != previousSignIn || wasOffline || (granted && !wasGranted))
+                    previousSignIn = key
+                    wasGranted = granted
+                    wasOffline = isOffline
+                    if (shouldResume) resumeDownloads()
+                }
         }
 
         private suspend fun deleteRowsFirst(
@@ -277,14 +335,18 @@ class DownloadRepositoryImpl
             }
         }
 
-        private suspend fun rescheduleActive(audiobookId: String) {
-            val active = trackDownloadDao.getForBook(audiobookId).filter { it.isActive }
-            if (active.isEmpty()) return
-            scheduler.scheduleBook(
-                audiobookId = audiobookId,
-                trackIndexes = active.map { it.trackIndex },
-                wifiOnly = active.any { it.wifiOnly },
-            )
+        private suspend fun scheduleRecovery(
+            accountKey: String,
+            audiobookId: String,
+            tracks: List<TrackDownloadEntity>,
+        ) {
+            tracks.groupBy { it.wifiOnly }.forEach { (wifiOnly, batch) ->
+                accountDataLock.withLock {
+                    if (sessionStore.dataOwner() == accountKey) {
+                        scheduler.resumeBook(audiobookId, batch.map { it.trackIndex }, wifiOnly, accountKey)
+                    }
+                }
+            }
         }
 
         override suspend fun usableTrackIndexes(audiobookId: String): Set<Int> =
@@ -301,13 +363,13 @@ class DownloadRepositoryImpl
             row.isUsable(audiobookDetailDao.getTrackRemoteUrl(row.audiobookId, row.trackIndex))
 
         private fun TrackDownloadEntity.isUsable(catalogRemoteUrl: String?): Boolean =
-            status == DownloadStatus.COMPLETED.name && isPlayableDownload(localPath) &&
-                !isStaleIdentity(catalogRemoteUrl)
+            status == DownloadStatus.COMPLETED.name && catalogRemoteUrl != null &&
+                isPlayableDownload(localPath) && !isStaleIdentity(catalogRemoteUrl)
 
         /** Downloaded from a file the server has since replaced (its ino in the track's URL changed). */
-        private fun TrackDownloadEntity.isStaleIdentity(catalogRemoteUrl: String?): Boolean {
+        private fun TrackDownloadEntity.isStaleIdentity(catalogRemoteUrl: String): Boolean {
             val stored = trackIno ?: return false
-            val catalogIno = catalogRemoteUrl?.let(::inoFromUrl) ?: return false
+            val catalogIno = inoFromUrl(catalogRemoteUrl) ?: return false
             return stored != catalogIno
         }
 

@@ -8,6 +8,7 @@ import org.evoionosp.abstrak.data.test.FakeDownloadWorkScheduler
 import org.evoionosp.abstrak.data.test.TestDatabase
 import org.evoionosp.abstrak.data.test.testTrackDownloadEntity
 import org.evoionosp.abstrak.domain.download.model.DownloadStatus
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -37,6 +38,7 @@ class DownloadStoreImplTest {
                 trackDownloadDao = database.trackDownloadDao(),
                 fileStore = DownloadFileStore(tempDir.root),
                 scheduler = scheduler,
+                accountDataLock = AccountDataLock(),
                 ioDispatcher = Dispatchers.Unconfined,
             )
     }

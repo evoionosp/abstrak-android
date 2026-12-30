@@ -22,9 +22,9 @@ import org.evoionosp.abstrak.domain.server.localnetwork.LocalNetworkAccess
 import org.evoionosp.abstrak.presentation.ui.image.CoverReloads
 
 /**
- * Loads again the covers that couldn't load ([CoverReloads]) once the server may be in reach: any answer from it after
- * they failed, a refresh's included, the network coming back (offline mode turned off included), or local network
- * access granted; and, while the app is on screen, a minute out of reach that runs out with no answer. A burst of
+ * Loads again the covers that couldn't load ([CoverReloads]) on a non-cover answer, a cover that finishes and
+ * confirms the server is back in reach, the network coming back (offline mode turned off included), or local network
+ * access granted; and, while the app is on screen, the outage's retry deadline if none of those came. A burst of
  * them reloads the covers once.
  */
 @Singleton
@@ -56,15 +56,15 @@ class CoverReloadCoordinator
                 ).conflate()
                     .collect {
                         reloads.reloadFailed()
-                        // the answers of a burst, the reloaded covers' own included, are one
+                        // the answers of a burst are one
                         delay(SETTLE_MILLIS)
                     }
             }
         }
 
         /**
-         * Each minute out of reach that ran out with no answer, while the app is on screen: one that ran out while it
-         * wasn't counts once it's back on screen, unless the server is out of reach again by then.
+         * An outage's cover retry deadline, while the app is on screen: one that passed while it wasn't counts once
+         * it's back on screen, unless the server is out of reach again by then.
          */
         private fun lapsesOnScreen(lifecycle: Lifecycle): Flow<Unit> =
             channelFlow {

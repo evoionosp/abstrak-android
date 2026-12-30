@@ -85,6 +85,7 @@ import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.PlayerLogoutHandler
+import org.evoionosp.abstrak.domain.session.SessionChangeLock
 import org.evoionosp.abstrak.domain.session.usecase.ClearAccountDataUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
@@ -726,6 +727,7 @@ class FirstFrameTest {
                 playerLogoutHandler = PlayerLogoutHandler { },
                 sessionStore = sessions,
                 pendingBookmarksFlusher = PendingBookmarksFlusher { },
+                sessionChangeLock = SessionChangeLock(),
                 clearAccountData =
                     ClearAccountDataUseCase(
                         DownloadStore { },
@@ -758,6 +760,8 @@ class FirstFrameTest {
         connectivityObserver = connectivity,
         lastBookRestore = lastBook,
         nowPlaying = nowPlaying,
+        applicationScope = background,
+        mainDispatcher = Dispatchers.Main.immediate,
     ).also { it.onThemeLoaded() }
 
     /** Whether the mini player can draw [playback]'s book in full, as the app has it. */
@@ -840,6 +844,9 @@ class FirstFrameTest {
         readiness = readiness,
         localNetworkPrompt = LocalNetworkPrompt(SnackbarController(), FakeLocalNetworkAccess()),
         appScope = background,
+        mainDispatcher = Dispatchers.Main.immediate,
+        observeSession = ObserveSessionUseCase(sessions),
+        accountDataLock = AccountDataLock(),
     )
 
     private fun homeViewModel(

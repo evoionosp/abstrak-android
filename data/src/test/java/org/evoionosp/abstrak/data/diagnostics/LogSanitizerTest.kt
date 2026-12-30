@@ -1,6 +1,8 @@
 package org.evoionosp.abstrak.data.diagnostics
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LogSanitizerTest {
@@ -81,8 +83,18 @@ class LogSanitizerTest {
         val sanitized = LogSanitizer.sanitize(message)
         listOf("abs.example.com", "books.example.net", "abs.home.arpa").forEach { assertFalse(it in sanitized) }
         assertEquals(
-            "javax.net.ssl.SSLPeerUnverifiedException: Hostname <server> not verified:",
+            "javax.net.ssl.SSLPeerUnverifiedException",
             sanitized.lines().first(),
+        )
+    }
+
+    @Test
+    fun `mixed-case hosts are removed without changing exception and package names`() {
+        assertEquals("Failed at <server> and <server>", LogSanitizer.sanitize("Failed at MyNas.local and HomeNAS.example.org"))
+        assertEquals("Failed at <server>", LogSanitizer.sanitize("Failed at MyNas.LOCAL"))
+        assertEquals(
+            "java.net.UnknownHostException caused by javax.net.ssl.SSLPeerUnverifiedException",
+            LogSanitizer.sanitize("java.net.UnknownHostException caused by javax.net.ssl.SSLPeerUnverifiedException"),
         )
     }
 
@@ -131,6 +143,72 @@ class LogSanitizerTest {
     }
 
     @Test
+    fun `network traces keep causes, suppressed failures and frames without exception messages`() {
+        val error = IOException("PrivateOuter", IllegalStateException("PrivateCause"))
+        error.addSuppressed(IOException("PrivateSuppressed"))
+        val written = LogSanitizer.sanitize("Loading failed", error)
+        listOf("PrivateOuter", "PrivateCause", "PrivateSuppressed").forEach { assertFalse(it in written) }
+        assertTrue("java.io.IOException" in written)
+        assertTrue("Caused by: java.lang.IllegalStateException" in written)
+        assertTrue("Suppressed: java.io.IOException" in written)
+        assertTrue("\tat " in written)
+    }
+
+    @Test
+    fun `certificate redaction preserves class names, package declarations and unrelated counters`() {
+        listOf(
+            "com.Example.Local",
+            "com.Example.local",
+            "package com.example.local",
+            "C=2, payload size 44",
+            "CN=2, payload size 44",
+        ).forEach {
+            assertEquals(it, LogSanitizer.sanitize(it))
+        }
+    }
+
+    @Test
+    fun `text-only records cover LAN names, trailing dots, small ports and IPv6 variants`() {
+        listOf("MyNas.lan", "MyNas.local.", "homeNAS:7", "[::]:443", "::ffff:192.0.2.1").forEach {
+            val written = LogSanitizer.sanitize(it)
+            assertTrue(it, "<server>" in written)
+            assertFalse(it, "MyNas" in written || "homeNAS" in written || "192.0.2.1" in written || ":443" in written)
+        }
+        assertEquals("<certificate>", LogSanitizer.sanitize("CN = homeNAS, O = Family"))
+    }
+
+    @Test
+    fun `slash-separated certificate subjects are private without hiding counters`() {
+        listOf("CN=homeNAS/O=Family", "CN = homeNAS/O = Family", "/CN=homeNAS/O=Family").forEach {
+            val written = LogSanitizer.sanitize(it)
+            assertFalse("homeNAS" in written)
+            assertFalse("Family" in written)
+        }
+        assertEquals("C=2, payload size 44", LogSanitizer.sanitize("C=2, payload size 44"))
+    }
+
+    @Test
+    fun `a cause added after graph inspection cannot expose uninspected messages`() {
+        val error =
+            object : RuntimeException("source") {
+                private var reads = 0
+                override val cause: Throwable?
+                    get() = if (reads++ == 0) null else IOException("LatePrivateName")
+            }
+        val written = LogSanitizer.sanitize("Loading failed", error)
+        assertFalse("LatePrivateName" in written)
+        assertTrue("RuntimeException" in written || error.javaClass.name in written)
+    }
+
+    @Test
+    fun `indented certificate fields keep context without hiding later counters`() {
+        val written = LogSanitizer.sanitize("DN:\n  O = Family\n  C = US\nC=2, payload size 44")
+        assertFalse("Family" in written)
+        assertFalse("US" in written)
+        assertTrue("C=2, payload size 44" in written)
+    }
+
+    @Test
     fun `what helps find a bug stays`() {
         listOf(
             "Saving progress for li_8f2a1c failed with HTTP 502",
@@ -140,6 +218,7 @@ class LogSanitizerTest {
             "androidx.media3.datasource.HttpDataSource${'$'}InvalidResponseCodeException: Response code: 404",
             "Playback stopped: ERROR_CODE_IO_NETWORK_CONNECTION_FAILED",
             "Abstrak 0.1.1-foss-release (101) on Android 14 (API 34)",
+            "ExoPlayerImpl.release and org.evoionosp.abstrak.playback.PlaybackEventLog.onPlayerError",
             "java.io.FileNotFoundException: /data/user/0/org.evoionosp.abstrak/files/downloads/li_1/0.mp3: open failed: ENOENT",
             "\tat androidx.media3.exoplayer.ExoPlayerImplInternal.handleMessage(ExoPlayerImplInternal.java:712)",
             "\tat java.base/java.lang.Thread.run(Thread.java:1583)",

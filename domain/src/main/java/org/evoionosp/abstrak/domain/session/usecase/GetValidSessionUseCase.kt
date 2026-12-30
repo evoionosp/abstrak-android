@@ -17,20 +17,22 @@ class GetValidSessionUseCase
          * ended it, or another sign-in replaced it meanwhile: the caller's work must not go out as the next sign-in.
          */
         suspend operator fun invoke(): LoginSession? {
-            val session = sessionStore.session.first() ?: return null
-            if (!session.isAccessTokenExpired(nowEpochSeconds())) return session
-            return when (
-                val result =
-                    sessionRefreshCoordinator.refresh(
-                        staleAccessToken = session.accessToken,
-                    )
-            ) {
+            val session = current() ?: return null
+            return when (val result = refresh(session)) {
                 is TokenRefreshResult.Refreshed -> result.session
-                TokenRefreshResult.LoggedOut -> null
-                TokenRefreshResult.Retryable -> session
-                TokenRefreshResult.Superseded -> null
+                TokenRefreshResult.LoggedOut, TokenRefreshResult.Superseded -> null
+                TokenRefreshResult.Retryable, TokenRefreshResult.Unreachable -> session
             }
         }
+
+        internal suspend fun current(): LoginSession? = sessionStore.session.first()
+
+        internal suspend fun refresh(session: LoginSession): TokenRefreshResult =
+            if (session.isAccessTokenExpired(nowEpochSeconds())) {
+                sessionRefreshCoordinator.refresh(staleAccessToken = session.accessToken)
+            } else {
+                TokenRefreshResult.Refreshed(session)
+            }
 
         private fun nowEpochSeconds(): Long = System.currentTimeMillis() / 1000
     }

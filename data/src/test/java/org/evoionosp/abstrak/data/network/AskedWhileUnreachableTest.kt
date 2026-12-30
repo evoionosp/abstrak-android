@@ -23,6 +23,7 @@ import org.evoionosp.abstrak.data.test.TestDatabase
 import org.evoionosp.abstrak.data.test.openLocalNetworkGate
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.library.model.LibraryListRefresh
 import org.evoionosp.abstrak.domain.server.AskedByUser
 import org.evoionosp.abstrak.domain.session.SessionOwnership
 import org.evoionosp.abstrak.domain.time.WallClock
@@ -121,7 +122,7 @@ class AskedWhileUnreachableTest {
     fun `a pull to refresh against a server that answers succeeds, and the server is in reach again`() {
         serverRule.enqueueJson(200, """{"libraries": [{"id": "lib1", "name": "Audiobooks", "displayOrder": 1, "mediaType": "book"}]}""")
         val (result, _) = timed { AskedByUser.run { libraries.refreshLibraries(serverRule.baseUrl(), "token") } }
-        assertEquals(DomainResult.Success(Unit), result)
+        assertEquals(DomainResult.Success(LibraryListRefresh.Ready), result)
         assertFalse(reachability.isUnreachable())
     }
 

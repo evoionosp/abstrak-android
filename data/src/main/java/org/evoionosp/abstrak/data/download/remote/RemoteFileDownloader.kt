@@ -17,6 +17,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Request
 import okhttp3.Response
+import org.evoionosp.abstrak.data.diagnostics.causeClasses
+import org.evoionosp.abstrak.data.network.LocalNetworkAccessException
 import timber.log.Timber
 
 sealed interface DownloadOutcome {
@@ -39,6 +41,8 @@ sealed interface DownloadError {
     data class Http(
         val code: Int,
     ) : DownloadError
+
+    data object LocalNetworkBlocked : DownloadError
 
     data object Network : DownloadError
 
@@ -79,7 +83,6 @@ class RemoteFileDownloader
                         onHeaders = onHeaders,
                     )
                 if (first != null) return@withContext first
-                destFile.delete()
                 fetch(
                     url = url,
                     destFile = destFile,
@@ -105,7 +108,7 @@ class RemoteFileDownloader
                     buildRequest(url, accessToken, resumeFrom, resumeValidators)
                 } catch (exception: IllegalArgumentException) {
                     currentCoroutineContext().ensureActive()
-                    Timber.e(exception, "A download's request can't be built")
+                    Timber.e("A download's request can't be built (%s)", exception.causeClasses())
                     return DownloadOutcome.Failed(DownloadError.Network)
                 }
             val call = httpClient.newCall(request)
@@ -114,9 +117,12 @@ class RemoteFileDownloader
                     executeCancellable(call)
                 } catch (exception: CancellationException) {
                     throw exception
+                } catch (exception: LocalNetworkAccessException) {
+                    currentCoroutineContext().ensureActive()
+                    return DownloadOutcome.Failed(DownloadError.LocalNetworkBlocked)
                 } catch (exception: IOException) {
                     currentCoroutineContext().ensureActive()
-                    Timber.d(exception, "A download failed to connect")
+                    Timber.d("A download failed to connect (%s)", exception.causeClasses())
                     return DownloadOutcome.Failed(DownloadError.Network)
                 }
             return response.use { answered ->
@@ -131,7 +137,9 @@ class RemoteFileDownloader
                         }
                     try {
                         if (answered.code == RANGE_NOT_SATISFIABLE && resumeFrom > 0) {
-                            return@coroutineScope if (answered.rangeCompleteSize() == resumeFrom) {
+                            return@coroutineScope if (answered.rangeCompleteSize() == resumeFrom &&
+                                matchesIfRange(resumeValidators, answered)
+                            ) {
                                 onProgress(resumeFrom, resumeFrom)
                                 DownloadOutcome.Success(resumeFrom, resumeFrom, resumed = true)
                             } else {
@@ -141,17 +149,22 @@ class RemoteFileDownloader
                         if (!answered.isSuccessful) {
                             return@coroutineScope DownloadOutcome.Failed(answered.toError())
                         }
-                        onHeaders(answered.header(ETAG_HEADER), answered.header(LAST_MODIFIED_HEADER))
-                        val resuming = answered.code == PARTIAL_CONTENT && resumeFrom > 0
-                        if (resuming && answered.rangeStart() != resumeFrom) {
+                        val partial = answered.code == PARTIAL_CONTENT
+                        if (partial && answered.rangeStart() != resumeFrom) {
                             return@coroutineScope null
                         }
+                        val resuming = partial && resumeFrom > 0
                         // A server ignoring If-Range would splice two versions of a changed file: start over instead.
                         if (resuming && contradicts(resumeValidators, answered)) {
                             return@coroutineScope null
                         }
-                        if (!resuming && resumeFrom > 0) {
-                            destFile.delete()
+                        if (!resuming && !discardPartial(destFile)) {
+                            return@coroutineScope DownloadOutcome.Failed(DownloadError.Storage)
+                        }
+                        if (resuming) {
+                            onHeaders(resumeValidators?.etag, resumeValidators?.lastModified)
+                        } else {
+                            onHeaders(answered.header(ETAG_HEADER), answered.header(LAST_MODIFIED_HEADER))
                         }
                         val startOffset = if (resuming) resumeFrom else 0L
                         val total = answered.totalBytes(startOffset)
@@ -188,17 +201,23 @@ class RemoteFileDownloader
                         throw exception
                     } catch (exception: StorageWriteException) {
                         currentCoroutineContext().ensureActive()
-                        Timber.w(exception.cause, "A download couldn't be written to storage")
+                        Timber.w("A download couldn't be written to storage (%s)", exception.causeClasses())
                         return@coroutineScope DownloadOutcome.Failed(DownloadError.Storage)
                     } catch (exception: IOException) {
                         currentCoroutineContext().ensureActive()
-                        Timber.d(exception, "A download was cut off")
+                        Timber.d("A download was cut off (%s)", exception.causeClasses())
                         return@coroutineScope DownloadOutcome.Failed(DownloadError.Network)
                     } finally {
                         watchdog.cancel()
                     }
                 }
             }
+        }
+
+        private fun discardPartial(file: File): Boolean {
+            if (file.delete() || !file.exists()) return true
+            Timber.w("A download's incompatible partial file couldn't be removed")
+            return false
         }
 
         private fun buildRequest(
@@ -230,6 +249,20 @@ class RemoteFileDownloader
             val storedModified = stored?.lastModified?.takeIf { it.isNotBlank() }
             val modified = response.header(LAST_MODIFIED_HEADER)?.takeIf { it.isNotBlank() }
             return storedModified != null && modified != null && storedModified != modified
+        }
+
+        private fun matchesIfRange(
+            stored: ResumeValidators?,
+            response: Response,
+        ): Boolean {
+            val validator = ifRangeValue(stored) ?: return false
+            val header =
+                if (stored?.etag?.takeUnless { it.startsWith(WEAK_ETAG_PREFIX) } == validator) {
+                    ETAG_HEADER
+                } else {
+                    LAST_MODIFIED_HEADER
+                }
+            return response.header(header) == validator && !contradicts(stored, response)
         }
 
         private fun ifRangeValue(validators: ResumeValidators?): String? {

@@ -5,10 +5,8 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,8 +20,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -35,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isFinite
 import androidx.compose.ui.unit.sp
 import kotlin.math.min
+import kotlin.math.roundToInt
 import org.evoionosp.abstrak.presentation.designsystem.component.text.rememberSharedLabelSize
 
 /**
@@ -72,21 +72,22 @@ internal fun <T> ConnectedChoiceButtons(
                         ConnectedChoiceButtonsDefaults.MinLabelFontSize,
                     ),
             )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-        ) {
-            options.forEachIndexed { index, option ->
-                val checked = option == selected
-                val weight by animateFloatAsState(
-                    targetValue = if (checked) ConnectedChoiceButtonsDefaults.SELECTED_WEIGHT else 1f,
-                    animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        val weightSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+        val weights =
+            options.map { option ->
+                animateFloatAsState(
+                    targetValue = if (option == selected) ConnectedChoiceButtonsDefaults.SELECTED_WEIGHT else 1f,
+                    animationSpec = weightSpec,
                     label = "choiceWeight",
                 )
+            }
+        ChoiceButtonRow(weights) {
+            options.forEachIndexed { index, option ->
+                val checked = option == selected
                 ToggleButton(
                     checked = checked,
                     onCheckedChange = { onSelect(option) },
-                    modifier = Modifier.weight(weight).semantics { role = Role.RadioButton },
+                    modifier = Modifier.semantics { role = Role.RadioButton },
                     enabled = enabled,
                     shapes =
                         when (index) {
@@ -113,6 +114,53 @@ internal fun <T> ConnectedChoiceButtons(
                     }
                     Text(text = labels[index], style = labelStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ChoiceButtonRow(
+    weights: List<State<Float>>,
+    content: @Composable () -> Unit,
+) {
+    Layout(content = content, modifier = Modifier.fillMaxWidth()) { measurables, constraints ->
+        val count = measurables.size
+        val gapCount = (count - 1).coerceAtLeast(0)
+        val preferredGap = ButtonGroupDefaults.ConnectedSpaceBetween.roundToPx()
+        val gap =
+            if (constraints.hasBoundedWidth && gapCount > 0) {
+                preferredGap.coerceAtMost(constraints.maxWidth / gapCount)
+            } else {
+                preferredGap
+            }
+        val totalGaps = gap * gapCount
+        val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val placeables =
+            if (constraints.hasBoundedWidth && count > 0) {
+                val space = (constraints.maxWidth - totalGaps).coerceAtLeast(0)
+                val currentWeights = weights.map { it.value }
+                val totalWeight = currentWeights.sum()
+                var placedWeight = 0f
+                var previousEnd = 0
+                measurables.mapIndexed { index, measurable ->
+                    placedWeight += currentWeights[index]
+                    val end = if (index == count - 1) space else (space * placedWeight / totalWeight).roundToInt()
+                    val width = end - previousEnd
+                    previousEnd = end
+                    measurable.measure(childConstraints.copy(minWidth = width, maxWidth = width))
+                }
+            } else {
+                measurables.map { it.measure(childConstraints) }
+            }
+        val width = (placeables.sumOf { it.width } + totalGaps).coerceIn(constraints.minWidth, constraints.maxWidth)
+        val height = (placeables.maxOfOrNull { it.height } ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(width, height) {
+            var x = 0
+            placeables.forEach { button ->
+                button.placeRelative(x, 0)
+                x += button.width + gap
             }
         }
     }
