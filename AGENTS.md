@@ -387,7 +387,7 @@ Gradle enforces these edges. Never add another.
   every text size, as icons do (`ProvideDefaultFontScale`); TalkBack still reads it. Labels and text to read always
   follow the text size.
 - Keep the math behind gestures and morphs in pure functions with unit tests (for example
-  `sheetMorphGeometry`, `toNowPlayingUiState`).
+  `sheetMorphGeometry`, `nowPlayingUiState`).
 
 ### Strings, formatting and accessibility
 
