@@ -42,7 +42,7 @@ class SearchAudiobooksUseCase
                 ::Pair,
             ).distinctUntilChanged()
                 .flatMapLatest { (allLibraries, libraries) ->
-                    val libraryNames = libraries.associate { it.id to it.name }
+                    val librariesById = libraries.associateBy { it.id }
                     val selectedLibraryId = libraries.firstOrNull { it.isSelected }?.id
                     val books =
                         when {
@@ -52,7 +52,7 @@ class SearchAudiobooksUseCase
                         }
                     books.map { catalog ->
                         catalog.mapNotNull { book ->
-                            libraryNames[book.libraryId]?.let { name -> SearchableBook(book, name) }
+                            librariesById[book.libraryId]?.let { library -> SearchableBook(book, library.name) }
                         }
                     }
                 }
@@ -62,6 +62,7 @@ class SearchAudiobooksUseCase
                 .sortedWith(
                     compareBy(
                         { !query.matchesTitle(it.title) },
+                        { it.title.isEmpty() },
                         { it.title },
                         { it.libraryName },
                         { it.audiobook.id },
@@ -70,9 +71,9 @@ class SearchAudiobooksUseCase
 
         private class SearchableBook(
             val audiobook: Audiobook,
-            val libraryName: String,
+            val libraryName: String?,
         ) {
-            val title: String = normalizeForSearch(audiobook.title)
-            val author: String = normalizeForSearch(audiobook.author)
+            val title: String = normalizeForSearch(audiobook.title.orEmpty())
+            val author: String = normalizeForSearch(audiobook.author.orEmpty())
         }
     }

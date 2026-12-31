@@ -29,7 +29,7 @@ data class StorageDownloadsUiState(
     val isLoaded: Boolean = false,
     val downloadWifiOnly: Boolean = false,
     val autoDeleteFinishedDownloads: Boolean = false,
-    val downloadedBookTitles: List<String> = emptyList(),
+    val downloadedBookTitles: List<String?> = emptyList(),
     /** What the downloaded books take by their records, known with them. */
     val downloadedBytes: Long = 0L,
     /** Null until measured on the device. */

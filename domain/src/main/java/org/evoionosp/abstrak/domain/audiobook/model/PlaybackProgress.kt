@@ -11,4 +11,10 @@ data class PlaybackProgress(
 ) {
     val resumeSeconds: Double?
         get() = currentTimeSeconds.takeIf { !isFinished && it > 0 }
+
+    /**
+     * The first of the two sends that take a finished book back to this place: Audiobookshelf drops the place sent
+     * with an un-finish. It's dated before this, so the server's record stays older until the second lands.
+     */
+    internal fun asUnfinish(): PlaybackProgress = copy(lastUpdateMillis = lastUpdateMillis - 1L)
 }

@@ -1,12 +1,10 @@
 package org.evoionosp.abstrak.presentation.ui.book
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,15 +34,13 @@ class BookArtworkPanelTest {
 
     private fun show(showProgress: Boolean) {
         composeRule.setContent {
-            CompositionLocalProvider(LocalAccessToken provides "") {
-                BookArtworkPanel(
-                    coverUrl = "",
-                    title = "Dune",
-                    author = "Frank Herbert",
-                    progress = 0.4f,
-                    showProgress = showProgress,
-                )
-            }
+            BookArtworkPanel(
+                coverUrl = "",
+                title = "Dune",
+                author = "Frank Herbert",
+                progress = 0.4f,
+                showProgress = showProgress,
+            )
         }
         composeRule.waitForIdle()
     }

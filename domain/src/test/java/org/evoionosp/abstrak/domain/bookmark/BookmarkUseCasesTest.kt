@@ -19,6 +19,7 @@ import org.evoionosp.abstrak.domain.bookmark.usecase.SyncBookmarksUseCase
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetCurrentSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
+import org.evoionosp.abstrak.domain.testing.EnglishNames
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
@@ -41,7 +42,7 @@ class BookmarkUseCasesTest {
     @Test
     fun `adding bookmarks the whole second, titled after the chapter, and queues it for the server`() =
         runTest {
-            val result = AddBookmarkUseCase(repository, scheduler, clock)("book", "Dune", chapters, positionSeconds = 252.8)
+            val result = AddBookmarkUseCase(repository, scheduler, clock, EnglishNames)("book", "Dune", chapters, positionSeconds = 252.8)
             val expected = Bookmark("book", 252.0, "Chapter 1 · 4:12", 1_700_000_000_000L)
             assertEquals(AddBookmarkResult.Added(expected), result)
             assertEquals(listOf(expected), repository.observeBookmarks("book").first())
@@ -49,11 +50,24 @@ class BookmarkUseCasesTest {
         }
 
     @Test
+    fun `where the server has no title, a bookmark is named as the app names the chapter, or the book`() =
+        runTest {
+            val chapters =
+                listOf(
+                    AudiobookChapter("Opening", startInSeconds = 0, endInSeconds = 30),
+                    AudiobookChapter(title = null, startInSeconds = 30, endInSeconds = 4_000),
+                )
+            val add = AddBookmarkUseCase(repository, scheduler, clock, EnglishNames)
+            assertEquals("Chapter 2 · 4:12", add("book", "Dune", chapters, positionSeconds = 282.0).bookmark.title)
+            assertEquals("Untitled · 0:05", add("book", null, emptyList(), positionSeconds = 5.0).bookmark.title)
+        }
+
+    @Test
     fun `adding where a bookmark already has that second adds nothing`() =
         runTest {
             val existing = Bookmark("book", 252.0, "Mine", 1L)
             repository.bookmarks.value = listOf(existing)
-            val result = AddBookmarkUseCase(repository, scheduler, clock)("book", "Dune", chapters, positionSeconds = 252.4)
+            val result = AddBookmarkUseCase(repository, scheduler, clock, EnglishNames)("book", "Dune", chapters, positionSeconds = 252.4)
             assertEquals(AddBookmarkResult.AlreadyBookmarked(existing), result)
             assertEquals(listOf(existing), repository.bookmarks.value)
             assertEquals(0, scheduler.scheduled)
@@ -64,7 +78,7 @@ class BookmarkUseCasesTest {
         runTest {
             val diskFull = IllegalStateException("disk full")
             repository.addFailsWith = diskFull
-            val result = AddBookmarkUseCase(repository, scheduler, clock)("book", "Dune", chapters, positionSeconds = 252.8)
+            val result = AddBookmarkUseCase(repository, scheduler, clock, EnglishNames)("book", "Dune", chapters, positionSeconds = 252.8)
             assertEquals(AddBookmarkResult.Failed(Bookmark("book", 252.0, "Chapter 1 · 4:12", 1_700_000_000_000L), diskFull), result)
             assertEquals(0, scheduler.scheduled)
         }
@@ -72,7 +86,7 @@ class BookmarkUseCasesTest {
     @Test
     fun `a position before the start bookmarks the start`() =
         runTest {
-            val result = AddBookmarkUseCase(repository, scheduler, clock)("book", "Dune", chapters, positionSeconds = -2.0)
+            val result = AddBookmarkUseCase(repository, scheduler, clock, EnglishNames)("book", "Dune", chapters, positionSeconds = -2.0)
             assertEquals(0.0, result.bookmark.timeSeconds, 0.0)
         }
 

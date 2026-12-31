@@ -4,7 +4,6 @@ import javax.inject.Named
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -12,6 +11,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.runBlocking
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 
@@ -21,12 +21,13 @@ class OfflineModeState
     @Inject
     constructor(
         appSettingsStore: AppSettingsStore,
-        @param:Named("io") ioDispatcher: CoroutineDispatcher,
+        @Named("application_scope") applicationScope: CoroutineScope,
+        @Named("io") ioDispatcher: CoroutineDispatcher,
     ) {
         private val stored: StateFlow<Boolean?> =
             appSettingsStore.settings
                 .map { it.useOfflineMode }
-                .stateIn(CoroutineScope(SupervisorJob() + ioDispatcher), SharingStarted.Eagerly, initialValue = null)
+                .stateIn(applicationScope + ioDispatcher, SharingStarted.Eagerly, initialValue = null)
 
         val isEnabled: Flow<Boolean> = stored.filterNotNull()
 

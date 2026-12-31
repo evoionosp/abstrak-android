@@ -369,7 +369,18 @@ class ObserveHomeShelvesUseCaseTest {
         val tracker = CatalogRefreshTracker()
         val settings = FakeAppSettingsStore()
         return Graph(
-            useCase = ObserveHomeShelvesUseCase(sessions, libraryRepository, audiobooks, connectivity, tracker, settings, clock, zone),
+            useCase =
+                ObserveHomeShelvesUseCase(
+                    sessions,
+                    libraryRepository,
+                    audiobooks,
+                    audiobooks,
+                    connectivity,
+                    tracker,
+                    settings,
+                    clock,
+                    zone,
+                ),
             settings = settings,
             sessions = sessions,
             libraries = libraryRepository,

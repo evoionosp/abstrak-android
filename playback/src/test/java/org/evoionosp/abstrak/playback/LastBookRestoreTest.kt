@@ -60,6 +60,7 @@ import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.domain.stats.usecase.RecordListeningUseCase
+import org.evoionosp.abstrak.domain.testing.EnglishNames
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeConnectivityObserver
 import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
@@ -67,6 +68,7 @@ import org.evoionosp.abstrak.domain.testing.FakeListeningSessionStore
 import org.evoionosp.abstrak.domain.testing.FakeListeningSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
+import org.evoionosp.abstrak.domain.time.WallClock
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -254,7 +256,7 @@ class LastBookRestoreTest {
         assertEquals(UPDATED_AT, lastBook.lastBook!!.place.lastUpdateMillis)
         catalog.deviceProgress.value = mapOf("book-1" to placeAt(300.0, isFinished = true).copy(lastUpdateMillis = UPDATED_AT + 1))
         var restored: RestoredBook? = null
-        val read = scope.launch { restored = RestoreLastBookUseCase(lastBook, FakeSessionStore(signedIn), catalog)() }
+        val read = scope.launch { restored = RestoreLastBookUseCase(lastBook, FakeSessionStore(signedIn), catalog, catalog)() }
         idleUntil { read.isCompleted }
         assertNull(restored)
         coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
@@ -983,7 +985,7 @@ class LastBookRestoreTest {
                 },
             connectionScope = scope,
             observeSessionUseCase = observeSession,
-            clock = PlaybackClock { nowMs },
+            clock = WallClock { nowMs },
             appSettingsStore = settings,
             deleteFinishedChapterDownloads = deleteFinished,
             resolveLocalTracks = resolveLocalTracks,
@@ -991,12 +993,13 @@ class LastBookRestoreTest {
             observeBookProgress = ObserveBookProgressUseCase(catalog),
             connectivityObserver = connectivity,
             progressReadOrder = ProgressReadOrder(),
-            restoreLastBook = RestoreLastBookUseCase(lastBook, FakeSessionStore(stored), restoreCatalog),
+            restoreLastBook = RestoreLastBookUseCase(lastBook, FakeSessionStore(stored), restoreCatalog, catalog),
             lastBookStore = lastBookStore,
             chapterNavigator = ChapterNavigator(PlaybackPositionCalculator()),
             coverArtCache = covers,
             localNetworkAccess = FakeLocalNetworkAccess(),
             streamHealth = StreamHealth(scope),
+            names = EnglishNames,
         )
     }
 

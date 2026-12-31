@@ -133,7 +133,7 @@ class SetBookPositionUseCaseTest {
     fun `the last book marked finished doesn't come back after a restart, and one reset comes back at its start`() =
         runTest {
             repository.setAudiobooks("lib-1", listOf(testAudiobook()))
-            val restore = RestoreLastBookUseCase(lastBook, FakeSessionStore(session()), repository)
+            val restore = RestoreLastBookUseCase(lastBook, FakeSessionStore(session()), repository, repository)
             lastBook.lastBook = LastBook(session().accountKey, "lib-1", "book-1", PlaybackProgress(150.0, 300.0, false, 1L))
             useCase()("lib-1", "book-1", positionSeconds = 300.0, totalSeconds = 300.0)
             assertNull(restore())
@@ -165,12 +165,12 @@ class SetBookPositionUseCaseTest {
         val getValidSession = GetValidSessionUseCase(sessionStore, coordinator)
         val save =
             SavePlaybackProgressUseCase(
-                audiobookRepository = repository,
+                progressRepository = repository,
                 pendingProgressStore = store,
                 syncPendingProgress =
                     SyncPendingProgressUseCase(
                         pendingProgressStore = store,
-                        audiobookRepository = repository,
+                        progressRepository = repository,
                         getValidSessionUseCase = getValidSession,
                         sessionOwnership = coordinator,
                         accountDataLock = lock,

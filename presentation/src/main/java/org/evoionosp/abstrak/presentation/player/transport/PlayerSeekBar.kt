@@ -127,11 +127,7 @@ internal fun PlayerSeekBar(
                 value = { displayState.value },
                 onValueChange = onDrag,
                 onValueCommit = onCommit,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
-                thumbColor = MaterialTheme.colorScheme.primary,
                 isPlaying = isPlaying,
-                trackEdgePadding = 0.dp,
                 semanticsLabel = positionLabelDescription,
                 modifier =
                     Modifier
@@ -139,6 +135,7 @@ internal fun PlayerSeekBar(
                         .padding(
                             vertical = 8.dp,
                         ).semantics { stateDescription = positionState },
+                inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
             )
         } else {
             val sliderState = rememberSliderState(value = displayFraction)

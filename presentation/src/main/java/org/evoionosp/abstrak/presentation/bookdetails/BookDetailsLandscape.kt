@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
@@ -30,16 +29,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
-import org.evoionosp.abstrak.presentation.bookdetails.components.BookAbout
-import org.evoionosp.abstrak.presentation.bookdetails.components.BookCredits
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookDetailsTopBar
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookHeadline
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookHeroCover
-import org.evoionosp.abstrak.presentation.bookdetails.components.BookInfoChips
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookPrimaryActions
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookProgressSummary
-import org.evoionosp.abstrak.presentation.bookdetails.components.missingDetails
 import org.evoionosp.abstrak.presentation.ui.book.BookCoverBackdrop
+import org.evoionosp.abstrak.presentation.ui.names.shownNames
 import org.evoionosp.abstrak.presentation.ui.nowplaying.END_PANE_FRACTION
 import org.evoionosp.abstrak.presentation.ui.nowplaying.miniPlayerKeepsToEndPane
 
@@ -88,7 +84,7 @@ internal fun BookDetailsLandscape(
                         .padding(top = statusBar, bottom = maxOf(statusBar, coveredBelowCover))
                         .padding(horizontal = PaneHorizontalPadding, vertical = PaneVerticalPadding),
             )
-            BookDetailsTopBar(title = audiobook.title, collapsed = false, onBackClick = onBackClick)
+            BookDetailsTopBar(title = shownNames().title(audiobook.title), collapsed = false, onBackClick = onBackClick)
         }
         BookDetailsSidePane(
             state = state,
@@ -157,47 +153,6 @@ private fun BookDetailsSidePane(
                 modifier = Modifier.padding(horizontal = PaneHorizontalPadding),
             )
         }
-        item(key = "chips", contentType = "chips") {
-            BookInfoChips(
-                state = state,
-                onChaptersClick = { onAction(BookDetailsAction.OpenSheet(BookSheet.CHAPTERS)) },
-                onBookmarksClick = { onAction(BookDetailsAction.OpenSheet(BookSheet.BOOKMARKS)) },
-                modifier = Modifier.padding(top = 16.dp),
-                contentPadding = PaddingValues(horizontal = PaneHorizontalPadding),
-            )
-        }
-        if (state.authors.isNotEmpty() || state.info.narrators.isNotEmpty()) {
-            item(key = "credits", contentType = "credits") {
-                BookCredits(
-                    authors = state.authors,
-                    narrators = state.info.narrators,
-                    modifier = Modifier.padding(top = 20.dp),
-                    contentPadding = PaddingValues(horizontal = PaneHorizontalPadding),
-                )
-            }
-        }
-        state.info.description?.let { description ->
-            item(key = "about", contentType = "about") {
-                BookAbout(
-                    description = description,
-                    modifier =
-                        Modifier.fillMaxWidth().padding(
-                            start = PaneHorizontalPadding,
-                            end = PaneHorizontalPadding,
-                            top = 20.dp,
-                        ),
-                )
-            }
-        }
-        missingDetails(
-            state = state,
-            onRetry = { onAction(BookDetailsAction.Retry) },
-            modifier =
-                Modifier.fillMaxWidth().padding(
-                    start = PaneHorizontalPadding,
-                    end = PaneHorizontalPadding,
-                    top = 20.dp,
-                ),
-        )
+        bookDetailsItems(state = state, onAction = onAction, horizontalPadding = PaneHorizontalPadding)
     }
 }

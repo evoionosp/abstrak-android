@@ -48,7 +48,6 @@ import org.evoionosp.abstrak.presentation.player.rememberMiniPlayerHeight
 import org.evoionosp.abstrak.presentation.testing.assertDpEquals
 import org.evoionosp.abstrak.presentation.testing.assertShowsWhole
 import org.evoionosp.abstrak.presentation.testing.textLayout
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -299,21 +298,19 @@ class NowPlayingOverlayTest {
         mini: @Composable () -> Unit,
     ) {
         AbstrakTheme(themePreference = ThemePreference.LIGHT, animateColors = false) {
-            CompositionLocalProvider(LocalAccessToken provides "") {
-                NowPlayingOverlay(
-                    targetExpanded = false,
-                    sheetDrag = sheetDrag,
-                    playingAudiobook = book,
-                    themeFromCover = false,
-                    bottomInset = bottomInset,
-                    miniHeight = miniHeight,
-                    onMinimize = {},
-                    onExpandMini = {},
-                    onDismissMini = onDismissMini,
-                    miniPlayer = { mini() },
-                    fullPlayer = { Box(Modifier.fillMaxSize().testTag(FULL)) },
-                )
-            }
+            NowPlayingOverlay(
+                targetExpanded = false,
+                sheetDrag = sheetDrag,
+                playingAudiobook = book,
+                themeFromCover = false,
+                bottomInset = bottomInset,
+                miniHeight = miniHeight,
+                onMinimize = {},
+                onExpandMini = {},
+                onDismissMini = onDismissMini,
+                miniPlayer = { mini() },
+                fullPlayer = { Box(Modifier.fillMaxSize().testTag(FULL)) },
+            )
         }
     }
 

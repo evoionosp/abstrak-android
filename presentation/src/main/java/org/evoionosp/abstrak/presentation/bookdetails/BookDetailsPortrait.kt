@@ -27,17 +27,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
-import org.evoionosp.abstrak.presentation.bookdetails.components.BookAbout
-import org.evoionosp.abstrak.presentation.bookdetails.components.BookCredits
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookDetailsTopBar
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookDetailsTopBarHeight
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookHeadline
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookHeroCover
-import org.evoionosp.abstrak.presentation.bookdetails.components.BookInfoChips
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookPrimaryActions
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookProgressSummary
-import org.evoionosp.abstrak.presentation.bookdetails.components.missingDetails
 import org.evoionosp.abstrak.presentation.ui.book.BookCoverBackdrop
+import org.evoionosp.abstrak.presentation.ui.names.shownNames
 
 private val ListHorizontalPadding = 20.dp
 private val HeadlineTopSpacing = 24.dp
@@ -79,50 +76,9 @@ internal fun BookDetailsPortrait(
                     onHeadlineHeight = { headlineHeightPx = it },
                 )
             }
-            item(key = "chips", contentType = "chips") {
-                BookInfoChips(
-                    state = state,
-                    onChaptersClick = { onAction(BookDetailsAction.OpenSheet(BookSheet.CHAPTERS)) },
-                    onBookmarksClick = { onAction(BookDetailsAction.OpenSheet(BookSheet.BOOKMARKS)) },
-                    modifier = Modifier.padding(top = 16.dp),
-                    contentPadding = PaddingValues(horizontal = ListHorizontalPadding),
-                )
-            }
-            if (state.authors.isNotEmpty() || state.info.narrators.isNotEmpty()) {
-                item(key = "credits", contentType = "credits") {
-                    BookCredits(
-                        authors = state.authors,
-                        narrators = state.info.narrators,
-                        modifier = Modifier.padding(top = 20.dp),
-                        contentPadding = PaddingValues(horizontal = ListHorizontalPadding),
-                    )
-                }
-            }
-            state.info.description?.let { description ->
-                item(key = "about", contentType = "about") {
-                    BookAbout(
-                        description = description,
-                        modifier =
-                            Modifier.padding(
-                                start = ListHorizontalPadding,
-                                end = ListHorizontalPadding,
-                                top = 20.dp,
-                            ),
-                    )
-                }
-            }
-            missingDetails(
-                state = state,
-                onRetry = { onAction(BookDetailsAction.Retry) },
-                modifier =
-                    Modifier.padding(
-                        start = ListHorizontalPadding,
-                        end = ListHorizontalPadding,
-                        top = 20.dp,
-                    ),
-            )
+            bookDetailsItems(state = state, onAction = onAction, horizontalPadding = ListHorizontalPadding)
         }
-        BookDetailsTopBar(title = audiobook.title, collapsed = collapsed, onBackClick = onBackClick)
+        BookDetailsTopBar(title = shownNames().title(audiobook.title), collapsed = collapsed, onBackClick = onBackClick)
     }
 }
 

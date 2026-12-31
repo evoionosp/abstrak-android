@@ -5,7 +5,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
-import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
+import org.evoionosp.abstrak.domain.audiobook.repository.ProgressRepository
 import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
 import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
@@ -115,7 +115,7 @@ class SyncListeningUseCaseTest {
             assertEquals(1, repository.sent.single().size)
             record(heard("book-1"))
             val hung =
-                object : AudiobookRepository by audiobooks {
+                object : ProgressRepository by audiobooks {
                     override suspend fun fetchProgress(
                         baseUrl: String,
                         accessToken: String,
@@ -139,12 +139,12 @@ class SyncListeningUseCaseTest {
             assertEquals(1 to 1, scheduler.scheduled to scheduler.scheduledNow)
         }
 
-    private fun syncListening(audiobookRepository: AudiobookRepository): SyncListeningUseCase {
+    private fun syncListening(progressRepository: ProgressRepository): SyncListeningUseCase {
         val auth = FakeAuthRepository(LoginResult.Failure(AuthError.UNEXPECTED))
         return SyncListeningUseCase(
             recordListening = record,
             repository = repository,
-            audiobookRepository = audiobookRepository,
+            progressRepository = progressRepository,
             pendingProgressStore = pendingProgress,
             getValidSession = GetValidSessionUseCase(sessions, SessionRefreshCoordinator(sessions, auth)),
             clock = { NOW },

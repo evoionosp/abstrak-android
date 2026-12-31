@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.data.download.repository
 import android.database.sqlite.SQLiteFullException
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
@@ -11,21 +12,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import org.evoionosp.abstrak.data.audiobook.local.dao.AudiobookDetailDao
 import org.evoionosp.abstrak.data.audiobook.local.mapper.toAudiobook
 import org.evoionosp.abstrak.data.download.file.DownloadFileStore
-import org.evoionosp.abstrak.data.download.file.isPlayableDownload
 import org.evoionosp.abstrak.data.download.local.dao.TrackDownloadDao
 import org.evoionosp.abstrak.data.download.local.entity.TrackDownloadEntity
+import org.evoionosp.abstrak.data.download.local.entity.isActive
 import org.evoionosp.abstrak.data.download.local.mapper.queuedRow
 import org.evoionosp.abstrak.data.download.local.mapper.toDomain
+import org.evoionosp.abstrak.data.download.work.DownloadRecovery
 import org.evoionosp.abstrak.data.download.work.DownloadWorkScheduler
-import org.evoionosp.abstrak.data.download.work.inoFromUrl
+import org.evoionosp.abstrak.data.download.work.isReplacedAt
 import org.evoionosp.abstrak.data.storage.StorageMeter
 import org.evoionosp.abstrak.domain.download.model.BookDownloadSummary
 import org.evoionosp.abstrak.domain.download.model.DownloadStatus
@@ -33,8 +35,8 @@ import org.evoionosp.abstrak.domain.download.model.DownloadedBook
 import org.evoionosp.abstrak.domain.download.model.StorageUsage
 import org.evoionosp.abstrak.domain.download.model.TrackDownload
 import org.evoionosp.abstrak.domain.download.repository.DownloadRepository
-import org.evoionosp.abstrak.domain.server.localnetwork.LocalNetworkAccess
 import org.evoionosp.abstrak.domain.session.AccountDataLock
+import org.evoionosp.abstrak.domain.session.DownloadStore
 import org.evoionosp.abstrak.domain.session.SessionStore
 import timber.log.Timber
 
@@ -47,11 +49,13 @@ class DownloadRepositoryImpl
         private val fileStore: DownloadFileStore,
         private val storageMeter: StorageMeter,
         private val scheduler: DownloadWorkScheduler,
+        private val recovery: DownloadRecovery,
         private val sessionStore: SessionStore,
         private val accountDataLock: AccountDataLock,
         @Named("io") private val ioDispatcher: CoroutineDispatcher,
         @Named("application_scope") private val applicationScope: CoroutineScope,
-    ) : DownloadRepository {
+    ) : DownloadRepository,
+        DownloadStore {
         private val filesDeleted = MutableStateFlow(0)
 
         override fun observeTrackDownloads(audiobookId: String): Flow<List<TrackDownload>> =
@@ -125,10 +129,8 @@ class DownloadRepositoryImpl
                     if (!wifiOnly && rows.any { it.wifiOnly && it.isActive }) {
                         trackDownloadDao.allowAnyNetwork(audiobookId, now())
                         val active = trackDownloadDao.getForBook(audiobookId).filter { it.isActive }
-                        if (sessionStore.dataOwner() != owner) return@withLock
                         scheduler.resumeBook(audiobookId, active.map { it.trackIndex }, wifiOnly = false, owner)
                     } else {
-                        if (sessionStore.dataOwner() != owner) return@withLock
                         scheduler.scheduleBook(audiobookId, fresh, wifiOnly, owner)
                     }
                     Timber.i(
@@ -180,24 +182,29 @@ class DownloadRepositoryImpl
                 }.await()
         }
 
-        override suspend fun deleteTrack(
+        override suspend fun deleteTracks(
             audiobookId: String,
-            trackIndex: Int,
+            trackIndexes: List<Int>,
+            signInKey: String?,
         ) {
+            if (trackIndexes.isEmpty()) return
             withContext(ioDispatcher) {
                 val owner = sessionStore.dataOwner()
-                fileStore.deleteTrackFiles(audiobookId, trackIndex)
-                trackDownloadDao.deleteTrack(audiobookId, trackIndex)
-                if (owner !=
-                    null
-                ) {
-                    scheduleRecovery(
-                        owner,
-                        audiobookId,
-                        trackDownloadDao.getForBook(audiobookId).filter { it.isActive },
-                    )
-                }
-                Timber.i("Download deleted: track %d of %s", trackIndex, audiobookId)
+                val isDeleted =
+                    accountDataLock.withLock {
+                        val isStillAsked =
+                            signInKey == null || sessionStore.session.first()?.signInKey == signInKey
+                        if (!isStillAsked) return@withLock false
+                        trackIndexes.forEach { trackIndex ->
+                            fileStore.deleteTrackFiles(audiobookId, trackIndex)
+                            trackDownloadDao.deleteTrack(audiobookId, trackIndex)
+                        }
+                        true
+                    }
+                if (!isDeleted) return@withContext
+                Timber.i("Downloads deleted: tracks %s of %s", trackIndexes, audiobookId)
+                // takes the lock itself, so only once it's free
+                if (owner != null) recovery.resumeBook(audiobookId, owner)
             }
         }
 
@@ -261,53 +268,7 @@ class DownloadRepositoryImpl
             scheduler.cancelAll()
         }
 
-        override suspend fun resumeDownloads() {
-            withContext(ioDispatcher) {
-                val owner = sessionStore.dataOwner() ?: return@withContext
-                trackDownloadDao.getAll().filter { it.isActive }.groupBy { it.audiobookId }.forEach { (book, tracks) ->
-                    scheduleRecovery(owner, book, tracks)
-                }
-            }
-        }
-
-        suspend fun resumeDownloads(
-            audiobookId: String,
-            trackIndexes: List<Int>,
-            accountKey: String,
-        ) {
-            withContext(ioDispatcher) {
-                if (sessionStore.dataOwner() != accountKey) return@withContext
-                val denied = trackIndexes.toSet()
-                scheduleRecovery(
-                    accountKey,
-                    audiobookId,
-                    trackDownloadDao.getForBook(audiobookId).filter {
-                        it.isActive &&
-                            it.trackIndex in denied
-                    },
-                )
-            }
-        }
-
-        suspend fun followLocalNetworkDownloads(
-            access: LocalNetworkAccess,
-            offline: Flow<Boolean>,
-        ) {
-            val signIn = sessionStore.session.map { it?.signInKey }.distinctUntilChanged()
-            var previousSignIn: String? = null
-            var wasGranted = false
-            var wasOffline = true
-            combine(signIn, access.granted, offline) { key, granted, isOffline -> Triple(key, granted, isOffline) }
-                .collect { (key, granted, isOffline) ->
-                    val shouldResume =
-                        key != null && !isOffline &&
-                            (key != previousSignIn || wasOffline || (granted && !wasGranted))
-                    previousSignIn = key
-                    wasGranted = granted
-                    wasOffline = isOffline
-                    if (shouldResume) resumeDownloads()
-                }
-        }
+        override suspend fun resumeDownloads() = recovery.resumeAll()
 
         private suspend fun deleteRowsFirst(
             deleteRows: suspend () -> Unit,
@@ -335,20 +296,6 @@ class DownloadRepositoryImpl
             }
         }
 
-        private suspend fun scheduleRecovery(
-            accountKey: String,
-            audiobookId: String,
-            tracks: List<TrackDownloadEntity>,
-        ) {
-            tracks.groupBy { it.wifiOnly }.forEach { (wifiOnly, batch) ->
-                accountDataLock.withLock {
-                    if (sessionStore.dataOwner() == accountKey) {
-                        scheduler.resumeBook(audiobookId, batch.map { it.trackIndex }, wifiOnly, accountKey)
-                    }
-                }
-            }
-        }
-
         override suspend fun usableTrackIndexes(audiobookId: String): Set<Int> =
             withContext(ioDispatcher) {
                 trackDownloadDao
@@ -364,17 +311,12 @@ class DownloadRepositoryImpl
 
         private fun TrackDownloadEntity.isUsable(catalogRemoteUrl: String?): Boolean =
             status == DownloadStatus.COMPLETED.name && catalogRemoteUrl != null &&
-                isPlayableDownload(localPath) && !isStaleIdentity(catalogRemoteUrl)
+                isPlayableFile(localPath) && !isReplacedAt(catalogRemoteUrl)
 
-        /** Downloaded from a file the server has since replaced (its ino in the track's URL changed). */
-        private fun TrackDownloadEntity.isStaleIdentity(catalogRemoteUrl: String): Boolean {
-            val stored = trackIno ?: return false
-            val catalogIno = inoFromUrl(catalogRemoteUrl) ?: return false
-            return stored != catalogIno
+        private fun isPlayableFile(path: String?): Boolean {
+            val file = path?.let(::File) ?: return false
+            return file.isFile && file.canRead() && file.length() > 0
         }
-
-        private val TrackDownloadEntity.isActive: Boolean
-            get() = status == DownloadStatus.QUEUED.name || status == DownloadStatus.DOWNLOADING.name
 
         private fun List<TrackDownload>.toSummaryOrNull(audiobookId: String): BookDownloadSummary? {
             if (isEmpty()) return null

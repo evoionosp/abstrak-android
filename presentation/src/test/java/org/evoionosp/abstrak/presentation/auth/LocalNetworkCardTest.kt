@@ -11,14 +11,13 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
-import org.evoionosp.abstrak.domain.auth.usecase.LoginUseCase
+import org.evoionosp.abstrak.domain.auth.usecase.SignInUseCase
 import org.evoionosp.abstrak.domain.server.ServerUrlValidator
 import org.evoionosp.abstrak.domain.server.model.ServerCheckResult
 import org.evoionosp.abstrak.domain.server.model.ServerError
 import org.evoionosp.abstrak.domain.server.model.ServerStatus
 import org.evoionosp.abstrak.domain.server.repository.ServerRepository
-import org.evoionosp.abstrak.domain.server.usecase.ServerHealthCheckUseCase
-import org.evoionosp.abstrak.domain.server.usecase.ServerPingUseCase
+import org.evoionosp.abstrak.domain.server.usecase.CheckServerUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveLastServerUrlUseCase
 import org.evoionosp.abstrak.domain.testing.FakeAuthRepository
 import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
@@ -48,9 +47,9 @@ class LocalNetworkCardTest {
 
     private fun string(id: Int) = composeRule.activity.getString(id)
 
-    private fun show(denial: LocalNetworkDenial) {
+    private fun show(denied: ServerStep.LocalNetworkDenied) {
         val state =
-            AuthUiState(protocol = "http://", baseUrl = "192.168.1.10:13378", isBaseUrlValid = true, localNetworkDenial = denial)
+            AuthUiState(protocol = "http://", baseUrl = "192.168.1.10:13378", isBaseUrlValid = true, server = denied)
         composeRule.setContent {
             AbstrakTheme(themePreference = ThemePreference.LIGHT, animateColors = false) {
                 AuthScreen(state = state, onAction = { actions += it }, onOpenSettings = {}, onOpenServerConnection = {})
@@ -61,7 +60,7 @@ class LocalNetworkCardTest {
 
     @Test
     fun `while Android would ask again, the screen says why it's needed and Ask again checks again`() {
-        show(LocalNetworkDenial(androidWillAsk = true))
+        show(ServerStep.LocalNetworkDenied(androidWillAsk = true))
         composeRule.onNode(hasText(string(R.string.local_network_needed))).assertExists()
         composeRule.onNode(hasText(string(R.string.local_network_settings_hint))).assertDoesNotExist()
         composeRule.onNode(hasText(string(R.string.auth_server_hint))).assertDoesNotExist()
@@ -71,7 +70,7 @@ class LocalNetworkCardTest {
 
     @Test
     fun `once Android won't ask, the screen says where access is and opens the app's settings`() {
-        show(LocalNetworkDenial(androidWillAsk = false))
+        show(ServerStep.LocalNetworkDenied(androidWillAsk = false))
         composeRule.onNode(hasText(string(R.string.local_network_needed))).assertExists()
         composeRule.onNode(hasText(string(R.string.local_network_settings_hint))).assertExists()
         composeRule.onNode(hasText(string(R.string.local_network_ask_again))).assertDoesNotExist()
@@ -81,7 +80,7 @@ class LocalNetworkCardTest {
 
     @Test
     fun `the settings button and the card's Open settings read differently to TalkBack`() {
-        show(LocalNetworkDenial(androidWillAsk = false))
+        show(ServerStep.LocalNetworkDenied(androidWillAsk = false))
         val settings = string(R.string.auth_settings_icon_desc)
         val openSettings = string(R.string.local_network_open_settings)
         assertNotEquals(settings, openSettings)
@@ -95,11 +94,9 @@ class LocalNetworkCardTest {
         val sessionStore = FakeSessionStore(initialSession = null)
         val viewModel =
             AuthViewModel(
-                serverPingUseCase = ServerPingUseCase(RefusedServerRepository),
-                serverHealthCheckUseCase = ServerHealthCheckUseCase(RefusedServerRepository),
-                loginUseCase = LoginUseCase(FakeAuthRepository(LoginResult.Failure(AuthError.UNEXPECTED))),
-                saveSessionUseCase = testSaveSessionUseCase(sessionStore),
-                observeLastServerUrlUseCase = ObserveLastServerUrlUseCase(sessionStore),
+                checkServer = CheckServerUseCase(RefusedServerRepository),
+                signIn = SignInUseCase(FakeAuthRepository(LoginResult.Failure(AuthError.UNEXPECTED)), testSaveSessionUseCase(sessionStore)),
+                observeLastServerUrl = ObserveLastServerUrlUseCase(sessionStore),
                 serverUrlValidator = ServerUrlValidator { true },
                 snackbar = SnackbarController(),
                 localNetworkAccess = FakeLocalNetworkAccess(granted = false, androidWontAsk = true),

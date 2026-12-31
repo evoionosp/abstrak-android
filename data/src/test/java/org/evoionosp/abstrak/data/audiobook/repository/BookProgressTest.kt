@@ -69,7 +69,7 @@ class BookProgressTest {
     private var signedIn = true
     private var now = NOW
     private lateinit var database: AbstrakDatabase
-    private lateinit var repository: AudiobookRepositoryImpl
+    private lateinit var repository: ProgressRepositoryImpl
 
     @Before
     fun setUp() {
@@ -904,7 +904,7 @@ class BookProgressTest {
             database.audiobookDao().upsertAudiobooks(listOf(book("dune", "lib1"), book("emma", "lib1"), book("ivanhoe", "lib1")))
             repository.recordProgress("dune", place(60.0, lastUpdate = 1_000L))
             repository.recordProgress("emma", PlaybackProgress(600.0, 600.0, isFinished = true, lastUpdateMillis = 1_000L))
-            repository.observeAudiobooks("lib1").test {
+            catalog().observeAudiobooks("lib1").test {
                 assertEquals(listOf(60.0, null, null), awaitItem().map { it.progressSeconds })
                 repository.recordProgress("ivanhoe", place(30.0, lastUpdate = 2_000L))
                 assertEquals(listOf(60.0, null, 30.0), awaitItem().map { it.progressSeconds })
@@ -912,14 +912,14 @@ class BookProgressTest {
             }
             assertEquals(
                 60.0,
-                repository
+                catalog()
                     .observeAllAudiobooks()
                     .first()
                     .first()
                     .progressSeconds,
             )
-            assertEquals(60.0, repository.observeAudiobook("lib1", "dune").first()!!.progressSeconds)
-            assertNull(repository.observeAudiobook("lib1", "emma").first()!!.progressSeconds)
+            assertEquals(60.0, catalog().observeAudiobook("lib1", "dune").first()!!.progressSeconds)
+            assertNull(catalog().observeAudiobook("lib1", "emma").first()!!.progressSeconds)
         }
 
     @Test
@@ -950,13 +950,10 @@ class BookProgressTest {
         progressDao: BookProgressDao = this.database.bookProgressDao(),
         service: AudiobookshelfLibraryApiService? = null,
         database: AbstrakDatabase = this.database,
-    ) = AudiobookRepositoryImpl(
+    ) = ProgressRepositoryImpl(
         database = database,
-        audiobookDao = database.audiobookDao(),
-        audiobookDetailDao = database.audiobookDetailDao(),
         bookProgressDao = progressDao,
         pendingProgressDao = database.pendingProgressDao(),
-        syncStateDao = database.librarySyncStateDao(),
         serviceFactory =
             if (service == null) {
                 AudiobookshelfLibraryServiceFactory(testManagedClients())
@@ -969,6 +966,21 @@ class BookProgressTest {
         clock = WallClock { now },
         serverReachability = ServerReachability { false },
     )
+
+    private fun catalog() =
+        AudiobookRepositoryImpl(
+            database = database,
+            audiobookDao = database.audiobookDao(),
+            audiobookDetailDao = database.audiobookDetailDao(),
+            bookProgressDao = database.bookProgressDao(),
+            syncStateDao = database.librarySyncStateDao(),
+            serviceFactory = mockk(),
+            connectivityObserver = connectivity,
+            ioDispatcher = testDispatcher,
+            sessionOwnership = SessionOwnership { signedIn },
+            clock = WallClock { now },
+            serverReachability = ServerReachability { false },
+        )
 
     private fun place(
         seconds: Double,

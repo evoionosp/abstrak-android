@@ -51,7 +51,6 @@ import org.evoionosp.abstrak.presentation.player.overlay.NowPlayingOverlay
 import org.evoionosp.abstrak.presentation.testing.assertDpEquals
 import org.evoionosp.abstrak.presentation.testing.assertLabelShowsWhole
 import org.evoionosp.abstrak.presentation.testing.textLayout
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.image.newCoverArtInterceptor
 import org.evoionosp.abstrak.presentation.ui.message.LocalSnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
@@ -114,7 +113,6 @@ class BookDetailsLandscapeTest {
         composeRule.setContent {
             view = LocalView.current
             CompositionLocalProvider(
-                LocalAccessToken provides "",
                 LocalSnackbarController provides SnackbarController(),
                 LocalDensity provides Density(LocalDensity.current.density, fontScale),
             ) {

@@ -29,27 +29,22 @@ class DownloadBookUseCase
             audiobookId: String,
             positionSeconds: Double?,
             isFinished: Boolean = false,
-            wifiOnly: Boolean = false,
         ): DownloadBookResult {
-            val detail =
-                audiobookRepository.observeAudiobookDetail(libraryId, audiobookId).first()
-                    ?: return DownloadBookResult.NoPlayableTracks
-            if (detail.tracks.isEmpty()) return DownloadBookResult.NoPlayableTracks
-            val completed = downloadRepository.usableTrackIndexes(audiobookId)
+            val detail = audiobookRepository.observeAudiobookDetail(libraryId, audiobookId).first()
+            if (detail == null || detail.tracks.isEmpty()) return DownloadBookResult.NoPlayableTracks
             val indexes =
                 scopeCalculator.bookTrackIndexes(
                     chapters = detail.chapters,
                     tracks = detail.tracks,
                     positionSeconds = positionSeconds,
                     isFinished = isFinished,
-                    completedTrackIndexes = completed,
+                    completedTrackIndexes = downloadRepository.usableTrackIndexes(audiobookId),
                 )
             if (indexes.isEmpty()) return DownloadBookResult.AlreadyComplete
-            val effectiveWifiOnly = wifiOnly || appSettingsStore.settings.first().downloadWifiOnly
             downloadRepository.enqueueTracks(
                 audiobookId = audiobookId,
                 trackIndexes = indexes,
-                wifiOnly = effectiveWifiOnly,
+                wifiOnly = appSettingsStore.settings.first().downloadWifiOnly,
             )
             return DownloadBookResult.Enqueued(indexes.size)
         }

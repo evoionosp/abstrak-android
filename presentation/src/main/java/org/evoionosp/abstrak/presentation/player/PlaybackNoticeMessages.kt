@@ -59,17 +59,6 @@ internal val PlaybackNotice.needsLocalNetworkAccess: Boolean
         (this as? PlaybackNotice.CouldNotPlay)?.failure == PlaybackFailure.LOCAL_NETWORK_ACCESS ||
             (this as? PlaybackNotice.Stopped)?.failure == PlaybackFailure.LOCAL_NETWORK_ACCESS
 
-/**
- * A place from another device, and loading trouble the book plays on through, are news only as they come: they show
- * while the app is on screen, or not at all.
- */
-internal val PlaybackNotice.isNewsOfTheMoment: Boolean
-    get() =
-        this is PlaybackNotice.MovedToServerProgress ||
-            this is PlaybackNotice.JumpedAheadToServerPlace ||
-            this is PlaybackNotice.ServerPlaceBehind ||
-            this == PlaybackNotice.StreamTrouble
-
 /** The breadcrumb for a notice the player shows: what failed, and whether it was starting or playing. */
 internal fun PlaybackNotice.recordShown() {
     when (this) {

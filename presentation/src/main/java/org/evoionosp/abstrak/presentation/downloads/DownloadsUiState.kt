@@ -18,7 +18,7 @@ data class DownloadedBookUiModel(
 )
 
 data class PendingDownloadsDelete(
-    val titles: List<String>,
+    val titles: List<String?>,
     val bytes: Long,
 )
 
@@ -57,7 +57,7 @@ internal fun DownloadedBook.toUiModel(): DownloadedBookUiModel {
         when (summary.status) {
             DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING -> DownloadedBookStatus.DOWNLOADING
             DownloadStatus.FAILED -> DownloadedBookStatus.FAILED
-            DownloadStatus.COMPLETED, DownloadStatus.REMOVING -> DownloadedBookStatus.DOWNLOADED
+            DownloadStatus.COMPLETED -> DownloadedBookStatus.DOWNLOADED
         }
     return DownloadedBookUiModel(
         audiobook = audiobook.toUiModel(),

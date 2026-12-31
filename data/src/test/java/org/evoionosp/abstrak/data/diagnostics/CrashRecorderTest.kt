@@ -1,9 +1,12 @@
 package org.evoionosp.abstrak.data.diagnostics
+import android.util.Log
 import java.io.File
+import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import org.evoionosp.abstrak.data.test.CapturingTree
 import org.evoionosp.abstrak.domain.diagnostics.AppEnvironment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import timber.log.Timber
 
 class CrashRecorderTest {
     @get:Rule
@@ -31,6 +35,23 @@ class CrashRecorderTest {
     private val previous = Thread.UncaughtExceptionHandler { thread, throwable -> handedOn += thread to throwable }
     private var now = Instant.parse("2026-12-01T07:40:12.345Z")
     private val crashes by lazy { File(folder.root, "crashes") }
+
+    @Test
+    fun `a record that can't be read is left out, with a warning, and the others still come`() {
+        val logged = CapturingTree().also(Timber::plant)
+        try {
+            crashes.mkdirs()
+            crashes.resolve("crash-1.txt").writeText("Crashed: one")
+            crashes.resolve("crash-2.txt").mkdirs()
+            assertEquals(listOf("Crashed: one"), CrashRecorder.recordedCrashes(crashes))
+            val warning = logged.entries.single()
+            assertEquals(Log.WARN, warning.priority)
+            assertTrue(warning.message, "crash-2.txt" in warning.message)
+            assertTrue(warning.throwable is IOException)
+        } finally {
+            Timber.uproot(logged)
+        }
+    }
 
     private fun recorder(directory: File = crashes) =
         CrashRecorder(

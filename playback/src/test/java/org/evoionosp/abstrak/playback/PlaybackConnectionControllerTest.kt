@@ -62,12 +62,14 @@ import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.domain.stats.usecase.RecordListeningUseCase
+import org.evoionosp.abstrak.domain.testing.EnglishNames
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
 import org.evoionosp.abstrak.domain.testing.FakeListeningSessionStore
 import org.evoionosp.abstrak.domain.testing.FakeListeningSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
+import org.evoionosp.abstrak.domain.time.WallClock
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -400,6 +402,19 @@ class PlaybackConnectionControllerTest {
         idle()
         assertEquals(2, player.currentMediaItemIndex)
         assertTrue(PlaybackNotice.JumpedAheadToServerPlace(250.0) in notices)
+    }
+
+    @Test
+    fun `a headset's play while Play waits for the server shows the book playing, as it does`() {
+        pausedLong()
+        coEvery { resolveResume.fromServer(any(), any(), any()) } coAnswers { CompletableDeferred<PlaybackProgress?>().await() }
+        connection.play()
+        idle()
+        assertEquals(PlaybackStatus.BUFFERING, connection.playbackState.value.status)
+        connect().play()
+        idleUntil { player.isPlaying }
+        idle()
+        assertEquals(PlaybackStatus.PLAYING, connection.playbackState.value.status)
     }
 
     @Test
@@ -885,6 +900,21 @@ class PlaybackConnectionControllerTest {
     }
 
     @Test
+    fun `a book picked while another plays is on its way at once, and never shown as playing before it is`() {
+        deviceHasOneFileBookAt(450.0)
+        serverAnswers(after = Duration.ofSeconds(45), place = null)
+        connection.play()
+        idleUntil { connection.playbackState.value.isPlaying }
+        connection.playAudiobook(oneFileBook)
+        assertEquals(PlaybackStatus.PREPARING, connection.playbackState.value.status)
+        pause(1_000)
+        assertEquals(PlaybackStatus.PREPARING, connection.playbackState.value.status)
+        idleUntil { player.isPlaying }
+        idle()
+        assertEquals(PlaybackStatus.PLAYING, connection.playbackState.value.status)
+    }
+
+    @Test
     fun `with the server taking 45 seconds, play starts from the device's place within a second and a half`() {
         deviceHasOneFileBookAt(450.0)
         serverAnswers(after = Duration.ofSeconds(45), place = null)
@@ -1226,7 +1256,7 @@ class PlaybackConnectionControllerTest {
                 },
             connectionScope = scope,
             observeSessionUseCase = observeSession,
-            clock = PlaybackClock { nowMs },
+            clock = WallClock { nowMs },
             appSettingsStore = settings,
             deleteFinishedChapterDownloads = deleteFinished,
             resolveLocalTracks = resolveLocalTracks,
@@ -1234,12 +1264,13 @@ class PlaybackConnectionControllerTest {
             observeBookProgress = ObserveBookProgressUseCase(catalog),
             connectivityObserver = connectivity,
             progressReadOrder = ProgressReadOrder(),
-            restoreLastBook = RestoreLastBookUseCase(lastBook, FakeSessionStore(signedIn), catalog),
+            restoreLastBook = RestoreLastBookUseCase(lastBook, FakeSessionStore(signedIn), catalog, catalog),
             lastBookStore = lastBook,
             chapterNavigator = navigator,
             coverArtCache = CoverArtCache { },
             localNetworkAccess = FakeLocalNetworkAccess(),
             streamHealth = streamHealth,
+            names = EnglishNames,
         )
     }
 

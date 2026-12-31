@@ -13,7 +13,7 @@ import org.junit.Test
 
 class LibraryUseCasesTest {
     @Test
-    fun `observe use cases emit the repository state`() =
+    fun `the selected library is the repository's`() =
         runTest {
             val selected = testLibrary(isSelected = true)
             val repository =
@@ -21,28 +21,10 @@ class LibraryUseCasesTest {
                     libraries = listOf(selected, testLibrary(id = "lib-2")),
                     selectedLibrary = selected,
                 )
-            ObserveLibrariesUseCase(repository)().test {
-                assertEquals(2, awaitItem().size)
-                cancelAndIgnoreRemainingEvents()
-            }
             ObserveSelectedLibraryUseCase(repository)().test {
                 assertEquals(selected, awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }
-        }
-
-    @Test
-    fun `refresh libraries delegates the repository result`() =
-        runTest {
-            val repository =
-                FakeLibraryRepository(
-                    refreshResult = DomainResult.Failure(CatalogError.NETWORK),
-                )
-            assertEquals(
-                DomainResult.Failure(CatalogError.NETWORK),
-                RefreshLibrariesUseCase(repository)("https://example.com", "token"),
-            )
-            assertEquals(1, repository.refreshCallCount)
         }
 
     @Test

@@ -18,7 +18,6 @@ import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.testing.assertDpEquals
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 import org.evoionosp.abstrak.presentation.ui.model.LibraryUiModel
 import org.evoionosp.abstrak.presentation.ui.state.ScreenState
@@ -107,7 +106,6 @@ class HomeSectionSpacingTest {
         state = initial
         composeRule.setContent {
             CompositionLocalProvider(
-                LocalAccessToken provides "",
                 LocalDensity provides Density(LocalDensity.current.density, fontScale = fontScale),
             ) {
                 HomeScreen(
@@ -115,7 +113,6 @@ class HomeSectionSpacingTest {
                     bottomBarPadding = 0.dp,
                     nowMillis = NOW,
                     onRefresh = {},
-                    onOfflineModeChange = {},
                     onOpenProfile = {},
                     onOpenAudiobook = {},
                     onPlayAudiobook = {},

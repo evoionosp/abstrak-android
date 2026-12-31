@@ -17,6 +17,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.ui.format.formatCount
+import org.evoionosp.abstrak.presentation.ui.format.formatTenths
 
 /** [amount], such as "560 min", with its [number] large and its unit small beside it. */
 @Composable
@@ -68,3 +69,7 @@ internal fun minutesDescription(minutes: Int): String =
 @Composable
 @ReadOnlyComposable
 internal fun statCount(count: Long): String = formatCount(count, LocalConfiguration.current.locales[0])
+
+@Composable
+@ReadOnlyComposable
+internal fun statTenths(amount: Double): String = formatTenths(amount, LocalConfiguration.current.locales[0])

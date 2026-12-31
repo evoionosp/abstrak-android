@@ -3,8 +3,8 @@ import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import org.evoionosp.abstrak.cover.CoilCoverArtCache
 import org.evoionosp.abstrak.domain.session.CoverArtCache
-import org.evoionosp.abstrak.logout.CoilCoverArtCache
 
 @Module
 @InstallIn(SingletonComponent::class)

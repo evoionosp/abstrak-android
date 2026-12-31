@@ -65,7 +65,7 @@ class CoverReloadsTest {
     @Test
     fun `a cover and its backdrop that couldn't load load again once asked, and a cover that loaded doesn't`() {
         composeRule.setContent {
-            CompositionLocalProvider(LocalAccessToken provides "", LocalCoverReloads provides reloads) {
+            CompositionLocalProvider(LocalCoverReloads provides reloads) {
                 Column {
                     BookCover(coverUrl = FAILED, title = "Dune", author = "Frank Herbert", modifier = Modifier.size(40.dp))
                     BookCoverBackdrop(coverUrl = FAILED, title = "Dune", author = "Frank Herbert", modifier = Modifier.size(40.dp))

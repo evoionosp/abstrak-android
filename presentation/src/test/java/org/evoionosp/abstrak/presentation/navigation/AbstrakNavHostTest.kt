@@ -12,7 +12,6 @@ import androidx.navigation.NavGraph
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import org.evoionosp.abstrak.domain.library.model.CatalogError
-import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakTheme
 import org.evoionosp.abstrak.presentation.designsystem.theme.ThemePreference
@@ -46,7 +45,7 @@ class AbstrakNavHostTest {
                     navController = controller,
                     startDestination = AppRoute.CatalogError.route,
                     splashState =
-                        SplashUiState(startup = StartupState.CatalogLoadError(SESSION, CatalogError.NETWORK)),
+                        SplashUiState(startup = StartupState.CatalogLoadError(CatalogError.NETWORK)),
                     settingsState = SettingsUiState(isLoaded = true),
                     contentPadding = PaddingValues(),
                     miniTrailPadding = 0.dp,
@@ -82,16 +81,5 @@ class AbstrakNavHostTest {
         composeRule.waitForIdle()
         assertEquals(listOf(AppRoute.CatalogError.route), routes())
         composeRule.onNodeWithText(string(R.string.startup_catalog_error_title)).assertIsDisplayed()
-    }
-
-    private companion object {
-        val SESSION =
-            LoginSession(
-                accessToken = "token",
-                refreshToken = null,
-                userId = "user-1",
-                username = "reader",
-                baseUrl = "https://abs.example.com",
-            )
     }
 }

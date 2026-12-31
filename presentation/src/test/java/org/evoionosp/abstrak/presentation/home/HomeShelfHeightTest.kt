@@ -37,7 +37,6 @@ import org.evoionosp.abstrak.presentation.testing.endsInHyphen
 import org.evoionosp.abstrak.presentation.testing.isHorizontallyScrollable
 import org.evoionosp.abstrak.presentation.testing.textLayout
 import org.evoionosp.abstrak.presentation.ui.catalog.AudiobookGridCardDefaults
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 import org.evoionosp.abstrak.presentation.ui.model.LibraryUiModel
 import org.evoionosp.abstrak.presentation.ui.state.ScreenState
@@ -171,7 +170,7 @@ class HomeShelfHeightTest {
         cards.forEach { (title, secondLine) ->
             val read =
                 composeRule
-                    .onNode(hasClickAction() and hasText(title))
+                    .onNode(hasClickAction() and hasText(title!!))
                     .fetchSemanticsNode()
                     .config[SemanticsProperties.Text]
                     .map { it.text }
@@ -221,7 +220,6 @@ class HomeShelfHeightTest {
     ) {
         composeRule.setContent {
             CompositionLocalProvider(
-                LocalAccessToken provides "",
                 LocalDensity provides Density(LocalDensity.current.density, fontScale = fontScale),
             ) {
                 wrap {
@@ -230,7 +228,6 @@ class HomeShelfHeightTest {
                         bottomBarPadding = 0.dp,
                         nowMillis = NOW,
                         onRefresh = {},
-                        onOfflineModeChange = {},
                         onOpenProfile = {},
                         onOpenAudiobook = {},
                         onPlayAudiobook = {},

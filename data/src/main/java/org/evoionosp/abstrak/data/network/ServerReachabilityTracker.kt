@@ -10,9 +10,7 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -39,14 +37,14 @@ import timber.log.Timber
 @Singleton
 class ServerReachabilityTracker internal constructor(
     connectivityObserver: ConnectivityObserver,
-    ioDispatcher: CoroutineDispatcher,
+    applicationScope: CoroutineScope,
     private val elapsedMillis: () -> Long,
 ) : ServerReachability {
     @Inject
     constructor(
         connectivityObserver: ConnectivityObserver,
-        @Named("io") ioDispatcher: CoroutineDispatcher,
-    ) : this(connectivityObserver, ioDispatcher, SystemClock::elapsedRealtime)
+        @Named("application_scope") applicationScope: CoroutineScope,
+    ) : this(connectivityObserver, applicationScope, SystemClock::elapsedRealtime)
 
     /** The outage and the cover retry keep separate deadlines once cover headers restore reachability. */
     private data class Reachability(
@@ -67,7 +65,6 @@ class ServerReachabilityTracker internal constructor(
 
     /** Each time the server went out of reach, or its minute out of reach was extended: the minute is waited out. */
     private val outOfReach = Channel<Unit>(Channel.CONFLATED)
-    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
     private open inner class ReachabilityListener : EventListener() {
         override fun responseHeadersEnd(
@@ -122,14 +119,14 @@ class ServerReachabilityTracker internal constructor(
     val coverEventListenerFactory: EventListener.Factory = EventListener.Factory { CoverReachabilityListener() }
 
     init {
-        scope.launch {
+        applicationScope.launch {
             connectivityObserver
                 .observe()
                 .distinctUntilChanged()
                 .filter { it }
                 .collect { reached() }
         }
-        scope.launch { for (started in outOfReach) awaitLapse() }
+        applicationScope.launch { for (started in outOfReach) awaitLapse() }
     }
 
     /** Waits for the outage's cover retry deadline, even if cover headers have already restored reachability. */

@@ -21,7 +21,6 @@ data class BookDownloadSummary(
             when {
                 statuses.any { it == DownloadStatus.DOWNLOADING } -> DownloadStatus.DOWNLOADING
                 statuses.any { it == DownloadStatus.QUEUED } -> DownloadStatus.QUEUED
-                statuses.any { it == DownloadStatus.REMOVING } -> DownloadStatus.REMOVING
                 statuses.any { it == DownloadStatus.FAILED } -> DownloadStatus.FAILED
                 else -> DownloadStatus.COMPLETED
             }

@@ -1,7 +1,7 @@
 package org.evoionosp.abstrak.domain.testing
 
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
-import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
+import org.evoionosp.abstrak.domain.audiobook.repository.ProgressRepository
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 
 /**
@@ -43,8 +43,8 @@ class AudiobookshelfProgressServer(
         history += currentTimeSeconds
     }
 
-    fun over(recording: FakeAudiobookRepository): AudiobookRepository =
-        object : AudiobookRepository by recording {
+    fun over(recording: FakeAudiobookRepository): ProgressRepository =
+        object : ProgressRepository by recording {
             override suspend fun fetchProgress(
                 baseUrl: String,
                 accessToken: String,

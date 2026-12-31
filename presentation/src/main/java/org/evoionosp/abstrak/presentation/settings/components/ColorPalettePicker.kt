@@ -77,7 +77,7 @@ internal fun ColorPalettePicker(
                     Alignment.CenterHorizontally,
                 ),
         ) {
-            items(ColorPalette.entries, key = { it.name }) { palette ->
+            items(ColorPalette.entries, key = { it.name }, contentType = { "palette" }) { palette ->
                 PaletteOption(
                     palette = palette,
                     swatch = remember(palette, isDark, contrastLevel) { palette.swatch(isDark, contrastLevel) },

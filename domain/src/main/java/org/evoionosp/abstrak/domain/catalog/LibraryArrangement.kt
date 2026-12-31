@@ -16,12 +16,12 @@ internal fun LibraryView.arrange(
     return groups.filter { it.books.isNotEmpty() }
 }
 
-/** The sorts are stable, so equals stay in title order; a book of unknown date counts as the oldest. */
+/** Stable sorts, so equals stay in title order; one of unknown date counts as the oldest, one without an author last. */
 private fun LibrarySort.of(books: List<Audiobook>): List<Audiobook> {
     val ascending =
         when (by) {
             LibrarySort.By.TITLE -> books
-            LibrarySort.By.AUTHOR -> books.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.author })
+            LibrarySort.By.AUTHOR -> books.sortedWith(compareBy(nullsLast(String.CASE_INSENSITIVE_ORDER)) { it.author })
             LibrarySort.By.ADDED -> books.sortedBy { it.addedAtMillis ?: 0L }
             LibrarySort.By.UPDATED -> books.sortedBy { it.updatedAtMillis ?: 0L }
         }

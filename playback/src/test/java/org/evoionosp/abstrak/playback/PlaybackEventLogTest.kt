@@ -169,6 +169,12 @@ class PlaybackEventLogTest {
     }
 
     @Test
+    fun `a decoder error says so`() {
+        eventLog.onAudioCodecError(noTrack, IllegalStateException("codec"))
+        assertTrue(errors().single().message.startsWith("The audio decoder failed at no track; the player carries on"))
+    }
+
+    @Test
     fun `play, pause, seeks, tracks, speed and the end leave breadcrumbs, with no address or title`() {
         val player = realPlayer()
         player.setMediaItems(listOf(track(0), track(1)))

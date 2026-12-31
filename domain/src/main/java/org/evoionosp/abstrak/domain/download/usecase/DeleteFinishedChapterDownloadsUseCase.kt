@@ -3,7 +3,6 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.download.DownloadScopeCalculator
-import org.evoionosp.abstrak.domain.download.model.DownloadStatus
 import org.evoionosp.abstrak.domain.download.repository.DownloadRepository
 
 sealed interface DeleteFinishedChapterDownloadsResult {
@@ -28,36 +27,20 @@ class DeleteFinishedChapterDownloadsUseCase
             audiobookId: String,
             finishedChapterIndexes: Set<Int>,
         ): DeleteFinishedChapterDownloadsResult {
-            val detail =
-                audiobookRepository.observeAudiobookDetail(libraryId, audiobookId).first()
-                    ?: return DeleteFinishedChapterDownloadsResult.NoPlayableTracks
-            if (detail.tracks.isEmpty()) return DeleteFinishedChapterDownloadsResult.NoPlayableTracks
+            val detail = audiobookRepository.observeAudiobookDetail(libraryId, audiobookId).first()
+            if (detail == null || detail.tracks.isEmpty()) return DeleteFinishedChapterDownloadsResult.NoPlayableTracks
             if (finishedChapterIndexes.none { it in detail.chapters.indices }) {
                 return DeleteFinishedChapterDownloadsResult.UnknownChapter
             }
-            val completed =
-                downloadRepository
-                    .observeTrackDownloads(audiobookId)
-                    .first()
-                    .filter { it.status == DownloadStatus.COMPLETED }
-                    .map { it.trackIndex }
-                    .toSet()
-            val totalSeconds =
-                scopeCalculator.totalDurationSeconds(
-                    tracks = detail.tracks,
-                    declaredDurationSeconds = detail.audiobook.durationInSeconds,
-                )
             val indexes =
                 scopeCalculator.finishedChapterTrackIndexes(
                     chapters = detail.chapters,
                     tracks = detail.tracks,
-                    totalDurationSeconds = totalSeconds,
+                    totalDurationSeconds = detail.totalSeconds,
                     finishedChapterIndexes = finishedChapterIndexes,
-                    completedTrackIndexes = completed,
+                    completedTrackIndexes = downloadRepository.usableTrackIndexes(audiobookId),
                 )
-            indexes.forEach { trackIndex ->
-                downloadRepository.deleteTrack(audiobookId, trackIndex)
-            }
+            downloadRepository.deleteTracks(audiobookId, indexes)
             return DeleteFinishedChapterDownloadsResult.Deleted(indexes.size)
         }
     }

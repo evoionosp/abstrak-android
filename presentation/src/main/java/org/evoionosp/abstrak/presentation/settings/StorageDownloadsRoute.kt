@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadDialog
+import org.evoionosp.abstrak.presentation.ui.names.shownNames
 
 @Composable
 fun StorageDownloadsRoute(
@@ -27,7 +28,7 @@ fun StorageDownloadsRoute(
     )
     if (state.showClearAllDialog) {
         DeleteDownloadDialog(
-            itemNames = state.downloadedBookTitles,
+            itemNames = state.downloadedBookTitles.map(shownNames()::title),
             freedBytes = state.clearAllBytes,
             onConfirm = viewModel::confirmClearAll,
             onDismiss = viewModel::dismissClearAll,

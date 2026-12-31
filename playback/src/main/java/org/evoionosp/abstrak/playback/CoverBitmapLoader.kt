@@ -20,13 +20,11 @@ import org.evoionosp.abstrak.data.network.ManagedOkHttpClients
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
 import org.evoionosp.abstrak.domain.server.ServerReachability
 import org.evoionosp.abstrak.domain.session.CoverArtCache
-import org.evoionosp.abstrak.domain.session.SessionStore
 
 /** What the session's artwork (the notification's, the lock screen's, a car's) is loaded from. */
 class SessionArtwork
     @Inject
     constructor(
-        private val sessionStore: SessionStore,
         private val httpClients: ManagedOkHttpClients,
         private val coverArtCache: CoverArtCache,
         private val connectivityObserver: ConnectivityObserver,
@@ -37,7 +35,7 @@ class SessionArtwork
             context: Context,
             scope: CoroutineScope,
         ): BitmapLoader {
-            val covers = sessionStore.authorized(OkHttpDataSource.Factory(httpClients.coverCallFactory))
+            val covers = OkHttpDataSource.Factory(httpClients.coverCallFactory)
             return CoverBitmapLoader(
                 scope = scope,
                 onDevice = coverArtCache::cachedCover,

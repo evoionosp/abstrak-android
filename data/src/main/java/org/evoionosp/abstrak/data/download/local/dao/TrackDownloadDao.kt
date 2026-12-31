@@ -29,7 +29,7 @@ interface TrackDownloadDao {
     @Transaction
     @Query(
         "SELECT * FROM audiobook_details WHERE audiobookId IN (SELECT audiobookId FROM track_downloads) " +
-            "ORDER BY title COLLATE NOCASE ASC, audiobookId ASC",
+            "ORDER BY title = '', title COLLATE NOCASE ASC, audiobookId ASC",
     )
     fun observeDownloadedBooks(): Flow<List<DownloadedBookRows>>
 
@@ -183,15 +183,6 @@ interface TrackDownloadDao {
         localPath: String,
         updatedAtMillis: Long,
     ): Int
-
-    @Query(
-        "UPDATE track_downloads SET status = 'FAILED', updatedAtMillis = :updatedAtMillis " +
-            "WHERE audiobookId = :audiobookId AND status IN ('QUEUED', 'DOWNLOADING')",
-    )
-    suspend fun failActive(
-        audiobookId: String,
-        updatedAtMillis: Long,
-    )
 
     @Query(
         "DELETE FROM track_downloads WHERE audiobookId = :audiobookId AND trackIndex = :trackIndex " +

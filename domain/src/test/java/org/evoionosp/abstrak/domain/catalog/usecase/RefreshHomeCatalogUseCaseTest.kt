@@ -4,8 +4,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
-import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshProgressUseCase
+import org.evoionosp.abstrak.domain.audiobook.repository.ProgressRepository
 import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
+import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginData
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.catalog.CatalogRefreshTracker
@@ -15,9 +16,6 @@ import org.evoionosp.abstrak.domain.library.model.LibraryListRefresh
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.domain.library.repository.LibraryRepository
 import org.evoionosp.abstrak.domain.library.sync.LibrarySyncPolicy
-import org.evoionosp.abstrak.domain.library.usecase.ObserveLibrariesUseCase
-import org.evoionosp.abstrak.domain.library.usecase.ObserveSelectedLibraryUseCase
-import org.evoionosp.abstrak.domain.library.usecase.RefreshLibrariesUseCase
 import org.evoionosp.abstrak.domain.library.usecase.SyncLibraryBooksUseCase
 import org.evoionosp.abstrak.domain.server.AskedByUser
 import org.evoionosp.abstrak.domain.session.LoginSession
@@ -98,6 +96,27 @@ class RefreshHomeCatalogUseCaseTest {
                     libraryRefresh = DomainResult.Failure(CatalogError.AUTH),
                 )
             assertTrue(graph.useCase(force = true) != RefreshHomeCatalogResult.SessionExpired)
+        }
+
+    @Test
+    fun `a session the server ends as its token is renewed expires the refresh before it asks for anything`() =
+        runTest {
+            val expired = session.copy(accessTokenExpiresAtEpochSeconds = 1L)
+            val graph = graph(session = expired, renewal = LoginResult.Failure(AuthError.HTTP, 401))
+            assertEquals(RefreshHomeCatalogResult.SessionExpired, graph.useCase(force = true))
+            assertEquals(0, graph.libraries.refreshCallCount)
+        }
+
+    @Test
+    fun `a token that can't be renewed for now leaves the refresh to go on with the session it has`() =
+        runTest {
+            val expired = session.copy(accessTokenExpiresAtEpochSeconds = 1L)
+            val library = testLibrary(isSelected = true)
+            for (reason in listOf(LoginResult.Failure(AuthError.HTTP, 503), LoginResult.Failure(AuthError.SERVER_UNREACHABLE))) {
+                val graph = graph(session = expired, libraries = listOf(library), selected = library, renewal = reason)
+                assertEquals(RefreshHomeCatalogResult.Success, graph.useCase(force = false))
+                assertEquals(listOf(library.id), graph.audiobooks.refreshedBookLibraries)
+            }
         }
 
     @Test
@@ -392,9 +411,10 @@ class RefreshHomeCatalogUseCaseTest {
         syncStatus: SyncStatus = SyncStatus.Idle,
         serverEndsSession: Boolean = false,
         reachability: FakeServerReachability = FakeServerReachability(),
+        renewal: LoginResult = LoginResult.Success(LoginData("new-access", "refresh-2", "user-1")),
     ): Graph {
         val store = FakeSessionStore(session)
-        val auth = FakeAuthRepository(LoginResult.Success(LoginData("new-access", "refresh-2", "user-1")))
+        val auth = FakeAuthRepository(renewal)
         val libraryRepository =
             FakeLibraryRepository(
                 libraries = libraries,
@@ -424,7 +444,9 @@ class RefreshHomeCatalogUseCaseTest {
                     accessToken: String,
                     libraryId: String,
                 ) = audiobookRepository.refreshAudiobooks(baseUrl, accessToken, libraryId).endingSession()
-
+            }
+        val progress =
+            object : ProgressRepository by audiobookRepository {
                 override suspend fun refreshProgress(
                     baseUrl: String,
                     accessToken: String,
@@ -434,11 +456,9 @@ class RefreshHomeCatalogUseCaseTest {
         val useCase =
             RefreshHomeCatalogUseCase(
                 getValidSessionUseCase = GetValidSessionUseCase(store, SessionRefreshCoordinator(store, auth)),
-                refreshLibrariesUseCase = RefreshLibrariesUseCase(libraries),
-                observeSelectedLibraryUseCase = ObserveSelectedLibraryUseCase(libraryRepository),
-                observeLibrariesUseCase = ObserveLibrariesUseCase(libraryRepository),
+                libraryRepository = libraries,
                 syncLibraryBooksUseCase = SyncLibraryBooksUseCase(audiobooks) { NOW },
-                refreshProgressUseCase = RefreshProgressUseCase(audiobooks),
+                progressRepository = progress,
                 refreshTracker = tracker,
                 serverReachability = reachability,
             )

@@ -14,14 +14,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.evoionosp.abstrak.domain.catalog.usecase.RefreshHomeCatalogUseCase
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
-import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.LogoutUserUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
@@ -65,16 +63,17 @@ class SplashViewModel
             combine(_uiState, actions.running) { state, running -> state.copy(runningActions = running) }
                 .stateIn(viewModelScope, SharingStarted.Eagerly, SplashUiState())
         private val themeLoaded = MutableStateFlow(false)
-        private var currentSession: LoginSession? = null
+        private var isSignedIn = false
 
         init {
             viewModelScope.launch {
                 observeSessionUseCase()
-                    .onEach { session ->
-                        currentSession = session
-                        keepSessionCurrent(session)
-                    }.distinctUntilChanged { old, new -> old?.signInKey == new?.signInKey }
-                    .collectLatest { session -> if (session == null) signOut() else start(session.signInKey) }
+                    .map { it?.signInKey }
+                    .distinctUntilChanged()
+                    .collectLatest { signInKey ->
+                        isSignedIn = signInKey != null
+                        if (signInKey == null) signOut() else start(signInKey)
+                    }
             }
             viewModelScope.launch {
                 appSettingsStore.settings
@@ -91,7 +90,7 @@ class SplashViewModel
 
         /** The way out of the startup error when offline mode kept the catalog from loading. */
         fun turnOffOfflineModeAndRetry() {
-            if (currentSession == null) return
+            if (!isSignedIn) return
             runAlone(StartupAction.LOAD_CATALOG) {
                 appSettingsStore.setOfflineMode(false)
                 // connectivity follows the setting a moment later; without a network, try anyway and say so
@@ -101,7 +100,7 @@ class SplashViewModel
         }
 
         fun retryCatalogBootstrap() {
-            if (currentSession == null) return
+            if (!isSignedIn) return
             runAlone(StartupAction.LOAD_CATALOG) { refreshHomeCatalogUseCase(force = false, askedByUser = true) }
         }
 
@@ -142,20 +141,16 @@ class SplashViewModel
                 lastBookRestore.awaitLastBook(signInKey)
                 nowPlaying.awaitFirstFrame()
             }
-            homeShelves.shelves.collect { shelves -> follow(signInKey, shelves?.takeIf { it.signInKey == signInKey }) }
+            homeShelves.shelves.collect { shelves -> follow(shelves?.takeIf { it.signInKey == signInKey }) }
         }
 
-        private fun follow(
-            signInKey: String,
-            shelves: CatalogShelves?,
-        ) {
-            val session = currentSession?.takeIf { it.signInKey == signInKey } ?: return
+        private fun follow(shelves: CatalogShelves?) {
             val current = _uiState.value.startup
             val error = shelves?.loadError
             val next =
                 when {
                     error != null -> {
-                        StartupState.CatalogLoadError(session, error)
+                        StartupState.CatalogLoadError(error)
                     }
 
                     // a load from the error screen shows there, until it brings a library or news there's none
@@ -164,7 +159,7 @@ class SplashViewModel
                     }
 
                     else -> {
-                        StartupState.Ready(session)
+                        StartupState.Ready
                     }
                 }
             if (next is StartupState.CatalogLoadError &&
@@ -173,40 +168,6 @@ class SplashViewModel
                 ShownErrors.error(next.error.name, "Startup")
             }
             if (next != current) _uiState.update { it.copy(startup = next) }
-        }
-
-        /** A refreshed token keeps the sign-in, and the screen it's on, with the new session. */
-        private fun keepSessionCurrent(session: LoginSession?) {
-            if (session == null) return
-            _uiState.update { state ->
-                val startup =
-                    when (val current = state.startup) {
-                        is StartupState.Ready -> {
-                            if (current.session.signInKey ==
-                                session.signInKey
-                            ) {
-                                current.copy(session = session)
-                            } else {
-                                current
-                            }
-                        }
-
-                        is StartupState.CatalogLoadError -> {
-                            if (current.session.signInKey ==
-                                session.signInKey
-                            ) {
-                                current.copy(session = session)
-                            } else {
-                                current
-                            }
-                        }
-
-                        else -> {
-                            current
-                        }
-                    }
-                state.copy(startup = startup)
-            }
         }
 
         private companion object {

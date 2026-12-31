@@ -14,6 +14,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
@@ -29,6 +30,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.evoionosp.abstrak.data.audiobook.repository.AudiobookRepositoryImpl
+import org.evoionosp.abstrak.data.audiobook.repository.ProgressRepositoryImpl
 import org.evoionosp.abstrak.data.auth.remote.api.LoginServiceFactory
 import org.evoionosp.abstrak.data.auth.repository.AuthRepositoryImpl
 import org.evoionosp.abstrak.data.connectivity.OfflineModeState
@@ -36,12 +38,12 @@ import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.local.entity.LibraryEntity
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
 import org.evoionosp.abstrak.data.library.repository.LibraryRepositoryImpl
+import org.evoionosp.abstrak.data.test.DownloadTestSessions
 import org.evoionosp.abstrak.data.test.FakeConnectionSettingsStore
 import org.evoionosp.abstrak.data.test.FakeConnectivityObserver
 import org.evoionosp.abstrak.data.test.MockWebServerRule
 import org.evoionosp.abstrak.data.test.TestDatabase
 import org.evoionosp.abstrak.data.test.openLocalNetworkGate
-import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshProgressUseCase
 import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
 import org.evoionosp.abstrak.domain.auth.TokenRefreshResult
 import org.evoionosp.abstrak.domain.auth.model.LoginData
@@ -53,9 +55,6 @@ import org.evoionosp.abstrak.domain.catalog.usecase.RefreshHomeCatalogUseCase
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.model.LibraryListRefresh
-import org.evoionosp.abstrak.domain.library.usecase.ObserveLibrariesUseCase
-import org.evoionosp.abstrak.domain.library.usecase.ObserveSelectedLibraryUseCase
-import org.evoionosp.abstrak.domain.library.usecase.RefreshLibrariesUseCase
 import org.evoionosp.abstrak.domain.library.usecase.SyncLibraryBooksUseCase
 import org.evoionosp.abstrak.domain.server.AskedByUser
 import org.evoionosp.abstrak.domain.session.LoginSession
@@ -85,7 +84,7 @@ class HungServerTest {
     val serverRule = MockWebServerRule()
 
     private val connectivity = FakeConnectivityObserver()
-    private val reachability = ServerReachabilityTracker(connectivity, Dispatchers.Unconfined) { 0L }
+    private val reachability = ServerReachabilityTracker(connectivity, CoroutineScope(Dispatchers.Unconfined)) { 0L }
 
     /** What reached the server, and when, on the test's clock. */
     private val arrived = ConcurrentLinkedQueue<Pair<String, Long>>()
@@ -98,6 +97,7 @@ class HungServerTest {
     private val authenticator: TokenAuthenticator = mockk()
     private lateinit var libraries: LibraryRepositoryImpl
     private lateinit var audiobooks: AudiobookRepositoryImpl
+    private lateinit var progress: ProgressRepositoryImpl
 
     @Before
     fun setUp() {
@@ -116,7 +116,9 @@ class HungServerTest {
                 context = mockk<Context>(),
                 connectionSettingsStore = FakeConnectionSettingsStore(),
                 tokenAuthenticator = Lazy { authenticator },
+                sessionStore = DownloadTestSessions(),
                 offlineModeState = mockk<OfflineModeState> { every { awaitIsEnabled() } returns false },
+                applicationScope = CoroutineScope(SupervisorJob()),
                 ioDispatcher = Dispatchers.Unconfined,
                 reachability = reachability,
                 limits =
@@ -148,8 +150,19 @@ class HungServerTest {
                 audiobookDao = database.audiobookDao(),
                 audiobookDetailDao = database.audiobookDetailDao(),
                 bookProgressDao = database.bookProgressDao(),
-                pendingProgressDao = database.pendingProgressDao(),
                 syncStateDao = database.librarySyncStateDao(),
+                serviceFactory = services,
+                connectivityObserver = connectivity,
+                ioDispatcher = Dispatchers.IO,
+                sessionOwnership = SessionOwnership { true },
+                clock = WallClock { 0L },
+                serverReachability = reachability,
+            )
+        progress =
+            ProgressRepositoryImpl(
+                database = database,
+                bookProgressDao = database.bookProgressDao(),
+                pendingProgressDao = database.pendingProgressDao(),
                 serviceFactory = services,
                 connectivityObserver = connectivity,
                 ioDispatcher = Dispatchers.IO,
@@ -344,11 +357,9 @@ class HungServerTest {
     private fun refreshHome(getValidSession: GetValidSessionUseCase = validSessionOnDevice()): RefreshHomeCatalogUseCase =
         RefreshHomeCatalogUseCase(
             getValidSessionUseCase = getValidSession,
-            refreshLibrariesUseCase = RefreshLibrariesUseCase(libraries),
-            observeSelectedLibraryUseCase = ObserveSelectedLibraryUseCase(libraries),
-            observeLibrariesUseCase = ObserveLibrariesUseCase(libraries),
+            libraryRepository = libraries,
             syncLibraryBooksUseCase = SyncLibraryBooksUseCase(audiobooks, reachability, WallClock { 0L }),
-            refreshProgressUseCase = RefreshProgressUseCase(audiobooks),
+            progressRepository = progress,
             refreshTracker = CatalogRefreshTracker(),
             serverReachability = reachability,
         )

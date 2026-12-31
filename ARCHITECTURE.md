@@ -87,9 +87,9 @@ flowchart LR
 |---|---|
 | `:domain` | Pure Kotlin. Models, repository and store interfaces, use cases, and the rules every surface shares: progress ordering and merging (`ProgressReadOrder`, `ProgressMerge`, `ProgressSyncPolicy`), playback position and chapter math (`PlaybackPositionCalculator`, `ChapterSkipPolicy`), sync eligibility (`LibrarySyncPolicy`), session ownership (`SessionRefreshCoordinator`, `SessionOwnership`), and the logout flow (`LogoutUserUseCase`). |
 | `:data` | Implements the domain interfaces: Retrofit services for the Audiobookshelf API, the Room database, DataStore and SharedPreferences stores, the OkHttp clients (`ManagedOkHttpClients`), WorkManager workers for downloads, progress, bookmarks and listening, connectivity, offline mode and local network access, and diagnostics (the log file, crash and app exit records, and the report). |
-| `:playback` | The playback core: `PlaybackService` (a Media3 `MediaLibraryService` with ExoPlayer), `PlaybackConnection` (the `MediaController` side that loads books, resumes, saves progress and follows downloads), `PlaybackState`, chapter and seek skips for every controller (`ChapterNavigator`), the sleep timer, what controllers outside the app get (`SessionPlayer`, the notification's buttons and its bookmark command), and the last book's return after the app closes (`PlaybackSessionCallback`'s playback resumption and `PlaybackButtonReceiver`). Surface-agnostic: it has no UI. |
+| `:playback` | The playback core: `PlaybackService` (a Media3 `MediaLibraryService` with ExoPlayer), `PlaybackConnection` (the `MediaController` side, with a class in `playback.connection` for each of its jobs: loading and resuming books, saving progress, following the server's place and downloads), `PlaybackState`, chapter and seek skips for every controller (`ChapterNavigator`), the sleep timer, what controllers outside the app get (`SessionPlayer`, the notification's buttons and its bookmark command), and the last book's return after the app closes (`PlaybackSessionCallback`'s playback resumption and `PlaybackButtonReceiver`). Surface-agnostic: it has no UI. |
 | `:presentation` | The phone UI: Compose screens and their ViewModels, the theme and design system, navigation, and the now-playing surfaces (mini player, full player, sheets). |
-| `:app` | The application shell: `AbstrakApplication`, app-wide coordinators (catalog sync triggers, the launcher icon switch), dispatcher and application-scope providers, and DI wiring that needs every module. It installs the crash recorder and plants the log trees. It also holds the build flavors: `play` for Google Play and `foss` for F-Droid. |
+| `:app` | The application shell: `AbstrakApplication`, app-wide coordinators (catalog sync triggers, changes still to send, downloads and covers to pick up again, the theme, the launcher icon switch), dispatcher and application-scope providers, and DI wiring that needs every module. It installs the crash recorder and plants the log trees. It also holds the build flavors: `play` for Google Play and `foss` for F-Droid. |
 
 Inside `:presentation`, packages are layered and `PackageDependencyTest` keeps them that way:
 
@@ -116,7 +116,8 @@ untangling imports first.
 3. Every API request goes through the authenticated client. `GetValidSessionUseCase` rotates an
    expired token before a request, and `TokenAuthenticator` handles a 401 after one. Both go through
    `SessionRefreshCoordinator` (`POST /auth/refresh`), which saves the new tokens only if the session
-   is still the one it refreshed.
+   is still the one it refreshed. Covers and streams load on copies of that client, which add the token to
+   requests to the session's own server (`SessionTokenInterceptor`).
 4. Local data belongs to the account that wrote it. Signing in as someone else clears it first.
    `SaveSessionUseCase` publishes the session under `AccountDataLock`, the same lock that guards the progress and
    bookmark queues' ownership checks and acknowledgements.
@@ -176,8 +177,8 @@ its limits. The next answer, or the network coming back, ends the wait.
    for the sheet's measurements: the mini player's height, which grows at large text, comes from its text styles.
 3. Nothing on the way touches the network. `CatalogSyncCoordinator` refreshes the catalog in the
    background, token refresh included, at each sign-in and whenever the device comes online. A library
-   that never synced gets its first sync there, while Home shows it loading and the cloud icon shows the
-   sync.
+   that never synced gets its first sync there, while Home shows it loading and the cloud on the profile
+   button shows the sync.
 4. The startup error screen shows only when the device has no library and none can load now (offline,
    or the first load failed), with Retry, Turn off offline mode and Log out.
 
@@ -186,7 +187,7 @@ answers or while a library's first sync runs, drawn as placeholders in the final
 which a refresh, a sync or a failed sync never replaces; `Empty` only after a finished sync found
 nothing; and `Error` for a library that never synced and can't sync now, which says so and offers
 another library. `CatalogRefreshTracker` tells the library list's first load apart from a server that
-has no audiobook library. The cloud icon is the only sign of a sync.
+has no audiobook library. The cloud on the profile button's corner is the only sign of a sync.
 
 Pages opened later start the same way, from what the device has, read before they draw: Book Details from what a tap
 read of the book (see Catalog), the settings pages, Search and Home's offline note from the app's copy of the settings
@@ -209,7 +210,7 @@ in its final layout until it's in.
   A successful answer lands unless a later-started sync already saves a snapshot; a failure never discards one.
   Library lists apply in request order, so an older reply, an empty one included, never replaces a newer one.
 - How the Library tab shows a library (`LibraryView`: grid or list, finished books hidden, grouped by series, the
-  sort) is an app setting, changed in the sheet behind the button beside its title. `LibraryView.arrange` (`:domain`)
+  sort) is an app setting, changed in the sheet behind the button beside its name. `LibraryView.arrange` (`:domain`)
   arranges the books on the device, so it works offline. Home's shelves and the library's stats don't follow it.
 - Where the user is in every book, finished or not, is kept on the device (`book_progress`), read from
   `GET /api/me` on every trigger, alongside the library's books, since it follows listening on other
@@ -286,11 +287,11 @@ in its final layout until it's in.
    headphones disconnect, and a network wake lock while streaming. A stream that fails before the book played
    isn't tried again, so the player says at once that it couldn't reach the server; once the book has played,
    the player keeps trying while it plays on from what it has, and says so after 10 s of failed loads.
-4. `PlaybackState` flows back to the mini player, the full player and Book Details. The media
-   notification and lock screen come from the Media3 session: skip back and forward buttons that jump
-   the app's skip lengths (previous and next chapter instead, if the listener picks that in Settings) and
-   an "Add bookmark" button, with the device's copy of the cover, which the server is asked for only while
-   it's in reach. A headset's or car's previous and next do the same as those skip buttons.
+4. `PlaybackState`, the book shown with one `PlaybackStatus` at a time, flows back to the mini player, the full
+   player and Book Details. The media notification and lock screen come from the Media3 session: skip back and
+   forward buttons that jump the app's skip lengths (previous and next chapter instead, if the listener picks
+   that in Settings) and an "Add bookmark" button, with the device's copy of the cover, which the server is asked
+   for only while it's in reach. A headset's or car's previous and next do the same as those skip buttons.
    Every controller's chapter skips go through `ChapterNavigator`, so quick presses move one chapter, and
    skips by the skip lengths go across audio files and add up. A stop from an outside controller saves the place
    without a second save for the same pause, and keeps the last book; the app's Stop forgets it.
@@ -379,8 +380,8 @@ sequenceDiagram
   current track list, and still the server's version of the file. Screens, enqueueing and playback all use it.
 - Auto-delete removes finished chapters behind the playhead. A track held back for local network access stays queued
   with its partial and validators, without a retry. With offline mode off, a grant, a sign-in or app start schedules
-  queued tracks not already covered by pending work, with each track's network setting. App start also reconciles
-  storage. Logout and signing in to another account delete every download.
+  queued tracks not already covered by pending work (`DownloadRecovery`), with each track's network setting. App start
+  also reconciles storage. Logout and signing in to another account delete every download.
 
 ### Bookmarks
 
@@ -427,7 +428,7 @@ The local database is the source of truth for everything the screens show.
   WorkManager delivers them once the device is online, even after the app was killed.
 - **Needs the server:** signing in, syncing the catalog, streaming tracks that aren't downloaded, and
   downloading.
-- **Offline mode** (a switch in the sync sheet, opened from the sync status on Home and Library) makes
+- **Offline mode** (a switch in the sheet the profile button opens on Home and Library) makes
   the app act as if there were no network: `ConnectivityObserver` reports offline, an OkHttp interceptor fails every request before it
   leaves the device, downloads pause, and books without a downloaded track show grayed out. Turning it
   off delivers queued progress and runs a due sync.
@@ -435,8 +436,8 @@ The local database is the source of truth for everything the screens show.
   earlier open, the place and Finished from the progress record). It knows the device is offline from
   `CatalogAvailabilitySource`: what needs the server is off, with a line saying why, nothing is asked of the server,
   and missing or stale details load by themselves once it's back online.
-- **Freshness** is visible: the Library tab shows when the library last synced and whether the app is
-  offline.
+- **Freshness** is visible: the cloud on the profile button shows whether the library synced lately and whether
+  the app is offline, and the button's sheet says when it last did.
 
 ## Key design decisions
 

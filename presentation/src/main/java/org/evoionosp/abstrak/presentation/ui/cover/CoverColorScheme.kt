@@ -21,7 +21,7 @@ import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
 import org.evoionosp.abstrak.presentation.designsystem.theme.colorMode
 import org.evoionosp.abstrak.presentation.designsystem.theme.isDynamicColorSupported
 import org.evoionosp.abstrak.presentation.ui.image.CoverArt
-import org.evoionosp.abstrak.presentation.ui.image.rememberAuthorizedImageRequest
+import org.evoionosp.abstrak.presentation.ui.image.rememberCoverImageRequest
 
 internal fun coverColorScheme(
     art: ArtColors,
@@ -82,7 +82,7 @@ internal sealed interface CoverScheme {
 @Composable
 internal fun rememberCoverScheme(cover: CoverArt): CoverScheme {
     val colorMode = MaterialTheme.colorMode
-    val load = rememberArtColorsLoad(rememberAuthorizedImageRequest(cover))
+    val load = rememberArtColorsLoad(rememberCoverImageRequest(cover))
     val coverScheme by produceState<CoverScheme>(
         // worked out ahead of a page's first frame, it draws on that frame
         initialValue = load.schemeInMemory(colorMode) ?: CoverScheme.Pending,

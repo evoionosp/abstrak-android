@@ -10,7 +10,6 @@ import java.io.File
 import javax.inject.Named
 import javax.inject.Singleton
 import okhttp3.Call
-import org.evoionosp.abstrak.data.download.file.DownloadFileStore
 import org.evoionosp.abstrak.data.download.work.DownloadWorkScheduler
 import org.evoionosp.abstrak.data.download.work.WorkManagerDownloadScheduler
 import org.evoionosp.abstrak.data.network.ManagedOkHttpClients
@@ -29,12 +28,6 @@ abstract class DownloadModule {
         fun provideDownloadRoot(
             @ApplicationContext context: Context,
         ): File = File(context.filesDir, DOWNLOADS_DIR)
-
-        @Provides
-        @Singleton
-        fun provideDownloadFileStore(
-            @Named("downloadRoot") root: File,
-        ): DownloadFileStore = DownloadFileStore(root)
 
         @Provides
         @Singleton

@@ -27,28 +27,11 @@ class CancelChapterDownloadUseCase
             audiobookId: String,
             chapterIndex: Int,
         ): CancelChapterDownloadResult {
-            val detail =
-                audiobookRepository.observeAudiobookDetail(libraryId, audiobookId).first()
-                    ?: return CancelChapterDownloadResult.NoPlayableTracks
-            if (detail.tracks.isEmpty()) return CancelChapterDownloadResult.NoPlayableTracks
+            val detail = audiobookRepository.observeAudiobookDetail(libraryId, audiobookId).first()
+            if (detail == null || detail.tracks.isEmpty()) return CancelChapterDownloadResult.NoPlayableTracks
             if (chapterIndex !in detail.chapters.indices) return CancelChapterDownloadResult.UnknownChapter
-            val totalSeconds =
-                scopeCalculator.totalDurationSeconds(
-                    tracks = detail.tracks,
-                    declaredDurationSeconds = detail.audiobook.durationInSeconds,
-                )
-            val indexes =
-                scopeCalculator.chapterTrackIndexes(
-                    chapterIndex = chapterIndex,
-                    chapters = detail.chapters,
-                    tracks = detail.tracks,
-                    totalDurationSeconds = totalSeconds,
-                )
-            if (indexes.isEmpty()) return CancelChapterDownloadResult.Cancelled(0)
-            downloadRepository.cancelTracks(
-                audiobookId = audiobookId,
-                trackIndexes = indexes,
-            )
+            val indexes = scopeCalculator.chapterTrackIndexes(detail, chapterIndex)
+            downloadRepository.cancelTracks(audiobookId, indexes)
             return CancelChapterDownloadResult.Cancelled(indexes.size)
         }
     }

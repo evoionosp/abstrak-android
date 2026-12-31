@@ -8,7 +8,6 @@ import javax.inject.Named
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -23,6 +22,7 @@ import org.evoionosp.abstrak.data.connectivity.OfflineModeState
 import org.evoionosp.abstrak.domain.connection.ConnectionSettingsStore
 import org.evoionosp.abstrak.domain.connection.model.ConnectionSettings
 import org.evoionosp.abstrak.domain.server.AskedByUser
+import org.evoionosp.abstrak.domain.session.SessionStore
 
 @Singleton
 class ManagedOkHttpClients
@@ -31,8 +31,10 @@ class ManagedOkHttpClients
         @ApplicationContext private val context: Context,
         private val connectionSettingsStore: ConnectionSettingsStore,
         private val tokenAuthenticator: Lazy<TokenAuthenticator>,
+        private val sessionStore: SessionStore,
         private val offlineModeState: OfflineModeState,
-        @param:Named("io") ioDispatcher: CoroutineDispatcher,
+        @Named("application_scope") applicationScope: CoroutineScope,
+        @Named("io") ioDispatcher: CoroutineDispatcher,
         private val reachability: ServerReachabilityTracker,
         private val limits: ServerCallLimits,
         private val localNetworkGate: LocalNetworkGate,
@@ -44,6 +46,7 @@ class ManagedOkHttpClients
             private val limits: ServerCallLimits,
             coverGate: CoverGate,
             coverEventListenerFactory: EventListener.Factory,
+            sessionToken: SessionTokenInterceptor,
         ) {
             /**
              * The API client's settings with a dispatcher of their own, as OkHttp runs 5 requests to a host at a time:
@@ -56,6 +59,7 @@ class ManagedOkHttpClients
                     .dispatcher(Dispatcher())
                     .eventListenerFactory(coverEventListenerFactory)
                     .apply { interceptors().add(0, coverGate) }
+                    .addInterceptor(sessionToken)
                     .build()
                     .limitedTo(limits.cover)
 
@@ -64,6 +68,7 @@ class ManagedOkHttpClients
                 api
                     .newBuilder()
                     .dispatcher(Dispatcher())
+                    .addInterceptor(sessionToken)
                     .build()
                     .limitedTo(limits.stream)
             private val apiSmall = api.limitedTo(limits.small)
@@ -118,13 +123,11 @@ class ManagedOkHttpClients
                 }
         }
 
-        private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
-
         @Volatile
         private var current: ClientPair? = null
 
         init {
-            scope.launch {
+            applicationScope.launch(ioDispatcher) {
                 connectionSettingsStore.settings
                     .distinctUntilChangedBy { it.bypassSsl to it.clientCertificateAlias }
                     .collect { rebuild(it) }
@@ -151,11 +154,14 @@ class ManagedOkHttpClients
 
         /**
          * Covers, on a client of their own ([ServerCallLimits.cover]), so the API never waits behind images, and from
-         * the device only while the server is out of reach.
+         * the device only while the server is out of reach. They go out with the session's access token.
          */
         val coverCallFactory: Call.Factory = Call.Factory { request -> ensureCurrent().covers.newCall(request) }
 
-        /** Streaming, on a client of its own ([ServerCallLimits.stream]): a stalled stream is let go, to try again. */
+        /**
+         * Streaming, on a client of its own ([ServerCallLimits.stream]): a stalled stream is let go, to try again. Its
+         * requests go out with the session's access token.
+         */
         val streamCallFactory: Call.Factory = Call.Factory { request -> ensureCurrent().stream.newCall(request) }
 
         private fun askedWhileUnreachable(): Boolean = AskedByUser.needsShortTry(reachability)
@@ -191,6 +197,7 @@ class ManagedOkHttpClients
                     limits = limits,
                     coverGate = CoverGate(reachability::isUnreachable),
                     coverEventListenerFactory = reachability.coverEventListenerFactory,
+                    sessionToken = SessionTokenInterceptor(sessionStore),
                 )
             current = pair
             return pair

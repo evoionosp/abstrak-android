@@ -3,5 +3,6 @@ import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 
 data class AudiobookSearchResult(
     val audiobook: Audiobook,
-    val libraryName: String,
+    /** Null when the server has none for it. */
+    val libraryName: String?,
 )

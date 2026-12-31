@@ -25,6 +25,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import org.evoionosp.abstrak.presentation.bookdetails.BOOK_DETAILS_ARG_AUDIOBOOK_ID
+import org.evoionosp.abstrak.presentation.bookdetails.BOOK_DETAILS_ARG_LIBRARY_ID
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test

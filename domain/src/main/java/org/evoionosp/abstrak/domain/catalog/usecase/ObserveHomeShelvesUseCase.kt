@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
+import org.evoionosp.abstrak.domain.audiobook.repository.ProgressRepository
 import org.evoionosp.abstrak.domain.catalog.CatalogRefreshTracker
 import org.evoionosp.abstrak.domain.catalog.CatalogRefreshes
 import org.evoionosp.abstrak.domain.catalog.ShelfPicks
@@ -37,6 +38,7 @@ class ObserveHomeShelvesUseCase
         private val sessionStore: SessionStore,
         private val libraryRepository: LibraryRepository,
         private val audiobookRepository: AudiobookRepository,
+        private val progressRepository: ProgressRepository,
         private val connectivityObserver: ConnectivityObserver,
         private val refreshTracker: CatalogRefreshTracker,
         private val appSettingsStore: AppSettingsStore,
@@ -48,6 +50,7 @@ class ObserveHomeShelvesUseCase
             sessionStore: SessionStore,
             libraryRepository: LibraryRepository,
             audiobookRepository: AudiobookRepository,
+            progressRepository: ProgressRepository,
             connectivityObserver: ConnectivityObserver,
             refreshTracker: CatalogRefreshTracker,
             appSettingsStore: AppSettingsStore,
@@ -56,6 +59,7 @@ class ObserveHomeShelvesUseCase
             sessionStore,
             libraryRepository,
             audiobookRepository,
+            progressRepository,
             connectivityObserver,
             refreshTracker,
             appSettingsStore,
@@ -92,7 +96,7 @@ class ObserveHomeShelvesUseCase
         ): Flow<HomeShelves> =
             combine(
                 audiobookRepository.observeAudiobooks(library.id),
-                audiobookRepository.observeContinueListening(library.id),
+                progressRepository.observeContinueListening(library.id),
                 audiobookRepository.observeLibrarySyncStatus(library.id),
                 connectivityObserver.observe(),
                 usersOwn(),
@@ -125,8 +129,8 @@ class ObserveHomeShelvesUseCase
 
         private fun usersOwn(): Flow<UsersOwn> =
             combine(
-                audiobookRepository.observeStartedBooks(),
-                audiobookRepository.observeFinishedBooks(),
+                progressRepository.observeStartedBooks(),
+                progressRepository.observeFinishedBooks(),
                 appSettingsStore.settings.map { it.libraryView }.distinctUntilChanged(),
                 ::UsersOwn,
             )

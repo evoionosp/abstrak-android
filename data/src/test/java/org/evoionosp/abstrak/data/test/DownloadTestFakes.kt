@@ -73,6 +73,15 @@ class DownloadTestSessions(
     override suspend fun clearSession() {
         session.value = null
     }
+
+    override suspend fun replaceSessionIfCurrent(
+        expected: LoginSession,
+        session: LoginSession,
+    ): Boolean = this.session.compareAndSet(expected, session)
+
+    override suspend fun clearSessionIfCurrent(expected: LoginSession): Boolean = session.compareAndSet(expected, null)
+
+    override suspend fun clearDataOwner() = Unit
 }
 
 fun testTrackDownloadEntity(

@@ -7,7 +7,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -33,6 +35,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
@@ -41,6 +44,7 @@ import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookDetailEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.BookProgressEntity
 import org.evoionosp.abstrak.data.audiobook.repository.AudiobookRepositoryImpl
+import org.evoionosp.abstrak.data.audiobook.repository.ProgressRepositoryImpl
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.local.entity.LibraryEntity
 import org.evoionosp.abstrak.data.library.local.entity.LibrarySyncStateEntity
@@ -62,7 +66,6 @@ import org.evoionosp.abstrak.domain.audiobook.repository.LastBookStore
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveBookProgressUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshAudiobookDetailUseCase
-import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshProgressUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.RestoreLastBookUseCase
 import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
 import org.evoionosp.abstrak.domain.auth.model.LoginData
@@ -81,9 +84,6 @@ import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ObserveDownloadedBooksUseCase
 import org.evoionosp.abstrak.domain.library.model.AudiobookLibrary
 import org.evoionosp.abstrak.domain.library.repository.LibraryRepository
-import org.evoionosp.abstrak.domain.library.usecase.ObserveLibrariesUseCase
-import org.evoionosp.abstrak.domain.library.usecase.ObserveSelectedLibraryUseCase
-import org.evoionosp.abstrak.domain.library.usecase.RefreshLibrariesUseCase
 import org.evoionosp.abstrak.domain.library.usecase.SelectLibraryUseCase
 import org.evoionosp.abstrak.domain.library.usecase.SyncLibraryBooksUseCase
 import org.evoionosp.abstrak.domain.server.ServerReachability
@@ -102,6 +102,7 @@ import org.evoionosp.abstrak.domain.session.usecase.SaveSessionResult
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.domain.stats.sync.PendingListeningFlusher
+import org.evoionosp.abstrak.domain.testing.EnglishNames
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeConnectivityObserver
@@ -114,7 +115,6 @@ import org.evoionosp.abstrak.domain.time.WallClock
 import org.evoionosp.abstrak.playback.ChapterNavigator
 import org.evoionosp.abstrak.playback.LastBookRestore
 import org.evoionosp.abstrak.playback.MediaControllerConnector
-import org.evoionosp.abstrak.playback.PlaybackClock
 import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.playback.PlaybackState
 import org.evoionosp.abstrak.playback.StreamHealth
@@ -124,17 +124,19 @@ import org.evoionosp.abstrak.presentation.home.HomeRoute
 import org.evoionosp.abstrak.presentation.home.HomeUiState
 import org.evoionosp.abstrak.presentation.home.HomeViewModel
 import org.evoionosp.abstrak.presentation.library.LibraryRoute
+import org.evoionosp.abstrak.presentation.library.LibraryUiState
+import org.evoionosp.abstrak.presentation.library.LibraryViewModel
 import org.evoionosp.abstrak.presentation.player.NowPlayingViewModel
 import org.evoionosp.abstrak.presentation.splash.SplashViewModel
 import org.evoionosp.abstrak.presentation.splash.StartupState
 import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkInteractions
 import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailabilitySource
+import org.evoionosp.abstrak.presentation.ui.catalog.CatalogRefresher
 import org.evoionosp.abstrak.presentation.ui.catalog.HomeShelvesSnapshot
 import org.evoionosp.abstrak.presentation.ui.catalog.LocalCatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloads
 import org.evoionosp.abstrak.presentation.ui.download.DownloadedBooksSnapshot
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.localnetwork.LocalNetworkPrompt
 import org.evoionosp.abstrak.presentation.ui.message.LocalSnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
@@ -196,8 +198,19 @@ class FirstFrameTest {
             audiobookDao = database.audiobookDao(),
             audiobookDetailDao = database.audiobookDetailDao(),
             bookProgressDao = database.bookProgressDao(),
-            pendingProgressDao = database.pendingProgressDao(),
             syncStateDao = database.librarySyncStateDao(),
+            serviceFactory = services,
+            connectivityObserver = connectivity,
+            ioDispatcher = Dispatchers.IO,
+            sessionOwnership = { true },
+            clock = { NOW },
+            serverReachability = ServerReachability { false },
+        )
+    private val progress =
+        ProgressRepositoryImpl(
+            database = database,
+            bookProgressDao = database.bookProgressDao(),
+            pendingProgressDao = database.pendingProgressDao(),
             serviceFactory = services,
             connectivityObserver = connectivity,
             ioDispatcher = Dispatchers.IO,
@@ -246,24 +259,24 @@ class FirstFrameTest {
         val snapshot = snapshot()
         val splash = splash(snapshot)
         val startedAt = System.nanoTime()
-        pumpUntil { splash.uiState.value.startup is StartupState.Ready }
+        pumpUntil { splash.uiState.value.startup == StartupState.Ready }
         val coldMillis = elapsedMillis(startedAt)
         assertTrue("The splash took $coldMillis ms", coldMillis < BUDGET_MILLIS)
         assertEquals(0, auth.refreshCalls)
         // an activity re-created while the app runs finds the shelves in memory
         val warmStart = System.nanoTime()
         val again = splash(snapshot)
-        pumpUntil { again.uiState.value.startup is StartupState.Ready }
+        pumpUntil { again.uiState.value.startup == StartupState.Ready }
         println("Splash to Home with 1,500 books: first database access $coldMillis ms, warm ${elapsedMillis(warmStart)} ms")
 
         val firstFrames = mutableListOf<HomeUiState>()
         val home = homeViewModel(snapshot)
-        show(firstFrames, home) { HomeRouteFor(home) }
+        show(firstFrames, home.uiState) { HomeRouteFor(home) }
         val shelves = (firstFrames.first().content as ScreenState.Content).value
         // on each shelf: Continue Listening and Recently Added, which Discover's pick of books not started leaves it off
         composeRule.onAllNodesWithText("Book 0001").assertCountEquals(2)
         assertEquals(ShelfPicks.SHELF_SIZE, shelves.discover.size)
-        assertTrue(composeRule.onAllNodesWithText(shelves.discover.first().title).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText(shelves.discover.first().title!!).fetchSemanticsNodes().isNotEmpty())
         listOf(
             "No audiobook libraries found.",
             "Nothing in progress yet",
@@ -271,8 +284,7 @@ class FirstFrameTest {
             "Loading your library",
         ).forEach { composeRule.onNodeWithText(it, substring = true).assertDoesNotExist() }
         composeRule.onNodeWithContentDescription("Loading your library").assertDoesNotExist()
-        composeRule.onNodeWithContentDescription("Library sync: Synced 2 hours ago").assertExists()
-        composeRule.onNodeWithContentDescription("Library sync: Not synced yet").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Profile").assert(hasStateDescription("Library sync: Synced 2 hours ago"))
         composeRule.onNodeWithText("Your Stats").assertDoesNotExist()
     }
 
@@ -285,10 +297,10 @@ class FirstFrameTest {
         }
         val snapshot = snapshot()
         val splash = splash(snapshot)
-        pumpUntil { splash.uiState.value.startup is StartupState.Ready }
+        pumpUntil { splash.uiState.value.startup == StartupState.Ready }
         val firstFrames = mutableListOf<HomeUiState>()
         val home = homeViewModel(snapshot)
-        show(firstFrames, home) { HomeRouteFor(home) }
+        show(firstFrames, home.uiState) { HomeRouteFor(home) }
         assertEquals(33_600L, firstFrames.first().listening?.totalSeconds)
         composeRule.onNodeWithText("Your Stats").assertExists()
         composeRule.onNodeWithText("560 min").assertExists()
@@ -299,18 +311,17 @@ class FirstFrameTest {
         seedLibrary(synced = true)
         val snapshot = snapshot()
         val splash = splash(snapshot)
-        pumpUntil { splash.uiState.value.startup is StartupState.Ready }
-        val firstFrames = mutableListOf<HomeUiState>()
-        val library = homeViewModel(snapshot)
-        show(firstFrames, library) {
+        pumpUntil { splash.uiState.value.startup == StartupState.Ready }
+        val firstFrames = mutableListOf<LibraryUiState>()
+        val library = libraryViewModel(snapshot)
+        show(firstFrames, library.uiState) {
             LibraryRoute(onOpenProfile = {}, onSessionExpired = {}, onOpenAudiobook = {}, bottomBarPadding = 0.dp, viewModel = library)
         }
         assertTrue(firstFrames.first().content is ScreenState.Content)
-        composeRule.onNodeWithText("1500 Audiobooks").assertExists()
-        composeRule.onNodeWithText("0 Audiobooks").assertDoesNotExist()
+        composeRule.onNodeWithText("Book 0001").assertExists()
         composeRule.onNodeWithText("No audiobooks yet.").assertDoesNotExist()
         composeRule.onNodeWithText("Not synced yet").assertDoesNotExist()
-        composeRule.onNodeWithText("Synced 2 hours ago").assertExists()
+        composeRule.onNodeWithContentDescription("Profile").assert(hasStateDescription("Library sync: Synced 2 hours ago"))
     }
 
     @Test
@@ -325,10 +336,10 @@ class FirstFrameTest {
         pumpUntil { inMemory.settings.value != null }
         val snapshot = snapshot()
         val splash = splash(snapshot)
-        pumpUntil { splash.uiState.value.startup is StartupState.Ready }
-        val firstFrames = mutableListOf<HomeUiState>()
-        val library = homeViewModel(snapshot, settingsStore = SettingsReadLater, settingsSnapshot = inMemory)
-        show(firstFrames, library) {
+        pumpUntil { splash.uiState.value.startup == StartupState.Ready }
+        val firstFrames = mutableListOf<LibraryUiState>()
+        val library = libraryViewModel(snapshot, settingsStore = SettingsReadLater, settingsSnapshot = inMemory)
+        show(firstFrames, library.uiState) {
             LibraryRoute(onOpenProfile = {}, onSessionExpired = {}, onOpenAudiobook = {}, bottomBarPadding = 0.dp, viewModel = library)
         }
         val first = firstFrames.first()
@@ -343,7 +354,7 @@ class FirstFrameTest {
                 .take(2)
                 .map { it.title },
         )
-        composeRule.onNodeWithText("1499 Audiobooks").assertExists()
+        assertEquals(1_500, shelves.bookCount)
         composeRule.onNodeWithText("Book 1500").assertDoesNotExist()
         // only a row has the length
         composeRule.onAllNodesWithText("10:00:00").onFirst().assertExists()
@@ -354,10 +365,10 @@ class FirstFrameTest {
         seedLibrary(synced = false)
         val snapshot = snapshot()
         val splash = splash(snapshot)
-        pumpUntil { splash.uiState.value.startup is StartupState.Ready }
+        pumpUntil { splash.uiState.value.startup == StartupState.Ready }
         val firstFrames = mutableListOf<HomeUiState>()
         val home = homeViewModel(snapshot)
-        show(firstFrames, home) { HomeRouteFor(home) }
+        show(firstFrames, home.uiState) { HomeRouteFor(home) }
         assertEquals(ScreenState.Loading, firstFrames.first().content)
         composeRule.onNodeWithContentDescription("Loading your library").assertExists()
         composeRule.onNodeWithText("No titles to show yet").assertDoesNotExist()
@@ -370,10 +381,10 @@ class FirstFrameTest {
         connectivity.setConnected(false)
         val snapshot = snapshot()
         val splash = splash(snapshot)
-        pumpUntil { splash.uiState.value.startup is StartupState.Ready }
+        pumpUntil { splash.uiState.value.startup == StartupState.Ready }
         val firstFrames = mutableListOf<HomeUiState>()
         val home = homeViewModel(snapshot)
-        show(firstFrames, home) { HomeRouteFor(home) }
+        show(firstFrames, home.uiState) { HomeRouteFor(home) }
         composeRule.onNodeWithText("Audiobooks hasn't synced yet").assertExists()
         composeRule.onNodeWithText("You're offline. Connect to the internet to sync this library.").assertExists()
         composeRule.onNodeWithText("Choose another library").assertExists()
@@ -388,11 +399,11 @@ class FirstFrameTest {
         pumpUntil { inMemory.settings.value != null }
         val snapshot = snapshot()
         val splash = splash(snapshot)
-        pumpUntil { splash.uiState.value.startup is StartupState.Ready }
+        pumpUntil { splash.uiState.value.startup == StartupState.Ready }
         val firstFrames = mutableListOf<HomeUiState>()
         // as the device's store does, a read of the settings made as Home opens answers only after its first frame
-        val home = homeViewModel(snapshot, settingsStore = SettingsReadLater, settingsSnapshot = inMemory)
-        show(firstFrames, home) { HomeRouteFor(home) }
+        val home = homeViewModel(snapshot, settingsSnapshot = inMemory)
+        show(firstFrames, home.uiState) { HomeRouteFor(home) }
         assertTrue(firstFrames.first().isOfflineMode)
         composeRule.onNodeWithText("Offline mode is on. Turn it off to sync this library.").assertExists()
         composeRule.onNodeWithText("You're offline. Connect to the internet to sync this library.").assertDoesNotExist()
@@ -424,7 +435,7 @@ class FirstFrameTest {
         assertTrue(splash.uiState.value.startup is StartupState.Ready)
         val firstFrames = mutableListOf<HomeUiState>()
         val home = homeViewModel(snapshot)
-        show(firstFrames, home) { HomeRouteFor(home) }
+        show(firstFrames, home.uiState) { HomeRouteFor(home) }
         assertEquals(ScreenState.Loading, firstFrames.first().content)
         composeRule.onNodeWithContentDescription("Loading your library").assertExists()
         composeRule.onNodeWithText("No audiobook libraries found.").assertDoesNotExist()
@@ -444,11 +455,11 @@ class FirstFrameTest {
         pumpUntilShelvesAreRead(snapshot)
         assertEquals(StartupState.Starting, splash.uiState.value.startup)
         store.answer.complete(Unit)
-        pumpUntil { splash.uiState.value.startup is StartupState.Ready }
+        pumpUntil { splash.uiState.value.startup == StartupState.Ready }
         val firstFrames = mutableListOf<HomeUiState>()
         val miniPlayer = mutableListOf<MiniPlayerFrame>()
         val home = homeViewModel(snapshot)
-        show(firstFrames, home) {
+        show(firstFrames, home.uiState) {
             RecordMiniPlayer(nowPlaying, miniPlayer)
             HomeRouteFor(home)
         }
@@ -480,11 +491,11 @@ class FirstFrameTest {
         pumpUntil { playback.playbackState.value.audiobook != null }
         assertEquals(StartupState.Starting, splash.uiState.value.startup)
         slowDetail.answer.complete(Unit)
-        pumpUntil { splash.uiState.value.startup is StartupState.Ready }
+        pumpUntil { splash.uiState.value.startup == StartupState.Ready }
         val firstFrames = mutableListOf<HomeUiState>()
         val miniPlayer = mutableListOf<MiniPlayerFrame>()
         val home = homeViewModel(snapshot)
-        show(firstFrames, home) {
+        show(firstFrames, home.uiState) {
             RecordMiniPlayer(nowPlaying, miniPlayer)
             HomeRouteFor(home)
         }
@@ -518,7 +529,7 @@ class FirstFrameTest {
         val firstFrames = mutableListOf<HomeUiState>()
         val miniPlayer = mutableListOf<MiniPlayerFrame>()
         val home = homeViewModel(snapshot)
-        show(firstFrames, home) {
+        show(firstFrames, home.uiState) {
             RecordMiniPlayer(nowPlaying, miniPlayer)
             HomeRouteFor(home)
         }
@@ -541,13 +552,13 @@ class FirstFrameTest {
         assertEquals(StartupState.Starting, splash.uiState.value.startup)
         val readAt = SystemClock.uptimeMillis()
         store.answer.complete(Unit)
-        pumpUntil { splash.uiState.value.startup is StartupState.Ready }
+        pumpUntil { splash.uiState.value.startup == StartupState.Ready }
         // the read found nothing and the splash ended with it, its clock never moving on toward the budget
         assertEquals(readAt, SystemClock.uptimeMillis())
         val firstFrames = mutableListOf<HomeUiState>()
         val miniPlayer = mutableListOf<MiniPlayerFrame>()
         val home = homeViewModel(snapshot)
-        show(firstFrames, home) {
+        show(firstFrames, home.uiState) {
             RecordMiniPlayer(nowPlaying, miniPlayer)
             HomeRouteFor(home)
         }
@@ -573,7 +584,7 @@ class FirstFrameTest {
         val firstFrames = mutableListOf<HomeUiState>()
         val miniPlayer = mutableListOf<MiniPlayerFrame>()
         val home = homeViewModel(snapshot)
-        show(firstFrames, home) {
+        show(firstFrames, home.uiState) {
             RecordMiniPlayer(nowPlaying, miniPlayer)
             HomeRouteFor(home)
         }
@@ -595,7 +606,7 @@ class FirstFrameTest {
         pumpUntilShelvesAreRead(snapshot)
         assertEquals(StartupState.Starting, splash.uiState.value.startup)
         store.answer.complete(Unit)
-        pumpUntil { splash.uiState.value.startup is StartupState.Ready }
+        pumpUntil { splash.uiState.value.startup == StartupState.Ready }
         assertEquals("Book 0001", nowPlaying.playingAudiobook.value?.title)
         assertTrue(playback.playbackState.value.isRestored)
         // a while on Home, the mini player showing it
@@ -605,7 +616,7 @@ class FirstFrameTest {
         }
         assertEquals(0, auth.refreshCalls)
         verify { services wasNot Called }
-        coVerify(exactly = 0) { refreshDetail(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { refreshDetail(any(), any()) }
     }
 
     @Test
@@ -622,16 +633,16 @@ class FirstFrameTest {
         val nowPlaying = nowPlaying(playback, readiness)
         val snapshot = snapshot()
         val splash = splash(snapshot, lastBook = playback, nowPlaying = readiness)
-        pumpUntil { splash.uiState.value.startup is StartupState.Ready }
+        pumpUntil { splash.uiState.value.startup == StartupState.Ready }
         // the server turned the session down: the app asks to sign in again, and keeps the account's data
         signOut(splash, playback)
         assertEquals("book-0001", runBlocking { lastBooks.get() }?.audiobookId)
-        val again = signIn(SESSION.copy(accessToken = "token-2"))
-        pumpUntil { splash.uiState.value.startup == StartupState.Ready(again) }
+        signIn(SESSION.copy(accessToken = "token-2"))
+        pumpUntil { splash.uiState.value.startup == StartupState.Ready }
         val firstFrames = mutableListOf<HomeUiState>()
         val miniPlayer = mutableListOf<MiniPlayerFrame>()
         val home = homeViewModel(snapshot)
-        show(firstFrames, home) {
+        show(firstFrames, home.uiState) {
             RecordMiniPlayer(nowPlaying, miniPlayer)
             HomeRouteFor(home)
         }
@@ -654,7 +665,7 @@ class FirstFrameTest {
         val nowPlaying = nowPlaying(playback, readiness)
         val snapshot = snapshot()
         val splash = splash(snapshot, lastBook = playback, nowPlaying = readiness)
-        pumpUntil { splash.uiState.value.startup is StartupState.Ready }
+        pumpUntil { splash.uiState.value.startup == StartupState.Ready }
         signOut(splash, playback)
         val read = store.hold()
         val other = signIn(SESSION.copy(accessToken = "token-2", userId = "user-2", username = "someone"))
@@ -666,11 +677,11 @@ class FirstFrameTest {
         // what the device has for this sign-in is still on its way
         assertEquals(StartupState.SignedOut, splash.uiState.value.startup)
         read.complete(Unit)
-        pumpUntil { splash.uiState.value.startup == StartupState.Ready(other) }
+        pumpUntil { splash.uiState.value.startup == StartupState.Ready }
         val firstFrames = mutableListOf<HomeUiState>()
         val miniPlayer = mutableListOf<MiniPlayerFrame>()
         val home = homeViewModel(snapshot)
-        show(firstFrames, home) {
+        show(firstFrames, home.uiState) {
             RecordMiniPlayer(nowPlaying, miniPlayer)
             HomeRouteFor(home)
         }
@@ -706,7 +717,7 @@ class FirstFrameTest {
                 MiniPlayerFrame(
                     book = book,
                     playback = playback,
-                    chapterTitle = state.chapterTitle,
+                    chapterTitle = state.currentChapter?.title,
                     skipBackwardSeconds = state.preferences.skipBackwardSeconds,
                     skipForwardSeconds = state.preferences.skipForwardSeconds,
                 )
@@ -727,17 +738,16 @@ class FirstFrameTest {
     }
 
     /** Records the state the first composition reads, then shows [content] as the app would. */
-    private fun show(
-        firstFrames: MutableList<HomeUiState>,
-        viewModel: HomeViewModel,
+    private fun <T> show(
+        firstFrames: MutableList<T>,
+        state: StateFlow<T>,
         content: @Composable () -> Unit,
     ) {
         composeRule.setContent {
-            SideEffect { firstFrames += viewModel.uiState.value }
+            SideEffect { firstFrames += state.value }
             AbstrakTheme(themePreference = ThemePreference.DARK, animateColors = false) {
                 CompositionLocalProvider(
                     LocalSnackbarController provides SnackbarController(),
-                    LocalAccessToken provides "",
                     LocalCatalogAvailability provides CatalogAvailability(isOnline = connectivity.isConnected()),
                 ) {
                     content()
@@ -799,7 +809,16 @@ class FirstFrameTest {
 
     private fun snapshot(libraries: LibraryRepository = this.libraries) =
         HomeShelvesSnapshot(
-            ObserveHomeShelvesUseCase(sessions, libraries, audiobooks, connectivity, tracker, settings, WallClock.System),
+            ObserveHomeShelvesUseCase(
+                sessions,
+                libraries,
+                audiobooks,
+                progress,
+                connectivity,
+                tracker,
+                settings,
+                WallClock.System,
+            ),
             background,
             Dispatchers.Default,
         )
@@ -829,11 +848,9 @@ class FirstFrameTest {
         refreshHomeCatalogUseCase =
             RefreshHomeCatalogUseCase(
                 getValidSessionUseCase = validSession(),
-                refreshLibrariesUseCase = RefreshLibrariesUseCase(libraries),
-                observeSelectedLibraryUseCase = ObserveSelectedLibraryUseCase(libraries),
-                observeLibrariesUseCase = ObserveLibrariesUseCase(libraries),
+                libraryRepository = libraries,
                 syncLibraryBooksUseCase = SyncLibraryBooksUseCase(audiobooks) { NOW },
-                refreshProgressUseCase = RefreshProgressUseCase(audiobooks),
+                progressRepository = progress,
                 refreshTracker = tracker,
                 serverReachability = ServerReachability { false },
             ),
@@ -892,20 +909,21 @@ class FirstFrameTest {
             controllerConnector = NoPlaybackService,
             connectionScope = playbackScope,
             observeSessionUseCase = ObserveSessionUseCase(sessions),
-            clock = PlaybackClock(System::currentTimeMillis),
+            clock = WallClock.System,
             appSettingsStore = settings,
             deleteFinishedChapterDownloads = mockk(),
             resolveLocalTracks = mockk(),
             observeBookDownloads = mockk(),
-            observeBookProgress = ObserveBookProgressUseCase(audiobooks),
+            observeBookProgress = ObserveBookProgressUseCase(progress),
             connectivityObserver = connectivity,
             progressReadOrder = ProgressReadOrder(),
-            restoreLastBook = RestoreLastBookUseCase(lastBookStore, sessions, audiobooks),
+            restoreLastBook = RestoreLastBookUseCase(lastBookStore, sessions, audiobooks, progress),
             lastBookStore = lastBookStore,
             chapterNavigator = ChapterNavigator(PlaybackPositionCalculator()),
             coverArtCache = CoverArtCache { },
             localNetworkAccess = FakeLocalNetworkAccess(),
             streamHealth = StreamHealth(playbackScope),
+            names = EnglishNames,
         )
 
     /** The mini player's view model, made as the app shell makes it: at once, while the splash is up. */
@@ -918,7 +936,6 @@ class FirstFrameTest {
         playbackConnection = playback,
         observeAudiobookDetail = observeAudiobookDetail,
         refreshAudiobookDetail = refreshDetail,
-        getValidSessionUseCase = validSession(),
         appSettingsStore = appSettingsStore,
         snackbar = SnackbarController(),
         bookmarks =
@@ -937,30 +954,45 @@ class FirstFrameTest {
         appScope = background,
         mainDispatcher = Dispatchers.Main.immediate,
         observeSession = ObserveSessionUseCase(sessions),
-        accountDataLock = AccountDataLock(),
+        positionCalculator = PlaybackPositionCalculator(),
     )
 
     private fun homeViewModel(
         snapshot: HomeShelvesSnapshot,
-        settingsStore: AppSettingsStore = FakeAppSettingsStore(),
-        settingsSnapshot: AppSettingsSnapshot = AppSettingsSnapshot(settingsStore, background),
+        settingsSnapshot: AppSettingsSnapshot = AppSettingsSnapshot(FakeAppSettingsStore(), background),
     ): HomeViewModel {
         val playback = mockk<PlaybackConnection>(relaxUnitFun = true)
         every { playback.playbackState } returns MutableStateFlow(PlaybackState())
         return HomeViewModel(
-            observeSessionUseCase = ObserveSessionUseCase(sessions),
+            observeSession = ObserveSessionUseCase(sessions),
             homeShelves = snapshot,
             listening = listening,
-            refreshHomeCatalogUseCase = mockk(),
-            refreshListeningStatsUseCase = mockk(),
-            selectLibraryUseCase = SelectLibraryUseCase(libraries, settings),
-            appSettingsStore = settingsStore,
             settingsSnapshot = settingsSnapshot,
+            catalogRefresher = catalogRefresher(settingsSnapshot),
             playbackConnection = playback,
+        )
+    }
+
+    private fun libraryViewModel(
+        snapshot: HomeShelvesSnapshot,
+        settingsStore: AppSettingsStore = FakeAppSettingsStore(),
+        settingsSnapshot: AppSettingsSnapshot = AppSettingsSnapshot(settingsStore, background),
+    ) = LibraryViewModel(
+        homeShelves = snapshot,
+        settingsSnapshot = settingsSnapshot,
+        appSettingsStore = settingsStore,
+        catalogRefresher = catalogRefresher(settingsSnapshot),
+    )
+
+    private fun catalogRefresher(settingsSnapshot: AppSettingsSnapshot) =
+        CatalogRefresher(
+            refreshCatalog = mockk(),
+            refreshListeningStats = mockk(),
+            selectLibrary = SelectLibraryUseCase(libraries, settings),
+            settingsSnapshot = settingsSnapshot,
             snackbar = SnackbarController(),
             localNetworkPrompt = LocalNetworkPrompt(SnackbarController(), FakeLocalNetworkAccess()),
         )
-    }
 
     /** Runs what the main thread has, while Room and the mapping run on their own threads, until [done]. */
     private fun pumpUntil(done: () -> Boolean) {

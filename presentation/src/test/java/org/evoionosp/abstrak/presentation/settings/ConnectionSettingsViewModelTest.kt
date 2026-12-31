@@ -181,8 +181,8 @@ class ConnectionSettingsViewModelTest {
         private val state = MutableStateFlow(initial)
         override val settings: Flow<ConnectionSettings> = state.asStateFlow()
 
-        override suspend fun setCustomHeaders(headers: List<ServerRequestHeader>) {
-            state.update { it.copy(customHeaders = headers) }
+        override suspend fun updateCustomHeaders(change: (List<ServerRequestHeader>) -> List<ServerRequestHeader>) {
+            state.update { it.copy(customHeaders = change(it.customHeaders)) }
         }
 
         override suspend fun setBypassSsl(enabled: Boolean) {

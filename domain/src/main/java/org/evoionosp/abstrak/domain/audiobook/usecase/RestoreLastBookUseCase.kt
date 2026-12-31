@@ -1,7 +1,5 @@
 package org.evoionosp.abstrak.domain.audiobook.usecase
 import javax.inject.Inject
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
@@ -9,6 +7,7 @@ import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.ProgressMerge
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.audiobook.repository.LastBookStore
+import org.evoionosp.abstrak.domain.audiobook.repository.ProgressRepository
 import org.evoionosp.abstrak.domain.session.SessionStore
 
 /** The last book as it comes back, paused where the device last had it. */
@@ -36,6 +35,7 @@ class RestoreLastBookUseCase
         private val lastBookStore: LastBookStore,
         private val sessionStore: SessionStore,
         private val audiobookRepository: AudiobookRepository,
+        private val progressRepository: ProgressRepository,
     ) {
         /** [placeOnDevice] reads the shown place after the device reads, so a seek waiting to be written counts. */
         suspend operator fun invoke(
@@ -54,7 +54,7 @@ class RestoreLastBookUseCase
                 }
             val detail = audiobookRepository.observeAudiobookDetail(last.libraryId, last.audiobookId).first()
             // read progress last: another device can finish the book while its details are read
-            val recorded = audiobookRepository.observeProgress(last.audiobookId).first()
+            val recorded = progressRepository.observeProgress(last.audiobookId).first()
             val remembered = ProgressMerge.newest(last.place, placeOnDevice(last.audiobookId)) ?: last.place
             val place = recorded?.takeUnless { ProgressMerge.isDeviceNewer(remembered, it) } ?: remembered
             if (place.isFinished) return null
@@ -65,10 +65,6 @@ class RestoreLastBookUseCase
                 placeUpdatedAtMillis = place.lastUpdateMillis,
             )
         }
-
-        /** The device's record of [book] as it changes; a refresh can bring a newer place from another device. */
-        fun observeShelfPlace(book: RestoredBook): Flow<PlaybackProgress> =
-            audiobookRepository.observeProgress(book.audiobook.id).filterNotNull()
 
         /** Returns once [book] has left the catalog (a sync removed it, or its library), having forgotten it. */
         suspend fun awaitGone(book: RestoredBook) {

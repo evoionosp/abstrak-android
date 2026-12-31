@@ -1,4 +1,5 @@
 package org.evoionosp.abstrak.presentation.ui.format
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -20,6 +21,12 @@ class ByteFormatTest {
         assertEquals("0 MB", formatStorageSize(-50))
         assertEquals("0.1 MB", formatStorageSize(1))
         assertEquals("0.1 MB", formatStorageSize(40_000))
+    }
+
+    @Test
+    fun `formatStorageSize writes the number as the user's locale does`() {
+        assertEquals("845,3 MB", formatStorageSize((845.3 * MB).toLong(), Locale.GERMANY))
+        assertEquals("2,5 GB", formatStorageSize(2_684_354_560, Locale.GERMANY))
     }
 
     private companion object {

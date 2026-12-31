@@ -44,6 +44,7 @@ import org.evoionosp.abstrak.data.download.remote.RemoteFileDownloader
 import org.evoionosp.abstrak.data.download.repository.DownloadRepositoryImpl
 import org.evoionosp.abstrak.data.download.work.BatchResult
 import org.evoionosp.abstrak.data.download.work.DownloadBookLocks
+import org.evoionosp.abstrak.data.download.work.DownloadRecovery
 import org.evoionosp.abstrak.data.download.work.DownloadWorkerEntryPoint
 import org.evoionosp.abstrak.data.download.work.TrackBatchDownloader
 import org.evoionosp.abstrak.data.download.work.TrackDownloadWorker
@@ -260,6 +261,7 @@ class WorkerLoggingTest {
                         store,
                         StorageMeter(temporaryFiles.newFolder(), files),
                         scheduler,
+                        DownloadRecovery(dao, scheduler, sessions, locks, Dispatchers.Unconfined),
                         sessions,
                         locks,
                         Dispatchers.Unconfined,
@@ -340,18 +342,7 @@ class WorkerLoggingTest {
                 val files = temporaryFiles.newFolder()
                 val store = DownloadFileStore(files)
                 val scheduler = FakeDownloadWorkScheduler()
-                val repository =
-                    DownloadRepositoryImpl(
-                        dao,
-                        database.audiobookDetailDao(),
-                        store,
-                        StorageMeter(temporaryFiles.newFolder(), files),
-                        scheduler,
-                        sessions,
-                        locks,
-                        Dispatchers.Unconfined,
-                        backgroundScope,
-                    )
+                val recovery = DownloadRecovery(dao, scheduler, sessions, locks, Dispatchers.Unconfined)
                 val client = OkHttpClient.Builder().addInterceptor { throw IOException("connection failed") }.build()
                 val batcher =
                     TrackBatchDownloader(
@@ -380,7 +371,7 @@ class WorkerLoggingTest {
                     },
                 )
                 sessions.clearSession()
-                val follower = backgroundScope.launch { repository.followLocalNetworkDownloads(access, flowOf(false)) }
+                val follower = backgroundScope.launch { recovery.follow(access, flowOf(false)) }
                 try {
                     assertEquals(account, sessions.dataOwner())
                     repeat(6) { attempt ->
@@ -462,10 +453,9 @@ class WorkerLoggingTest {
     fun `permission granted during a batch recovers only that batch's denied tracks`() =
         runTest {
             val accessGranted = MutableStateFlow(false)
-            val repository =
-                mockk<DownloadRepositoryImpl> {
-                    coEvery { resumeDownloads("li_1", listOf(1), downloadTestSession.accountKey) } returns
-                        Unit
+            val recovery =
+                mockk<DownloadRecovery> {
+                    coEvery { resumeBook("li_1", downloadTestSession.accountKey, listOf(1)) } returns Unit
                 }
             entryPoint(
                 mockk<DownloadWorkerEntryPoint> {
@@ -473,7 +463,7 @@ class WorkerLoggingTest {
                     every { sessionStore() } returns DownloadTestSessions()
                     every { getValidSession() } returns mockk()
                     every { localNetworkAccess() } returns mockk { every { granted } returns accessGranted }
-                    every { downloadRecovery() } returns repository
+                    every { downloadRecovery() } returns recovery
                     every { batchDownloader() } returns
                         mockk {
                             coEvery { downloadBatch(any(), any(), any(), any(), any(), any(), any()) } answers {
@@ -484,8 +474,8 @@ class WorkerLoggingTest {
                 },
             )
             assertEquals(ListenableWorker.Result.success(), TrackDownloadWorker(context, params(0)).doWork())
-            coVerify(exactly = 1) { repository.resumeDownloads("li_1", listOf(1), downloadTestSession.accountKey) }
-            coVerify(exactly = 0) { repository.resumeDownloads() }
+            coVerify(exactly = 1) { recovery.resumeBook("li_1", downloadTestSession.accountKey, listOf(1)) }
+            coVerify(exactly = 0) { recovery.resumeAll() }
         }
 
     @Test

@@ -1,9 +1,17 @@
 package org.evoionosp.abstrak.data.settings
 import android.content.Context
+import android.util.Log
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.test.core.app.ApplicationProvider
 import app.cash.turbine.test
+import java.io.IOException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.data.test.CapturingTree
 import org.evoionosp.abstrak.domain.catalog.model.LibrarySort
 import org.evoionosp.abstrak.domain.catalog.model.LibraryView
 import org.evoionosp.abstrak.domain.settings.AppIcon
@@ -14,6 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import timber.log.Timber
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -232,6 +241,29 @@ class AppSettingsDataStoreTest {
                 assertEquals(AppIcon.FOREST_DARK, awaitItem().appIcon)
                 store.setAppIcon(AppIcon.ISLAND_DARK)
                 assertEquals(AppIcon.ISLAND_DARK, awaitItem().appIcon)
+            }
+        }
+
+    @Test
+    fun `a setting that can't be written stays as it was, with a warning and no crash`() =
+        runTest {
+            val fullDisk = IOException("No space left on device")
+            val unwritable =
+                object : DataStore<Preferences> {
+                    override val data: Flow<Preferences> = flowOf(emptyPreferences())
+
+                    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences = throw fullDisk
+                }
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                val store = AppSettingsDataStore(unwritable)
+                store.setOfflineMode(true)
+                store.updateLibraryView { it.copy(asList = true) }
+                assertEquals(AppSettings(), store.settings.first())
+                val warnings = logged.entries.filter { it.priority == Log.WARN }
+                assertEquals(List(2) { fullDisk }, warnings.map { it.throwable })
+            } finally {
+                Timber.uproot(logged)
             }
         }
 }

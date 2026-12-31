@@ -1,7 +1,5 @@
 package org.evoionosp.abstrak.domain.session.usecase
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.audiobook.repository.LastBookStore
@@ -18,9 +16,9 @@ import org.evoionosp.abstrak.domain.session.SessionChangeLock
 import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.stats.sync.PendingListeningFlusher
 import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
+import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -35,20 +33,12 @@ class LogoutUserUseCaseTest {
                 failWith?.let { throw it }
             }
         }
+    private val signedIn = FakeSessionStore(signedInSession())
     private val sessionStore =
-        object : SessionStore {
-            private val sessionState = MutableStateFlow<LoginSession?>(signedInSession())
-            override val session: Flow<LoginSession?> = sessionState
-            override val lastServerUrl: Flow<String?> = MutableStateFlow("https://example.com")
-
-            override suspend fun saveSession(session: LoginSession): LoginSession {
-                sessionState.value = session
-                return session
-            }
-
+        object : SessionStore by signedIn {
             override suspend fun clearSession() {
                 invocations += LogoutStep.CLEAR_SESSION
-                sessionState.value = null
+                signedIn.clearSession()
             }
 
             var forgetFailsWith: Exception? = null
@@ -118,7 +108,7 @@ class LogoutUserUseCaseTest {
                 ),
                 invocations,
             )
-            assertTrue(result.isFullyClean)
+            assertEquals(emptyList<LogoutStepFailure>(), result.failures)
             assertNull(sessionStore.session.first())
         }
 
@@ -132,7 +122,7 @@ class LogoutUserUseCaseTest {
             assertEquals(LogoutStep.values().toList() - LogoutStep.FORGET_DATA_OWNER, invocations)
             assertEquals(
                 listOf(LogoutStep.STOP_PLAYBACK, LogoutStep.CLEAR_COVER_ART_CACHE),
-                result.failedSteps,
+                result.failures.map { it.step },
             )
             assertNull(sessionStore.session.first())
         }
@@ -158,7 +148,7 @@ class LogoutUserUseCaseTest {
         runTest {
             sessionStore.forgetFailsWith = IllegalStateException("disk full")
             val result = useCase()
-            assertEquals(listOf(LogoutStep.FORGET_DATA_OWNER), result.failedSteps)
+            assertEquals(listOf(LogoutStep.FORGET_DATA_OWNER), result.failures.map { it.step })
             assertNull(sessionStore.session.first())
         }
 

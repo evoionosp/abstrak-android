@@ -1,7 +1,7 @@
 package org.evoionosp.abstrak.presentation.navigation
 
-internal const val BOOK_DETAILS_ARG_LIBRARY_ID = "libraryId"
-internal const val BOOK_DETAILS_ARG_AUDIOBOOK_ID = "audiobookId"
+import org.evoionosp.abstrak.presentation.bookdetails.BOOK_DETAILS_ARG_AUDIOBOOK_ID
+import org.evoionosp.abstrak.presentation.bookdetails.BOOK_DETAILS_ARG_LIBRARY_ID
 
 internal enum class AppRoute(
     val route: String,

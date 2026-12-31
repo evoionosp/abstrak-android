@@ -29,7 +29,7 @@ internal fun bookDownloadUiState(
     val rows = downloads.filter { it.trackIndex in scope }
     val completed = rows.filter { it.status == DownloadStatus.COMPLETED }.map { it.trackIndex }.toSet()
     // A book download asks for every track in its scope at once; a chapter download asks for only some.
-    val requested = rows.filter { it.status != DownloadStatus.REMOVING }.map { it.trackIndex }.toSet()
+    val requested = rows.map { it.trackIndex }.toSet()
     return when {
         completed.containsAll(scope) -> {
             DownloadUiState(

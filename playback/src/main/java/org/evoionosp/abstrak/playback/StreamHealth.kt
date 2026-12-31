@@ -74,11 +74,10 @@ class StreamHealth internal constructor(
         lastFailureAt = now
         if (told || telling?.isActive == true) return
         val since = failingSince ?: return
-        val stretch = since
         telling =
             scope.launch {
                 delay(since + TROUBLE_AFTER_MILLIS - elapsedMillis())
-                if (failingSince == stretch && !told) {
+                if (failingSince == since && !told) {
                     told = true
                     _troubled.tryEmit(Unit)
                 }

@@ -2,6 +2,7 @@ package org.evoionosp.abstrak.data.library.local.mapper
 import org.evoionosp.abstrak.data.library.local.entity.LibraryEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,5 +31,10 @@ class LibraryEntityMappersTest {
                 isSelected = false,
             ).toDomain()
         assertFalse(library.isSelected)
+    }
+
+    @Test
+    fun `a library stored without a name has none`() {
+        assertNull(LibraryEntity(id = "lib1", name = "", displayOrder = 0, isSelected = true).toDomain().name)
     }
 }

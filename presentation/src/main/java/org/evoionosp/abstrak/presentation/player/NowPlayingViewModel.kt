@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -33,8 +32,6 @@ import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshAudiobookDetailUseC
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkResult
 import org.evoionosp.abstrak.domain.download.model.TrackDownload
-import org.evoionosp.abstrak.domain.session.AccountDataLock
-import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
@@ -71,7 +68,6 @@ class NowPlayingViewModel
         private val playbackConnection: PlaybackConnection,
         private val observeAudiobookDetail: ObserveAudiobookDetailUseCase,
         private val refreshAudiobookDetail: RefreshAudiobookDetailUseCase,
-        private val getValidSessionUseCase: GetValidSessionUseCase,
         private val appSettingsStore: AppSettingsStore,
         private val snackbar: SnackbarController,
         private val bookmarks: BookmarkInteractions,
@@ -80,9 +76,8 @@ class NowPlayingViewModel
         private val localNetworkPrompt: LocalNetworkPrompt,
         @param:Named("application_scope") private val appScope: CoroutineScope,
         @param:Named("main") private val mainDispatcher: CoroutineDispatcher,
-        private val observeSession: ObserveSessionUseCase,
-        private val accountDataLock: AccountDataLock,
-        private val positionCalculator: PlaybackPositionCalculator = PlaybackPositionCalculator(),
+        observeSession: ObserveSessionUseCase,
+        private val positionCalculator: PlaybackPositionCalculator,
     ) : ViewModel() {
         val playbackState: StateFlow<PlaybackState> = playbackConnection.playbackState
         private val _playingAudiobook = MutableStateFlow<Audiobook?>(null)
@@ -110,6 +105,9 @@ class NowPlayingViewModel
 
         /** Bookmark messages, shown in the bookmarks sheet while open: the app's snackbar sits behind it. */
         val bookmarkMessages: Flow<SnackbarMessage> = bookmarkList.messages
+
+        /** What a chapter's download couldn't do, shown in the chapters sheet while it's open. */
+        val chapterDownloadMessages: Flow<SnackbarMessage> = chapterDownloads.messages
         private val playingBookId: Flow<String?> =
             playbackConnection.playbackState
                 .map {
@@ -424,14 +422,13 @@ class NowPlayingViewModel
             val pending = pendingChapterDelete.value ?: return
             actions.track(Work.DELETE_CHAPTER) {
                 appScope.launch(mainDispatcher) {
-                    try {
-                        accountDataLock.withLock {
-                            if (observeSession().first()?.signInKey != pending.signInKey) return@withLock
-                            chapterDownloads.delete(pending.libraryId, pending.audiobookId, pending.target.index)
-                        }
-                    } finally {
-                        if (pendingChapterDelete.value === pending) pendingChapterDelete.value = null
-                    }
+                    chapterDownloads.delete(
+                        pending.libraryId,
+                        pending.audiobookId,
+                        pending.target.index,
+                        pending.signInKey,
+                    )
+                    if (pendingChapterDelete.value === pending) pendingChapterDelete.value = null
                 }
             }
         }
@@ -455,7 +452,8 @@ class NowPlayingViewModel
         ) {
             val playback = playbackState.value
             if (playback.audiobook?.id != audiobookId) return
-            playFrom.request(PlayFrom.Chapter(audiobookId, chapter), playback.currentBookPositionSeconds, ::goTo)
+            val target = PlayFrom.Chapter(audiobookId, chapter, uiState.value.chapters.indexOf(chapter))
+            playFrom.request(target, playback.currentBookPositionSeconds, ::goTo)
         }
 
         fun confirmPlayFrom() = playFrom.confirm(::goTo)
@@ -492,18 +490,10 @@ class NowPlayingViewModel
                             detail.update { book ->
                                 if (book.audiobookId != audiobook.id) return@update book
                                 if (cached == null) return@update book.copy(isRead = true)
-                                val total =
-                                    cached.audiobook.durationInSeconds?.toDouble()
-                                        ?: cached.tracks
-                                            .lastOrNull()
-                                            ?.let {
-                                                (it.startOffsetInSeconds + it.durationInSeconds)
-                                                    .toDouble()
-                                            }
                                 book.copy(
                                     chapters = cached.chapters,
                                     tracks = cached.tracks,
-                                    totalSeconds = total?.takeIf { it > 0 } ?: book.totalSeconds,
+                                    totalSeconds = cached.totalSeconds ?: book.totalSeconds,
                                     isRead = true,
                                 )
                             }
@@ -515,15 +505,7 @@ class NowPlayingViewModel
         private fun refreshPlaying(audiobook: Audiobook) {
             refreshBookmarks()
             refreshJob =
-                viewModelScope.launch {
-                    val session = getValidSessionUseCase() ?: return@launch
-                    refreshAudiobookDetail(
-                        baseUrl = session.baseUrl,
-                        accessToken = session.accessToken,
-                        libraryId = audiobook.libraryId,
-                        audiobookId = audiobook.id,
-                    )
-                }
+                viewModelScope.launch { refreshAudiobookDetail(audiobook.libraryId, audiobook.id) }
         }
 
         private enum class Work {

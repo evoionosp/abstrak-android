@@ -13,14 +13,13 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
-import org.evoionosp.abstrak.domain.auth.usecase.LoginUseCase
+import org.evoionosp.abstrak.domain.auth.usecase.SignInUseCase
 import org.evoionosp.abstrak.domain.server.ServerUrlValidator
 import org.evoionosp.abstrak.domain.server.model.ServerCheckResult
 import org.evoionosp.abstrak.domain.server.model.ServerError
 import org.evoionosp.abstrak.domain.server.model.ServerStatus
 import org.evoionosp.abstrak.domain.server.repository.ServerRepository
-import org.evoionosp.abstrak.domain.server.usecase.ServerHealthCheckUseCase
-import org.evoionosp.abstrak.domain.server.usecase.ServerPingUseCase
+import org.evoionosp.abstrak.domain.server.usecase.CheckServerUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveLastServerUrlUseCase
 import org.evoionosp.abstrak.domain.testing.FakeAuthRepository
 import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
@@ -34,7 +33,6 @@ import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -70,8 +68,8 @@ class AuthViewModelLocalNetworkTest {
             advanceUntilIdle()
             assertEquals(1, screen.dialogs.size)
             assertTrue(screen.viewModel.uiState.value.isChecking)
-            assertFalse(screen.viewModel.uiState.value.showLoginFields)
-            assertNull(screen.viewModel.uiState.value.localNetworkDenial)
+            assertFalse(screen.viewModel.uiState.value.server is ServerStep.Checked)
+            assertFalse(screen.viewModel.uiState.value.server is ServerStep.LocalNetworkDenied)
             assertEquals(emptyList<SnackbarMessage>(), screen.messages)
         }
 
@@ -86,8 +84,8 @@ class AuthViewModelLocalNetworkTest {
             screen.viewModel.onLocalNetworkAnswer(LocalNetworkAnswer(granted = true, wouldAskBefore = false, willAskAgain = false))
             advanceUntilIdle()
             val state = screen.viewModel.uiState.value
-            assertTrue(state.showLoginFields)
-            assertEquals(LOCAL_URL, state.verifiedBaseUrl)
+            assertTrue(state.server is ServerStep.Checked)
+            assertEquals(LOCAL_URL, (state.server as ServerStep.Checked).baseUrl)
             assertFalse(state.isChecking)
             assertTrue(access.granted.value)
             assertEquals(1, screen.dialogs.size)
@@ -104,14 +102,14 @@ class AuthViewModelLocalNetworkTest {
             screen.viewModel.onLocalNetworkAnswer(LocalNetworkAnswer(granted = false, wouldAskBefore = false, willAskAgain = true))
             advanceUntilIdle()
             val state = screen.viewModel.uiState.value
-            assertEquals(LocalNetworkDenial(androidWillAsk = true), state.localNetworkDenial)
+            assertEquals(ServerStep.LocalNetworkDenied(androidWillAsk = true), state.server)
             assertFalse(state.isChecking)
-            assertFalse(state.showLoginFields)
+            assertFalse(state.server is ServerStep.Checked)
             assertEquals(emptyList<SnackbarMessage>(), screen.messages)
             screen.viewModel.checkLoginSetup()
             advanceUntilIdle()
             assertEquals(2, screen.dialogs.size)
-            assertNull(screen.viewModel.uiState.value.localNetworkDenial)
+            assertFalse(screen.viewModel.uiState.value.server is ServerStep.LocalNetworkDenied)
         }
 
     @Test
@@ -123,16 +121,16 @@ class AuthViewModelLocalNetworkTest {
             advanceUntilIdle()
             screen.viewModel.onLocalNetworkAnswer(LocalNetworkAnswer(granted = false, wouldAskBefore = true, willAskAgain = false))
             advanceUntilIdle()
-            assertEquals(LocalNetworkDenial(androidWillAsk = false), screen.viewModel.uiState.value.localNetworkDenial)
+            assertEquals(ServerStep.LocalNetworkDenied(androidWillAsk = false), screen.viewModel.uiState.value.server)
             // back from the settings, without access: the explanation stays
             screen.viewModel.onResumed()
             advanceUntilIdle()
-            assertEquals(LocalNetworkDenial(androidWillAsk = false), screen.viewModel.uiState.value.localNetworkDenial)
+            assertEquals(ServerStep.LocalNetworkDenied(androidWillAsk = false), screen.viewModel.uiState.value.server)
             access.permission = true
             screen.viewModel.onResumed()
             advanceUntilIdle()
-            assertNull(screen.viewModel.uiState.value.localNetworkDenial)
-            assertTrue(screen.viewModel.uiState.value.showLoginFields)
+            assertFalse(screen.viewModel.uiState.value.server is ServerStep.LocalNetworkDenied)
+            assertTrue(screen.viewModel.uiState.value.server is ServerStep.Checked)
             assertEquals(1, screen.dialogs.size)
         }
 
@@ -162,7 +160,7 @@ class AuthViewModelLocalNetworkTest {
             afterRestart.viewModel.checkLoginSetup()
             advanceUntilIdle()
             assertEquals(0, afterRestart.dialogs.size)
-            assertEquals(LocalNetworkDenial(androidWillAsk = false), afterRestart.viewModel.uiState.value.localNetworkDenial)
+            assertEquals(ServerStep.LocalNetworkDenied(androidWillAsk = false), afterRestart.viewModel.uiState.value.server)
             assertFalse(afterRestart.viewModel.uiState.value.isChecking)
         }
 
@@ -175,11 +173,11 @@ class AuthViewModelLocalNetworkTest {
             screen.viewModel.checkLoginSetup()
             advanceUntilIdle()
             assertEquals(0, screen.dialogs.size)
-            assertEquals(LocalNetworkDenial(androidWillAsk = false), screen.viewModel.uiState.value.localNetworkDenial)
+            assertEquals(ServerStep.LocalNetworkDenied(androidWillAsk = false), screen.viewModel.uiState.value.server)
             access.permission = true
             screen.viewModel.onResumed()
             advanceUntilIdle()
-            assertTrue(screen.viewModel.uiState.value.showLoginFields)
+            assertTrue(screen.viewModel.uiState.value.server is ServerStep.Checked)
             assertFalse(access.androidWontAsk.first())
         }
 
@@ -195,7 +193,7 @@ class AuthViewModelLocalNetworkTest {
             )
             advanceUntilIdle()
             assertEquals(1, screen.appSettingsRequests.size)
-            assertEquals(LocalNetworkDenial(androidWillAsk = false), screen.viewModel.uiState.value.localNetworkDenial)
+            assertEquals(ServerStep.LocalNetworkDenied(androidWillAsk = false), screen.viewModel.uiState.value.server)
             assertTrue(access.androidWontAsk.first())
         }
 
@@ -207,7 +205,7 @@ class AuthViewModelLocalNetworkTest {
             screen.viewModel.checkLoginSetup()
             advanceUntilIdle()
             assertEquals(0, screen.dialogs.size)
-            assertTrue(screen.viewModel.uiState.value.showLoginFields)
+            assertTrue(screen.viewModel.uiState.value.server is ServerStep.Checked)
         }
 
     @Test
@@ -223,7 +221,7 @@ class AuthViewModelLocalNetworkTest {
             access.permission = true
             screen.viewModel.onLocalNetworkAnswer(LocalNetworkAnswer(granted = true, wouldAskBefore = false, willAskAgain = false))
             advanceUntilIdle()
-            assertTrue(screen.viewModel.uiState.value.showLoginFields)
+            assertTrue(screen.viewModel.uiState.value.server is ServerStep.Checked)
         }
 
     @Test
@@ -236,7 +234,21 @@ class AuthViewModelLocalNetworkTest {
             screen.viewModel.onLocalNetworkAnswer(LocalNetworkAnswer(granted = false, wouldAskBefore = false, willAskAgain = true))
             advanceUntilIdle()
             screen.viewModel.onBaseUrlChange(PUBLIC_URL)
-            assertNull(screen.viewModel.uiState.value.localNetworkDenial)
+            assertFalse(screen.viewModel.uiState.value.server is ServerStep.LocalNetworkDenied)
+        }
+
+    @Test
+    fun `a no for good is kept though the server address changed while Android's dialog was up`() =
+        runTest(dispatcher) {
+            val screen = screen()
+            screen.viewModel.onBaseUrlChange(LOCAL_URL)
+            screen.viewModel.checkLoginSetup()
+            advanceUntilIdle()
+            screen.viewModel.onBaseUrlChange(PUBLIC_URL)
+            screen.viewModel.onLocalNetworkAnswer(LocalNetworkAnswer(granted = false, wouldAskBefore = true, willAskAgain = false))
+            advanceUntilIdle()
+            assertTrue(access.androidWontAsk.first())
+            assertEquals(ServerStep.NotChecked, screen.viewModel.uiState.value.server)
         }
 
     @Test
@@ -271,11 +283,9 @@ class AuthViewModelLocalNetworkTest {
         val sessionStore = FakeSessionStore(initialSession = null)
         val viewModel =
             AuthViewModel(
-                serverPingUseCase = ServerPingUseCase(server),
-                serverHealthCheckUseCase = ServerHealthCheckUseCase(server),
-                loginUseCase = LoginUseCase(FakeAuthRepository(LoginResult.Failure(AuthError.UNEXPECTED))),
-                saveSessionUseCase = testSaveSessionUseCase(sessionStore),
-                observeLastServerUrlUseCase = ObserveLastServerUrlUseCase(sessionStore),
+                checkServer = CheckServerUseCase(server),
+                signIn = SignInUseCase(FakeAuthRepository(LoginResult.Failure(AuthError.UNEXPECTED)), testSaveSessionUseCase(sessionStore)),
+                observeLastServerUrl = ObserveLastServerUrlUseCase(sessionStore),
                 serverUrlValidator = ServerUrlValidator { it == LOCAL_URL || it == PUBLIC_URL },
                 snackbar = snackbar,
                 localNetworkAccess = access,
@@ -323,8 +333,6 @@ private val STATUS =
     ServerStatus(
         app = "audiobookshelf",
         serverVersion = "2.38.0",
-        isInit = true,
         language = "en-us",
-        authMethods = listOf("local"),
         authLoginCustomMessage = "",
     )

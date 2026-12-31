@@ -19,6 +19,7 @@ import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.card.TonalCard
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakShapes
 import org.evoionosp.abstrak.presentation.ui.model.LibraryUiModel
+import org.evoionosp.abstrak.presentation.ui.names.shownLibraryName
 
 /**
  * A library that has never synced and can't sync now: says why, and, with [offerOtherLibraries], leads to another
@@ -44,8 +45,8 @@ internal fun LibraryNotSynced(
     ) {
         Text(
             text =
-                if (libraryName != null) {
-                    stringResource(R.string.catalog_not_synced_title, libraryName)
+                if (selectedLibraryId != null) {
+                    stringResource(R.string.catalog_not_synced_title, shownLibraryName(libraryName))
                 } else {
                     stringResource(R.string.startup_catalog_error_title)
                 },

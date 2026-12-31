@@ -50,6 +50,7 @@ import org.evoionosp.abstrak.presentation.designsystem.theme.extendedColors
 import org.evoionosp.abstrak.presentation.designsystem.theme.hyphenated
 import org.evoionosp.abstrak.presentation.ui.book.BookCover
 import org.evoionosp.abstrak.presentation.ui.book.BookProgressBar
+import org.evoionosp.abstrak.presentation.ui.names.shownNames
 
 /** A square [size] wide, or as wide as there's room for. */
 @Composable
@@ -88,7 +89,7 @@ internal fun BookHeadline(
         horizontalAlignment = if (textAlign == TextAlign.Center) Alignment.CenterHorizontally else Alignment.Start,
     ) {
         Text(
-            text = audiobook.title,
+            text = shownNames().title(audiobook.title),
             style = MaterialTheme.typography.headlineSmallEmphasized.hyphenated(),
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = textAlign,

@@ -3,12 +3,8 @@ package org.evoionosp.abstrak.domain.testing
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
-import org.evoionosp.abstrak.domain.auth.model.LoginData
-import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.session.SessionStore
-import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.stats.model.ListeningHistory
 import org.evoionosp.abstrak.domain.stats.model.ListeningSession
 import org.evoionosp.abstrak.domain.stats.repository.ListeningSessionStore
@@ -96,14 +92,12 @@ fun testRefreshListeningStatsUseCase(
     sessionStore: SessionStore,
     repository: ListeningStatsRepository,
     clock: WallClock = WallClock { 0L },
-): RefreshListeningStatsUseCase {
-    val auth = FakeAuthRepository(LoginResult.Success(LoginData("new-access", "refresh-2", "user-1")))
-    return RefreshListeningStatsUseCase(
-        getValidSession = GetValidSessionUseCase(sessionStore, SessionRefreshCoordinator(sessionStore, auth)),
+): RefreshListeningStatsUseCase =
+    RefreshListeningStatsUseCase(
+        getValidSession = testGetValidSessionUseCase(sessionStore),
         repository = repository,
         clock = clock,
     )
-}
 
 /** Listening of [minutesByDay], with its totals added up from them. */
 fun testListeningHistory(

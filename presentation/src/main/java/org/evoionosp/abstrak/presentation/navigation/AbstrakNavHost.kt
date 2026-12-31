@@ -17,6 +17,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import org.evoionosp.abstrak.presentation.auth.AuthRoute
+import org.evoionosp.abstrak.presentation.bookdetails.BOOK_DETAILS_ARG_AUDIOBOOK_ID
+import org.evoionosp.abstrak.presentation.bookdetails.BOOK_DETAILS_ARG_LIBRARY_ID
 import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsRoute
 import org.evoionosp.abstrak.presentation.downloads.DownloadsRoute
 import org.evoionosp.abstrak.presentation.home.HomeRoute
@@ -74,7 +76,7 @@ internal fun AbstrakNavHost(
             )
         }
         composable(route = AppRoute.Home.route) {
-            if (splashState.startup !is StartupState.Ready) return@composable
+            if (splashState.startup != StartupState.Ready) return@composable
             HomeRoute(
                 onOpenProfile = { showProfileSheet = true },
                 onSessionExpired = { navController.navigateToAuthRoot() },
@@ -93,7 +95,7 @@ internal fun AbstrakNavHost(
             )
         }
         composable(route = AppRoute.Library.route) {
-            if (splashState.startup !is StartupState.Ready) return@composable
+            if (splashState.startup != StartupState.Ready) return@composable
             LibraryRoute(
                 onOpenProfile = { showProfileSheet = true },
                 onSessionExpired = { navController.navigateToAuthRoot() },
@@ -103,7 +105,7 @@ internal fun AbstrakNavHost(
             )
         }
         composable(route = AppRoute.Downloads.route) {
-            if (splashState.startup !is StartupState.Ready) return@composable
+            if (splashState.startup != StartupState.Ready) return@composable
             DownloadsRoute(
                 onOpenStorageSettings = dropUnlessResumed { navController.navigate(AppRoute.StorageDownloads.route) },
                 onOpenAudiobook = onOpenAudiobook.dropUnlessResumed(),
@@ -112,7 +114,7 @@ internal fun AbstrakNavHost(
             )
         }
         composable(route = AppRoute.Search.route) {
-            if (splashState.startup !is StartupState.Ready) return@composable
+            if (splashState.startup != StartupState.Ready) return@composable
             SearchRoute(
                 onOpenSettings = dropUnlessResumed { navController.navigate(AppRoute.Preferences.route) },
                 onOpenAudiobook = onOpenAudiobook.dropUnlessResumed(),

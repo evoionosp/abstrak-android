@@ -8,6 +8,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -27,6 +28,7 @@ import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryApiSer
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
 import org.evoionosp.abstrak.data.session.SessionDataStore
 import org.evoionosp.abstrak.data.test.CapturingTree
+import org.evoionosp.abstrak.data.test.DEAD_URL
 import org.evoionosp.abstrak.data.test.FakeConnectivityObserver
 import org.evoionosp.abstrak.data.test.MockWebServerRule
 import org.evoionosp.abstrak.data.test.TestDatabase
@@ -243,6 +245,24 @@ class BookmarkRepositoryImplTest {
         }
 
     @Test
+    fun `undoing a delete the server already took adds the bookmark again`() =
+        runTest(testDispatcher) {
+            repository.restoreBookmark(bookmark)
+            assertEquals(listOf(bookmark), repository.observeBookmarks("book").first())
+            assertEquals(BookmarkSyncState.PENDING_CREATE, row()?.syncState)
+        }
+
+    @Test
+    fun `adding where a bookmark was just deleted makes a new one there, with its own title`() =
+        runTest(testDispatcher) {
+            database.bookmarkDao().upsert(BookmarkEntity("book", 252.0, "Old", 1L, BookmarkSyncState.SYNCED, 1L))
+            repository.deleteBookmark("book", 252.0)
+            assertTrue(repository.addBookmark(bookmark))
+            assertEquals(listOf(bookmark), repository.observeBookmarks("book").first())
+            assertEquals(BookmarkSyncState.PENDING_CREATE, row()?.syncState)
+        }
+
+    @Test
     fun `offline, nothing is sent and the changes stay queued`() =
         runTest(testDispatcher) {
             connectivity.setConnected(false)
@@ -262,6 +282,60 @@ class BookmarkRepositoryImplTest {
             serverRule.enqueueJson(401, "{}")
             assertEquals(BookmarkSyncResult.SIGNED_OUT, sync())
             assertEquals(BookmarkSyncState.PENDING_CREATE, row()?.syncState)
+        }
+
+    @Test
+    fun `a change the server can't be reached for stays queued, with a quiet line`() =
+        runTest(testDispatcher) {
+            repository.addBookmark(bookmark)
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                assertEquals(BookmarkSyncResult.RETRY, repository.sync(DEAD_URL, "token", pull = false))
+                assertEquals(BookmarkSyncState.PENDING_CREATE, row()?.syncState)
+                assertTrue(logged.entries.any { it.message.startsWith("Sending a bookmark of book failed: no connection") })
+                assertTrue(logged.entries.none { it.priority >= Log.WARN })
+            } finally {
+                Timber.uproot(logged)
+            }
+        }
+
+    @Test
+    fun `a title the server turns down isn't sent again, and the bookmark stays`() =
+        runTest(testDispatcher) {
+            database.bookmarkDao().upsert(BookmarkEntity("book", 252.0, "Mine", 900L, BookmarkSyncState.SYNCED, 1L))
+            repository.renameBookmark("book", 252.0, "x".repeat(5_000))
+            serverRule.enqueueJson(400, "{}")
+            assertEquals(BookmarkSyncResult.DONE, sync())
+            assertEquals(BookmarkSyncState.SYNCED, row()?.syncState)
+        }
+
+    @Test
+    fun `a read that fails keeps the device's bookmarks, and only what nothing expects is a warning`() =
+        runTest(testDispatcher) {
+            val mine = BookmarkEntity("book", 5.0, "Mine", 1L, BookmarkSyncState.SYNCED, 1L)
+            database.bookmarkDao().upsert(mine)
+            val logged = CapturingTree().also(Timber::plant)
+
+            suspend fun levelOf(
+                expected: BookmarkSyncResult,
+                baseUrl: String = serverRule.baseUrl(),
+            ): Int {
+                logged.entries.clear()
+                assertEquals(expected, repository.sync(baseUrl, "token", pull = true))
+                assertEquals(mine, row(5.0))
+                return logged.entries.first { it.message.startsWith("Reading the bookmarks failed") }.priority
+            }
+            try {
+                serverRule.enqueueJson(401, "{}")
+                assertEquals(Log.DEBUG, levelOf(BookmarkSyncResult.SIGNED_OUT))
+                assertEquals(Log.DEBUG, levelOf(BookmarkSyncResult.RETRY, DEAD_URL))
+                serverRule.enqueueJson(500, "{}")
+                assertEquals(Log.WARN, levelOf(BookmarkSyncResult.RETRY))
+                serverRule.enqueueJson(200, """{"bookmarks":"none"}""")
+                assertEquals(Log.ERROR, levelOf(BookmarkSyncResult.RETRY))
+            } finally {
+                Timber.uproot(logged)
+            }
         }
 
     @Test
@@ -408,7 +482,7 @@ class BookmarkRepositoryImplTest {
                 "bookmark_session_test",
                 Context.MODE_PRIVATE,
             )
-        val sessions = SessionDataStore(preferences)
+        val sessions = SessionDataStore(preferences, Dispatchers.Unconfined)
         sessions.saveSession(session)
         var checkedInTransaction = false
         val owned =

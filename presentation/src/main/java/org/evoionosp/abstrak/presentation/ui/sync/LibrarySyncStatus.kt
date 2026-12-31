@@ -127,7 +127,7 @@ val LibrarySyncTone.icon: ImageVector
             LibrarySyncTone.OUTDATED -> Icons.Rounded.CloudOff
         }
 
-/** Container and content colors, for the status on a pill or in a circle. */
+/** Container and content colors, for the status in a circle. */
 @Composable
 fun LibrarySyncTone.containerColors(): Pair<Color, Color> =
     when (this) {
@@ -150,16 +150,6 @@ fun LibrarySyncTone.containerColors(): Pair<Color, Color> =
         LibrarySyncTone.OUTDATED -> {
             MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
         }
-    }
-
-/** The status color for an icon on its own, with nothing behind it. */
-@Composable
-fun LibrarySyncTone.iconColor(): Color =
-    when (this) {
-        LibrarySyncTone.OFFLINE, LibrarySyncTone.SYNCING -> MaterialTheme.colorScheme.onSurfaceVariant
-        LibrarySyncTone.RECENT -> MaterialTheme.extendedColors.success
-        LibrarySyncTone.AGING -> MaterialTheme.extendedColors.warning
-        LibrarySyncTone.OUTDATED -> MaterialTheme.colorScheme.error
     }
 
 @Composable

@@ -33,6 +33,7 @@ import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookDetailEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookTrackEntity
 import org.evoionosp.abstrak.data.audiobook.repository.AudiobookRepositoryImpl
+import org.evoionosp.abstrak.data.audiobook.repository.ProgressRepositoryImpl
 import org.evoionosp.abstrak.data.download.file.DownloadFileStore
 import org.evoionosp.abstrak.data.download.local.entity.TrackDownloadEntity
 import org.evoionosp.abstrak.data.download.repository.DownloadRepositoryImpl
@@ -74,7 +75,6 @@ import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.catalog.HomeShelvesSnapshot
 import org.evoionosp.abstrak.presentation.ui.catalog.LocalCatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.download.DownloadedBooksSnapshot
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.message.LocalSnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.settings.AppSettingsSnapshot
@@ -132,8 +132,19 @@ class TabsFirstFrameTest {
             audiobookDao = database.audiobookDao(),
             audiobookDetailDao = database.audiobookDetailDao(),
             bookProgressDao = database.bookProgressDao(),
-            pendingProgressDao = database.pendingProgressDao(),
             syncStateDao = database.librarySyncStateDao(),
+            serviceFactory = services,
+            connectivityObserver = connectivity,
+            ioDispatcher = Dispatchers.IO,
+            sessionOwnership = { true },
+            clock = { NOW },
+            serverReachability = ServerReachability { false },
+        )
+    private val progress =
+        ProgressRepositoryImpl(
+            database = database,
+            bookProgressDao = database.bookProgressDao(),
+            pendingProgressDao = database.pendingProgressDao(),
             serviceFactory = services,
             connectivityObserver = connectivity,
             ioDispatcher = Dispatchers.IO,
@@ -148,6 +159,7 @@ class TabsFirstFrameTest {
             fileStore = DownloadFileStore(downloadRoot),
             storageMeter = StorageMeter(cacheDir = files.newFolder("cache"), downloadRoot = downloadRoot),
             scheduler = mockk(relaxed = true),
+            recovery = mockk(),
             sessionStore = sessions,
             accountDataLock = AccountDataLock(),
             ioDispatcher = Dispatchers.IO,
@@ -250,7 +262,6 @@ class TabsFirstFrameTest {
             AbstrakTheme(themePreference = ThemePreference.DARK, animateColors = false) {
                 CompositionLocalProvider(
                     LocalSnackbarController provides SnackbarController(),
-                    LocalAccessToken provides "",
                     LocalCatalogAvailability provides CatalogAvailability(isOnline = true),
                 ) {
                     content()
@@ -271,7 +282,16 @@ class TabsFirstFrameTest {
         AppSettingsSnapshot(settings, background).also { snapshot -> pumpUntil { snapshot.settings.value != null } }
 
     private fun observeHomeShelves() =
-        ObserveHomeShelvesUseCase(sessions, libraries, audiobooks, connectivity, CatalogRefreshTracker(), settings, WallClock.System)
+        ObserveHomeShelvesUseCase(
+            sessions,
+            libraries,
+            audiobooks,
+            progress,
+            connectivity,
+            CatalogRefreshTracker(),
+            settings,
+            WallClock.System,
+        )
 
     private fun seedLibrary() =
         runBlocking {

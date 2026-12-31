@@ -27,7 +27,6 @@ import org.evoionosp.abstrak.presentation.designsystem.theme.ThemePreference
 import org.evoionosp.abstrak.presentation.player.gesture.SheetDragState
 import org.evoionosp.abstrak.presentation.player.overlay.MINI_SIDE_PADDING
 import org.evoionosp.abstrak.presentation.player.overlay.NowPlayingOverlay
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -93,7 +92,7 @@ class AppSnackbarHostTest {
             val scope = rememberCoroutineScope()
             LaunchedEffect(Unit) { hostState.showSnackbar("Saved", duration = SnackbarDuration.Indefinite) }
             AbstrakTheme(themePreference = ThemePreference.LIGHT, animateColors = false) {
-                CompositionLocalProvider(LocalLayoutDirection provides layoutDirection, LocalAccessToken provides "") {
+                CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
                     NowPlayingOverlay(
                         targetExpanded = false,
                         sheetDrag = remember { SheetDragState(scope = scope, onCollapsed = {}, onExpanded = {}) },

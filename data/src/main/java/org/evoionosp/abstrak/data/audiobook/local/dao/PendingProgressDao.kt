@@ -20,9 +20,6 @@ interface PendingProgressDao {
     @Query("SELECT COUNT(*) FROM pending_progress")
     fun count(): Int
 
-    @Query("SELECT * FROM pending_progress WHERE libraryId = :libraryId")
-    suspend fun getForLibrary(libraryId: String): List<PendingProgressEntity>
-
     @Query(
         """
         DELETE FROM pending_progress

@@ -29,7 +29,7 @@ class LibraryRemoteMappersTest {
     }
 
     @Test
-    fun `library toEntity returns null for blank id and defaults name and order`() {
+    fun `library toEntity returns null for blank id, stores no words for a blank name, and defaults the order`() {
         assertNull(LibraryDto(id = "  ", name = "X").toEntity(isSelected = false))
         val entity =
             LibraryDto(
@@ -38,7 +38,7 @@ class LibraryRemoteMappersTest {
                 displayOrder = null,
                 mediaType = "book",
             ).toEntity(isSelected = false)!!
-        assertEquals("Library", entity.name)
+        assertEquals("", entity.name)
         assertEquals(Int.MAX_VALUE, entity.displayOrder)
         assertFalse(entity.isSelected)
     }
@@ -102,7 +102,7 @@ class LibraryRemoteMappersTest {
     }
 
     @Test
-    fun `item toEntity defaults blank metadata and rejects non-books`() {
+    fun `item toEntity stores no words for names the server doesn't have, and rejects non-books`() {
         val entity =
             LibraryItemDto(
                 id = "item1",
@@ -110,8 +110,8 @@ class LibraryRemoteMappersTest {
                 mediaType = "book",
                 media = LibraryItemMediaDto(),
             ).toEntity(baseUrl = "https://host", fallbackLibraryId = "lib1")!!
-        assertEquals("Untitled", entity.title)
-        assertEquals("Unknown Author", entity.author)
+        assertEquals("", entity.title)
+        assertEquals("", entity.author)
         assertNull(entity.series)
         assertNull(entity.durationInSeconds)
         assertNull(
@@ -316,7 +316,7 @@ class LibraryRemoteMappersTest {
     }
 
     @Test
-    fun `item toChapterEntities sorts by start and reindexes with title fallback`() {
+    fun `item toChapterEntities sorts by start and reindexes, a title the server doesn't have staying empty`() {
         val chapters =
             bookItem(
                 chapters =
@@ -327,7 +327,7 @@ class LibraryRemoteMappersTest {
             ).toChapterEntities(audiobookId = "item1")
         assertEquals(2, chapters.size)
         assertEquals(0, chapters[0].chapterIndex)
-        assertEquals("Chapter 2", chapters[0].title)
+        assertEquals("", chapters[0].title)
         assertEquals(0L, chapters[0].startInSeconds)
         assertEquals(1, chapters[1].chapterIndex)
         assertEquals("Two", chapters[1].title)
@@ -370,7 +370,7 @@ class LibraryRemoteMappersTest {
             ).toTrackEntities(baseUrl = "https://host", audiobookId = "item1")
         assertEquals(2, tracks.size)
         assertEquals(0, tracks[0].trackIndex)
-        assertEquals("Track 1", tracks[0].title)
+        assertEquals("", tracks[0].title)
         assertEquals("https://host/audio/a.mp3", tracks[0].remoteUrl)
         assertEquals(5, tracks[1].trackIndex)
         assertEquals("https://host/audio/b.mp3", tracks[1].remoteUrl)

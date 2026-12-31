@@ -6,7 +6,8 @@ import org.evoionosp.abstrak.domain.connection.model.ServerRequestHeader
 interface ConnectionSettingsStore {
     val settings: Flow<ConnectionSettings>
 
-    suspend fun setCustomHeaders(headers: List<ServerRequestHeader>)
+    /** Changes the headers to what [change] makes of the current ones, as one step. */
+    suspend fun updateCustomHeaders(change: (List<ServerRequestHeader>) -> List<ServerRequestHeader>)
 
     suspend fun setBypassSsl(enabled: Boolean)
 

@@ -95,4 +95,41 @@ class AudiobookEntityMappersTest {
         assertEquals("1965" to "English", detail.publishedYear to detail.language)
         assertEquals(512_000_000L, detail.sizeBytes)
     }
+
+    @Test
+    fun `a name stored empty is one the server doesn't have, and so is the author earlier versions put in its place`() {
+        val nameless = AudiobookEntity("item1", "lib1", title = "", author = "", coverUrl = "", series = null, durationInSeconds = null)
+        assertEquals(null to null, nameless.toDomain().let { it.title to it.author })
+        assertNull(nameless.copy(author = "Unknown Author").toDomain().author)
+        assertEquals("Unknown Soldier", nameless.copy(author = "Unknown Soldier").toDomain().author)
+        val detail =
+            AudiobookDetailEntity(
+                audiobookId = "item1",
+                libraryId = "lib1",
+                title = "",
+                author = "Unknown Author",
+                coverUrl = "",
+                series = null,
+                durationInSeconds = null,
+                description = null,
+                refreshedAtMillis = 0L,
+            ).toDomain(
+                chapters = listOf(AudiobookChapterEntity("item1", chapterIndex = 0, title = "", startInSeconds = 0L, endInSeconds = null)),
+                tracks =
+                    listOf(
+                        AudiobookTrackEntity(
+                            audiobookId = "item1",
+                            trackIndex = 0,
+                            startOffsetInSeconds = 0L,
+                            durationInSeconds = 200L,
+                            title = "",
+                            remoteUrl = "https://host/audio.mp3",
+                            mimeType = null,
+                        ),
+                    ),
+            )
+        assertEquals(null to null, detail.audiobook.let { it.title to it.author })
+        assertNull(detail.chapters.single().title)
+        assertNull(detail.tracks.single().title)
+    }
 }

@@ -38,6 +38,13 @@ class LibraryArrangementTest {
     }
 
     @Test
+    fun `by author, the books without one come after all the others`() {
+        val books = listOf(book("beowulf", author = null), book("emma", "Jane Austen"), book("war", "Émile Zola"))
+        val sorted = LibraryView(sort = LibrarySort(By.AUTHOR)).arrange("lib-1", books, finished = emptySet())
+        assertEquals(listOf("emma", "war", "beowulf"), sorted.single().books.map { it.id })
+    }
+
+    @Test
     fun `choosing what it's sorted by turns the order around, and anything else starts ascending`() {
         val byTitle = LibrarySort()
         assertEquals(LibrarySort(By.TITLE, isDescending = true), byTitle.choosing(By.TITLE))
@@ -110,7 +117,7 @@ class LibraryArrangementTest {
 
     private fun book(
         id: String,
-        author: String = "Author",
+        author: String? = "Author",
         series: String? = null,
         added: Long? = null,
         updated: Long? = null,
