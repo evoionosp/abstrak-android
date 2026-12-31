@@ -1,19 +1,16 @@
 package org.evoionosp.abstrak.domain.catalog.usecase
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
-import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshProgressUseCase
 import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
 import org.evoionosp.abstrak.domain.auth.model.LoginData
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.catalog.CatalogRefreshTracker
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
-import org.evoionosp.abstrak.domain.library.usecase.ObserveLibrariesUseCase
-import org.evoionosp.abstrak.domain.library.usecase.ObserveSelectedLibraryUseCase
-import org.evoionosp.abstrak.domain.library.usecase.RefreshLibrariesUseCase
 import org.evoionosp.abstrak.domain.library.usecase.SyncLibraryBooksUseCase
 import org.evoionosp.abstrak.domain.server.ServerReachability
 import org.evoionosp.abstrak.domain.session.LoginSession
@@ -22,9 +19,11 @@ import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeAuthRepository
 import org.evoionosp.abstrak.domain.testing.FakeConnectivityObserver
 import org.evoionosp.abstrak.domain.testing.FakeLibraryRepository
+import org.evoionosp.abstrak.domain.testing.FakeListeningStatsRepository
 import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.evoionosp.abstrak.domain.testing.testLibrary
+import org.evoionosp.abstrak.domain.testing.testRefreshListeningStatsUseCase
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -187,6 +186,25 @@ class ObserveAndSyncCatalogUseCaseTest {
             assertEquals(0, graph.audiobooks.progressRefreshes)
         }
 
+    @Test
+    fun `the listening stats are read after the catalog, and a slow answer doesn't hold up its next refresh`() =
+        runTest {
+            val graph = graph(initiallyConnected = true)
+            val catalogReads = mutableListOf<Int>()
+            graph.stats.onRefresh = {
+                catalogReads += graph.audiobooks.progressRefreshes
+                awaitCancellation()
+            }
+            backgroundScope.launch(collectImmediately()) { graph.useCase().collect {} }
+            advanceUntilIdle()
+            assertEquals(listOf(1), catalogReads)
+            graph.connectivity.setConnected(false)
+            graph.connectivity.setConnected(true)
+            advanceUntilIdle()
+            assertEquals(2, graph.audiobooks.progressRefreshes)
+            assertEquals(listOf(1, 2), catalogReads)
+        }
+
     private fun TestScope.collectImmediately() = UnconfinedTestDispatcher(testScheduler)
 
     private fun graph(
@@ -208,14 +226,13 @@ class ObserveAndSyncCatalogUseCaseTest {
                 selectedLibrary = testLibrary(isSelected = true),
             )
         val audiobookRepository = FakeAudiobookRepository().also { it.syncStatus = syncStatus }
+        val stats = FakeListeningStatsRepository()
         val refreshHomeCatalog =
             RefreshHomeCatalogUseCase(
                 getValidSessionUseCase = GetValidSessionUseCase(store, SessionRefreshCoordinator(store, auth)),
-                refreshLibrariesUseCase = RefreshLibrariesUseCase(libraryRepository),
-                observeSelectedLibraryUseCase = ObserveSelectedLibraryUseCase(libraryRepository),
-                observeLibrariesUseCase = ObserveLibrariesUseCase(libraryRepository),
+                libraryRepository = libraryRepository,
                 syncLibraryBooksUseCase = SyncLibraryBooksUseCase(audiobookRepository) { NOW },
-                refreshProgressUseCase = RefreshProgressUseCase(audiobookRepository),
+                progressRepository = audiobookRepository,
                 refreshTracker = CatalogRefreshTracker(),
                 serverReachability = ServerReachability { false },
             )
@@ -224,9 +241,10 @@ class ObserveAndSyncCatalogUseCaseTest {
                 connectivityObserver = connectivity,
                 sessionStore = store,
                 refreshHomeCatalogUseCase = refreshHomeCatalog,
+                refreshListeningStatsUseCase = testRefreshListeningStatsUseCase(store, stats),
                 localNetworkAccess = localNetwork,
             )
-        return Graph(useCase, connectivity, store, libraryRepository, audiobookRepository)
+        return Graph(useCase, connectivity, store, libraryRepository, audiobookRepository, stats)
     }
 
     private data class Graph(
@@ -235,6 +253,7 @@ class ObserveAndSyncCatalogUseCaseTest {
         val sessions: FakeSessionStore,
         val libraries: FakeLibraryRepository,
         val audiobooks: FakeAudiobookRepository,
+        val stats: FakeListeningStatsRepository,
     )
 
     private companion object {

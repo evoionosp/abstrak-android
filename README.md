@@ -67,7 +67,8 @@ It is written in Kotlin with Jetpack Compose and Material 3 Expressive, and runs
 ## Features
 
 - Sign in to your Audiobookshelf server and switch between its libraries.
-- Pick up where you left off, browse as a grid or a list, and search all your libraries.
+- Pick up where you left off, and search all your libraries.
+- Browse a library as a grid or a list, sorted by title, author or date, or grouped by series, with finished books hidden if you like.
 - See a book's description, credits, series, chapters and bookmarks, in its cover's colors.
 - Mark a book finished or reset its progress.
 - Listen in the background, with notification, lock-screen, headset and Bluetooth controls.
@@ -75,12 +76,13 @@ It is written in Kotlin with Jetpack Compose and Material 3 Expressive, and runs
 - Jump between chapters, play at 0.5x to 4x, set a sleep timer and pick your skip lengths.
 - The notification, headphones and car skip by your skip lengths too, or by chapter if you prefer.
 - Your progress syncs with your server, even when you listen offline. Where you are in every book, whether you finished it, and each library's Continue Listening show at once, offline too. Play starts at once, and catches up with where you listened on another device.
+- See how much you listen: this week on Home, and your last 7 days, your whole year and your all-time totals in Your Stats. What you hear in Abstrak counts on your server too, offline listening included.
 - Add bookmarks in one tap from Now Playing or the notification; they sync too.
 - Download whole books or single chapters, and switch to offline mode when you need it.
 - Make it yours with color palettes, contrast levels, a pure-black dark theme and app icons.
 - Works behind a reverse proxy, with custom headers and client certificates.
 - Reaches a server on your home network; on Android 17 it asks for local network access to do so.
-- Report a bug from Settings, with a diagnostics file you choose to share.
+- Report a bug from Settings, with a diagnostics file you can read, save and choose to share.
 
 ## Roadmap
 

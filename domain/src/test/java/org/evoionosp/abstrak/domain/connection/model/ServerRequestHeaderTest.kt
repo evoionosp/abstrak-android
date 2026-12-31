@@ -58,6 +58,17 @@ class ServerRequestHeaderTest {
     }
 
     @Test
+    fun `storage drops a whole invalid header value instead of altering its credential`() {
+        val rows = listOf(ServerRequestHeader("X-Key", "abcdefé"), ServerRequestHeader("X-Valid", "ok"))
+        assertEquals(listOf("X-Valid" to "ok"), rows.sanitizedForStorage().map { it.name to it.value })
+    }
+
+    @Test
+    fun `a non-ASCII user agent falls back without reaching HTTP validation`() {
+        assertEquals("", sanitizeUserAgent("Agent-é"))
+    }
+
+    @Test
     fun `sanitizeUserAgent strips control characters and trims`() {
         assertEquals("Mozilla/5.0", sanitizeUserAgent("  Mozilla/5.0\n"))
         assertEquals("", sanitizeUserAgent("  \r\n "))

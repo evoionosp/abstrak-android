@@ -5,9 +5,17 @@ import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import app.cash.turbine.test
 import java.util.Base64
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.data.test.CapturingTree
+import org.evoionosp.abstrak.data.test.UnwritablePreferences
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -26,7 +34,10 @@ class SessionDataStoreTest {
 
     private fun preferences(): SharedPreferences = context.getSharedPreferences("test_session_store", Context.MODE_PRIVATE)
 
-    private fun newStore(): SessionDataStore = SessionDataStore(preferences())
+    private fun newStore(
+        ioDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+        preferences: SharedPreferences = preferences(),
+    ) = SessionDataStore(preferences, ioDispatcher)
 
     @After
     fun tearDown() {
@@ -198,4 +209,34 @@ class SessionDataStoreTest {
             )
         return "eyJhbGciOiJIUzI1NiJ9.$payload.sig"
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a session is written off the caller's thread, and whole though the caller is cancelled meanwhile`() =
+        runTest {
+            val store = newStore(ioDispatcher = StandardTestDispatcher(testScheduler))
+            val rotation = launch(UnconfinedTestDispatcher(testScheduler)) { store.saveSession(session(accessToken = "rotated")) }
+            assertEquals(emptyMap<String, Any?>(), preferences().all)
+            rotation.cancel()
+            advanceUntilIdle()
+            assertEquals("rotated", store.session.first()?.accessToken)
+            assertEquals("rotated", newStore().session.first()?.accessToken)
+        }
+
+    @Test
+    fun `a session that can't be written leaves a warning, and stays until the app ends`() =
+        runTest {
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                val store = newStore(preferences = UnwritablePreferences(preferences()))
+                store.saveSession(session(accessToken = "unsaved"))
+                assertEquals("unsaved", store.session.first()?.accessToken)
+                assertEquals(
+                    listOf("The session couldn't be written: its change is lost when the app ends"),
+                    logged.entries.filter { it.priority == Log.WARN }.map { it.message },
+                )
+            } finally {
+                Timber.uproot(logged)
+            }
+        }
 }

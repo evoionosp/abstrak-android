@@ -38,13 +38,12 @@ import kotlinx.coroutines.CompletableDeferred
 import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.auth.repository.AuthRepository
-import org.evoionosp.abstrak.domain.auth.usecase.LoginUseCase
+import org.evoionosp.abstrak.domain.auth.usecase.SignInUseCase
 import org.evoionosp.abstrak.domain.server.ServerUrlValidator
 import org.evoionosp.abstrak.domain.server.model.ServerCheckResult
 import org.evoionosp.abstrak.domain.server.model.ServerStatus
 import org.evoionosp.abstrak.domain.server.repository.ServerRepository
-import org.evoionosp.abstrak.domain.server.usecase.ServerHealthCheckUseCase
-import org.evoionosp.abstrak.domain.server.usecase.ServerPingUseCase
+import org.evoionosp.abstrak.domain.server.usecase.CheckServerUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveLastServerUrlUseCase
 import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
 import org.evoionosp.abstrak.domain.testing.FakeServerRepository
@@ -352,11 +351,9 @@ class AuthScreenKeyboardTest {
     ): AuthViewModel {
         val sessionStore = FakeSessionStore(initialSession = null)
         return AuthViewModel(
-            serverPingUseCase = ServerPingUseCase(server),
-            serverHealthCheckUseCase = ServerHealthCheckUseCase(server),
-            loginUseCase = LoginUseCase(auth),
-            saveSessionUseCase = testSaveSessionUseCase(sessionStore),
-            observeLastServerUrlUseCase = ObserveLastServerUrlUseCase(sessionStore),
+            checkServer = CheckServerUseCase(server),
+            signIn = SignInUseCase(auth, testSaveSessionUseCase(sessionStore)),
+            observeLastServerUrl = ObserveLastServerUrlUseCase(sessionStore),
             serverUrlValidator = ServerUrlValidator { it == "https://$HOST" },
             snackbar = SnackbarController(),
             localNetworkAccess = FakeLocalNetworkAccess(),
@@ -372,17 +369,17 @@ class AuthScreenKeyboardTest {
 
         val CREDENTIALS_STEP =
             SERVER_STEP.copy(
-                showLoginFields = true,
-                serverStatus =
-                    ServerStatus(
-                        app = "audiobookshelf",
-                        serverVersion = "2.20.0",
-                        isInit = true,
-                        language = "en-us",
-                        authMethods = listOf("local"),
-                        authLoginCustomMessage = "",
+                server =
+                    ServerStep.Checked(
+                        baseUrl = "https://$HOST",
+                        status =
+                            ServerStatus(
+                                app = "audiobookshelf",
+                                serverVersion = "2.20.0",
+                                language = "en-us",
+                                authLoginCustomMessage = "",
+                            ),
                     ),
-                verifiedBaseUrl = "https://$HOST",
             )
     }
 }

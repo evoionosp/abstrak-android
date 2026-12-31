@@ -8,6 +8,7 @@ import timber.log.Timber
  * fails the run, as WorkManager would have, though WorkManager logs it only to logcat. Cancellation passes through.
  */
 internal suspend fun ListenableWorker.loggingUnexpectedFailures(
+    logCauseClassesOnly: Boolean = false,
     work: suspend () -> ListenableWorker.Result,
 ): ListenableWorker.Result =
     try {
@@ -15,6 +16,15 @@ internal suspend fun ListenableWorker.loggingUnexpectedFailures(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Timber.w(e, "%s failed unexpectedly on attempt %d", javaClass.simpleName, runAttemptCount + 1)
+        if (logCauseClassesOnly) {
+            Timber.w(
+                "%s failed unexpectedly on attempt %d (%s)",
+                javaClass.simpleName,
+                runAttemptCount + 1,
+                e.causeClasses(),
+            )
+        } else {
+            Timber.w(e, "%s failed unexpectedly on attempt %d", javaClass.simpleName, runAttemptCount + 1)
+        }
         ListenableWorker.Result.failure()
     }

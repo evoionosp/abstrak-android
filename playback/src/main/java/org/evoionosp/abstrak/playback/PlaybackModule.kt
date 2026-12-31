@@ -6,7 +6,6 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -18,29 +17,14 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.scopes.ServiceScoped
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import org.evoionosp.abstrak.data.network.ManagedOkHttpClients
+import org.evoionosp.abstrak.domain.audiobook.ShownNames
 import org.evoionosp.abstrak.domain.session.PlayerLogoutHandler
-import org.evoionosp.abstrak.domain.session.SessionStore
-
-internal const val AUTHORIZATION_HEADER = "Authorization"
-
-internal suspend fun SessionStore.currentAccessToken(): String = session.first()?.accessToken.orEmpty()
-
-internal fun authorizationHeaders(accessToken: String): Map<String, String> =
-    mapOf(AUTHORIZATION_HEADER to "Bearer $accessToken")
-
-/** [upstream] with the session's access token on every request. */
-@OptIn(UnstableApi::class)
-internal fun SessionStore.authorized(upstream: DataSource.Factory): DataSource.Factory =
-    ResolvingDataSource.Factory(upstream) { dataSpec ->
-        val token = runBlocking { currentAccessToken() }
-        dataSpec.withRequestHeaders(authorizationHeaders(token))
-    }
+import timber.log.Timber
 
 @Module
 @InstallIn(ServiceComponent::class)
@@ -50,13 +34,8 @@ object PlaybackModule {
     @ServiceScoped
     fun provideDataSourceFactory(
         @ApplicationContext context: Context,
-        sessionStore: SessionStore,
         httpClients: ManagedOkHttpClients,
-    ): DataSource.Factory =
-        DefaultDataSource.Factory(
-            context,
-            sessionStore.authorized(OkHttpDataSource.Factory(httpClients.streamCallFactory)),
-        )
+    ): DataSource.Factory = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(httpClients.streamCallFactory))
 
     @OptIn(UnstableApi::class)
     @Provides
@@ -89,9 +68,14 @@ object PlaybackModule {
 @Module
 @InstallIn(SingletonComponent::class)
 internal object PlaybackConnectionBindings {
+    /** A job that fails on it, such as a save on a full disk, is logged, and playback carries on. */
     @Provides
     @Singleton
-    fun provideConnectionScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    fun provideConnectionScope(): CoroutineScope =
+        CoroutineScope(
+            SupervisorJob() + Dispatchers.Main +
+                CoroutineExceptionHandler { _, error -> Timber.w(error, "Playback work failed") },
+        )
 
     @Provides
     @Singleton
@@ -106,6 +90,5 @@ internal object PlaybackConnectionBindings {
     fun provideLastBookRestore(connection: PlaybackConnection): LastBookRestore = connection
 
     @Provides
-    @Singleton
-    fun providePlaybackClock(): PlaybackClock = PlaybackClock(System::currentTimeMillis)
+    fun provideShownNames(impl: LocalizedNames): ShownNames = impl
 }

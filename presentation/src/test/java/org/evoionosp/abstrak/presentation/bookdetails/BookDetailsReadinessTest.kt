@@ -1,7 +1,6 @@
 package org.evoionosp.abstrak.presentation.bookdetails
 import android.os.Looper
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import coil.Coil
@@ -28,7 +27,6 @@ import org.evoionosp.abstrak.presentation.designsystem.theme.ThemePreference
 import org.evoionosp.abstrak.presentation.ui.cover.CoverScheme
 import org.evoionosp.abstrak.presentation.ui.cover.rememberCoverScheme
 import org.evoionosp.abstrak.presentation.ui.image.CoverArt
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.image.newCoverArtInterceptor
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -88,10 +86,8 @@ class BookDetailsReadinessTest {
         val frames = mutableListOf<CoverScheme>()
         composeRule.setContent {
             AbstrakTheme(themePreference = ThemePreference.LIGHT, animateColors = false) {
-                CompositionLocalProvider(LocalAccessToken provides "") {
-                    val scheme = rememberCoverScheme(CoverArt(book.coverUrl, book.title, book.author))
-                    SideEffect { frames += scheme }
-                }
+                val scheme = rememberCoverScheme(CoverArt(book.coverUrl, book.title, book.author))
+                SideEffect { frames += scheme }
             }
         }
         composeRule.waitForIdle()

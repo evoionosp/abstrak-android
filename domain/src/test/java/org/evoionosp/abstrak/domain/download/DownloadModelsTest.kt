@@ -20,10 +20,6 @@ class DownloadModelsTest {
             BookDownloadSummary.aggregateStatus(listOf(DownloadStatus.FAILED, DownloadStatus.QUEUED)),
         )
         assertEquals(
-            DownloadStatus.REMOVING,
-            BookDownloadSummary.aggregateStatus(listOf(DownloadStatus.FAILED, DownloadStatus.REMOVING)),
-        )
-        assertEquals(
             DownloadStatus.FAILED,
             BookDownloadSummary.aggregateStatus(listOf(DownloadStatus.COMPLETED, DownloadStatus.FAILED)),
         )

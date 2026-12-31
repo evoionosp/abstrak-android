@@ -9,18 +9,19 @@ import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.dialog.ConfirmDialog
+import org.evoionosp.abstrak.presentation.ui.names.shownNames
 
 sealed interface PlayFrom {
     /** The book the place is in: a different book loaded meanwhile turns the place down. */
     val audiobookId: String
-    val title: String
     val seconds: Double
 
     data class Chapter(
         override val audiobookId: String,
         val chapter: AudiobookChapter,
+        /** Its place in the book, from 0. */
+        val index: Int,
     ) : PlayFrom {
-        override val title: String get() = chapter.title
         override val seconds: Double get() = chapter.startInSeconds.toDouble()
     }
 
@@ -28,7 +29,6 @@ sealed interface PlayFrom {
         val bookmark: Bookmark,
     ) : PlayFrom {
         override val audiobookId: String get() = bookmark.audiobookId
-        override val title: String get() = bookmark.title
         override val seconds: Double get() = bookmark.timeSeconds
     }
 }
@@ -62,8 +62,13 @@ fun PlayFromDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val place =
+        when (target) {
+            is PlayFrom.Chapter -> shownNames().chapter(target.chapter.title, target.index)
+            is PlayFrom.AtBookmark -> target.bookmark.title
+        }
     ConfirmDialog(
-        title = stringResource(R.string.play_from_title, target.title),
+        title = stringResource(R.string.play_from_title, place),
         message =
             stringResource(
                 when (target) {

@@ -31,37 +31,25 @@ class PlaybackPositionCalculator
             return trackStart + positionMs.coerceAtLeast(0L) / 1000.0
         }
 
+        /** The length of what plays: its tracks', or the book's own while they aren't known; 0 when neither is. */
         fun totalDurationSeconds(
             audiobook: Audiobook,
             tracks: List<AudiobookTrack>,
         ): Double {
-            val fromTracks =
-                tracks
-                    .lastOrNull()
-                    ?.let { it.startOffsetInSeconds + it.durationInSeconds }
-                    ?.toDouble()
-                    ?: 0.0
-            return if (fromTracks >
-                0
-            ) {
-                fromTracks
-            } else {
-                audiobook.durationInSeconds?.toDouble() ?: 0.0
-            }
+            val fromTracks = tracks.lastOrNull()?.let { it.startOffsetInSeconds + it.durationInSeconds } ?: 0L
+            return (fromTracks.takeIf { it > 0 } ?: audiobook.durationInSeconds ?: 0L).toDouble()
         }
 
-        fun chapterTitleForTrack(
+        /** The chapter the audio file starts in; -1 when that's in none. */
+        fun chapterIndexAtStartOf(
             track: AudiobookTrack,
             chapters: List<AudiobookChapter>,
-        ): String {
-            if (chapters.isEmpty()) return track.title
+        ): Int {
             val startSeconds = track.startOffsetInSeconds
-            val chapter =
-                chapters.firstOrNull { chapter ->
-                    startSeconds >= chapter.startInSeconds &&
-                        (chapter.endInSeconds == null || startSeconds < chapter.endInSeconds)
-                }
-            return chapter?.title ?: track.title
+            return chapters.indexOfFirst { chapter ->
+                startSeconds >= chapter.startInSeconds &&
+                    (chapter.endInSeconds == null || startSeconds < chapter.endInSeconds)
+            }
         }
 
         fun chapterIndexAt(
@@ -91,9 +79,7 @@ class PlaybackPositionCalculator
             speed: Float,
             chapters: List<AudiobookChapter>,
         ): IntRange {
-            if (toSeconds <= fromSeconds ||
-                !couldBeListening(fromSeconds, toSeconds, elapsedMs, speed)
-            ) {
+            if (toSeconds <= fromSeconds || !couldBeListening(fromSeconds, toSeconds, elapsedMs, speed)) {
                 return IntRange.EMPTY
             }
             val fromChapter = chapterIndexAt(fromSeconds, chapters).coerceAtLeast(0)

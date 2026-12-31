@@ -23,7 +23,9 @@ class WorkManagerProgressSyncScheduler
         private val workManager: WorkManager by lazy { WorkManager.getInstance(context) }
 
         override fun schedule() {
-            workManager.enqueueUniqueWork(UNIQUE_NAME, ExistingWorkPolicy.KEEP, syncRequest())
+            val manager = workManager
+            val request = syncRequest()
+            ProgressSyncHandoff.schedule { policy -> manager.enqueueUniqueWork(UNIQUE_NAME, policy, request) }
         }
 
         override fun scheduleNow() {

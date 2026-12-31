@@ -66,7 +66,7 @@ class PlaybackService : MediaLibraryService() {
                 Timber.i("A media button started the playback service with nothing to play: it stops")
                 stopWithoutPlaying()
             }
-        val sessionPlayer = SessionPlayer(player, chapterNavigator)
+        val sessionPlayer = SessionPlayer(player, chapterNavigator, playbackConnection::cancelResumption)
         val session =
             MediaLibrarySession
                 .Builder(

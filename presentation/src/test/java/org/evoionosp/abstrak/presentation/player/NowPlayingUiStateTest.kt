@@ -2,6 +2,7 @@ package org.evoionosp.abstrak.presentation.player
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
 import org.evoionosp.abstrak.playback.PlaybackState
+import org.evoionosp.abstrak.playback.PlaybackStatus
 import org.evoionosp.abstrak.playback.SleepTimerState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,8 +33,8 @@ class NowPlayingUiStateTest {
     @Test
     fun `the player is loading while the book prepares or buffers`() {
         assertFalse(state(positionSeconds = 0.0).isLoading)
-        assertTrue(state(positionSeconds = 0.0, playback = PlaybackState(isPreparing = true)).isLoading)
-        assertTrue(state(positionSeconds = 0.0, playback = PlaybackState(isBuffering = true)).isLoading)
+        assertTrue(state(positionSeconds = 0.0, playback = PlaybackState(status = PlaybackStatus.PREPARING)).isLoading)
+        assertTrue(state(positionSeconds = 0.0, playback = PlaybackState(status = PlaybackStatus.BUFFERING)).isLoading)
     }
 
     @Test
@@ -47,14 +48,14 @@ class NowPlayingUiStateTest {
     fun `chapter follows the live position`() {
         val state = state(positionSeconds = 150.0)
         assertEquals(1, state.currentChapterIndex)
-        assertEquals("B", state.chapterTitle)
+        assertEquals("B", state.currentChapter?.title)
     }
 
     @Test
     fun `chapter is unknown before the first chapter starts`() {
         val state = state(positionSeconds = 5.0)
         assertEquals(-1, state.currentChapterIndex)
-        assertNull(state.chapterTitle)
+        assertNull(state.currentChapter?.title)
     }
 
     @Test

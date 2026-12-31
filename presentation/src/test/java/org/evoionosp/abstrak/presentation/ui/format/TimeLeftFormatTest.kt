@@ -44,6 +44,13 @@ class TimeLeftFormatTest {
         assertEquals("٠٥", formatCount(5L, Locale.forLanguageTag("ar-EG"), minimumDigits = 2))
     }
 
+    @Test
+    fun `tenths are written as the locale writes them, always one decimal`() {
+        assertEquals("2,316.4", formatTenths(2_316.44, Locale.US))
+        assertEquals("12.0", formatTenths(12.0, Locale.US))
+        assertEquals("2.316,4", formatTenths(2_316.44, Locale.GERMANY))
+    }
+
     /** [minutes] as cards word them, under [locale] when given. */
     private fun labels(
         minutes: List<Long>,

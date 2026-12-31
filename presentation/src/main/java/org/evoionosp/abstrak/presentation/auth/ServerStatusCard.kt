@@ -18,52 +18,46 @@ import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakShapes
 
 @Composable
 fun ServerStatusCard(
-    state: AuthUiState,
+    server: ServerStep.Checked,
     onClick: () -> Unit,
 ) {
-    state.serverStatus?.let { status ->
-        TonalCard(
-            onClick = onClick,
-            modifier = Modifier.fillMaxWidth(),
-            // the server can't change under a sign-in
-            enabled = !state.isLoggingIn,
-            onClickLabel = stringResource(R.string.auth_change_server),
-            shape = AbstrakShapes.card,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            // at most two lines; a tap opens the whole address for editing
+    val status = server.status
+    TonalCard(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        // the server can't change under a sign-in
+        enabled = !server.isSigningIn,
+        onClickLabel = stringResource(R.string.auth_change_server),
+        shape = AbstrakShapes.card,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        // at most two lines; a tap opens the whole address for editing
+        Text(
+            text = server.baseUrl,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = stringResource(R.string.server_label, status.app, status.serverVersion),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Medium,
+        )
+        Text(
+            text = stringResource(R.string.language_label, status.language),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (status.authLoginCustomMessage.isNotBlank()) {
             Text(
-                text = state.protocol + state.baseUrl,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text =
-                    stringResource(
-                        R.string.server_label,
-                        status.app,
-                        status.serverVersion,
-                    ),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = stringResource(R.string.language_label, status.language),
+                text = AnnotatedString.fromHtml(status.authLoginCustomMessage),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (status.authLoginCustomMessage.isNotBlank()) {
-                Text(
-                    text = AnnotatedString.fromHtml(status.authLoginCustomMessage),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 }

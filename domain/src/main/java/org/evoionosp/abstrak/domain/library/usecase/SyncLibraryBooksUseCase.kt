@@ -7,19 +7,23 @@ import kotlinx.coroutines.sync.withLock
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.sync.LibrarySyncPolicy
+import org.evoionosp.abstrak.domain.server.AskedByUser
+import org.evoionosp.abstrak.domain.server.ServerReachability
 import org.evoionosp.abstrak.domain.server.SingleFlight
 import org.evoionosp.abstrak.domain.time.WallClock
 
 /**
  * The one way a library's books sync from the server, a library's first sync included. Syncs run one at a time, and
  * a library's sync on its way is joined, forced or not: triggers firing together, or a pull to refresh during an
- * automatic sync, sync a library once. Whether it's due is checked once its turn comes.
+ * automatic sync, sync a library once. A user waiting while the server is out of reach gets a short try of their own.
+ * Whether it's due is checked once its turn comes.
  */
 @Singleton
 class SyncLibraryBooksUseCase
     @Inject
     constructor(
         private val audiobookRepository: AudiobookRepository,
+        private val reachability: ServerReachability = ServerReachability { false },
         private val clock: WallClock,
     ) {
         private val turn = Mutex()
@@ -32,11 +36,12 @@ class SyncLibraryBooksUseCase
             libraryId: String,
             force: Boolean,
         ): DomainResult<Unit>? {
+            if (AskedByUser.needsShortTry(reachability)) return syncWhenDue(baseUrl, accessToken, libraryId, force)
             val key = libraryId to accessToken
-            val joined = syncs.run(key) { syncWhenDue(baseUrl, accessToken, libraryId, force) }
+            val joined = syncs.run(key) { turn.withLock { syncWhenDue(baseUrl, accessToken, libraryId, force) } }
             if (!force || joined != null) return joined
             // the sync joined found the library not due: a forced one still syncs it
-            return syncs.run(key) { syncWhenDue(baseUrl, accessToken, libraryId, force = true) }
+            return syncs.run(key) { turn.withLock { syncWhenDue(baseUrl, accessToken, libraryId, force = true) } }
         }
 
         suspend fun isDue(libraryId: String): Boolean {
@@ -49,9 +54,8 @@ class SyncLibraryBooksUseCase
             accessToken: String,
             libraryId: String,
             force: Boolean,
-        ): DomainResult<Unit>? =
-            turn.withLock {
-                val due = force || isDue(libraryId)
-                if (due) audiobookRepository.refreshAudiobooks(baseUrl, accessToken, libraryId) else null
-            }
+        ): DomainResult<Unit>? {
+            if (!force && !isDue(libraryId)) return null
+            return audiobookRepository.refreshAudiobooks(baseUrl, accessToken, libraryId)
+        }
     }

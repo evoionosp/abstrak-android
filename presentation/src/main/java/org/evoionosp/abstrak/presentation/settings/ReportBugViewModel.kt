@@ -4,6 +4,9 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.net.URLEncoder
 import javax.inject.Inject
+import javax.inject.Named
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -11,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.diagnostics.AppEnvironment
 import org.evoionosp.abstrak.domain.diagnostics.DiagnosticsRepository
 import org.evoionosp.abstrak.presentation.R
@@ -28,6 +32,11 @@ sealed interface ReportBugEvent {
         val uri: String,
     ) : ReportBugEvent
 
+    /** Say the report is saved, and offer to open the device's copy, found at this content URI. */
+    data class ReportSaved(
+        val uri: String,
+    ) : ReportBugEvent
+
     data class OpenIssue(
         val url: String,
     ) : ReportBugEvent
@@ -39,6 +48,8 @@ class ReportBugViewModel
     constructor(
         private val diagnostics: DiagnosticsRepository,
         private val snackbar: SnackbarController,
+        @param:Named("application_scope") private val applicationScope: CoroutineScope,
+        @param:Named("main") private val mainDispatcher: CoroutineDispatcher,
     ) : ViewModel() {
         private val actions = InFlightActions<Work>(viewModelScope)
         val uiState: StateFlow<ReportBugUiState> =
@@ -58,6 +69,24 @@ class ReportBugViewModel
                     snackbar.error(R.string.report_bug_share_failed)
                 } else {
                     _events.send(ReportBugEvent.ShareReport(uri))
+                }
+            }
+        }
+
+        /** The name to suggest as the user picks where to save the report. */
+        fun reportFileName(): String = diagnostics.reportFileName()
+
+        /** Saves the report to the document the user picked, [uri], even if they leave the page meanwhile. */
+        fun saveDiagnostics(uri: String) {
+            actions.track(Work.WRITE_REPORT) {
+                applicationScope.launch(mainDispatcher) {
+                    val report = diagnostics.saveReport(uri)
+                    if (report == null) {
+                        ShownErrors.error("NOT_SAVED", "Report a bug")
+                        snackbar.error(R.string.report_bug_save_failed)
+                    } else {
+                        _events.send(ReportBugEvent.ReportSaved(report))
+                    }
                 }
             }
         }

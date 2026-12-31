@@ -18,12 +18,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakShapes
+import org.evoionosp.abstrak.presentation.ui.names.shownNames
 
 @Composable
 fun BookArtworkPanel(
     coverUrl: String,
-    title: String,
-    author: String,
+    title: String?,
+    author: String?,
     progress: Float,
     modifier: Modifier = Modifier,
     showProgress: Boolean = true,
@@ -54,9 +55,10 @@ fun BookArtworkPanel(
             )
         }
         Spacer(modifier = Modifier.height(titleSpacing))
+        val names = shownNames()
         BookTitleBlock(
-            title = title,
-            author = author,
+            title = names.title(title),
+            author = names.author(author),
             textAlign = TextAlign.Center,
             onClick = onTitleClick,
         )

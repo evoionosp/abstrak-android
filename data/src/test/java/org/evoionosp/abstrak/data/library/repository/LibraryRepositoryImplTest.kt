@@ -1,13 +1,21 @@
 package org.evoionosp.abstrak.data.library.repository
 import io.mockk.every
 import io.mockk.mockk
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.local.entity.LibraryEntity
@@ -20,11 +28,13 @@ import org.evoionosp.abstrak.data.test.TestDatabase
 import org.evoionosp.abstrak.data.test.testManagedClients
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.library.model.LibraryListRefresh
 import org.evoionosp.abstrak.domain.server.AskedByUser
 import org.evoionosp.abstrak.domain.server.ServerReachability
 import org.evoionosp.abstrak.domain.session.SessionOwnership
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -44,24 +54,27 @@ class LibraryRepositoryImplTest {
     private lateinit var database: AbstrakDatabase
     private lateinit var repository: LibraryRepositoryImpl
 
-    private var outOfReach = false
-
     @Before
     fun setUp() {
         database = TestDatabase.create()
-        repository =
-            LibraryRepositoryImpl(
-                database = database,
-                libraryDao = database.libraryDao(),
-                audiobookDao = database.audiobookDao(),
-                syncStateDao = database.librarySyncStateDao(),
-                serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
-                connectivityObserver = connectivity,
-                ioDispatcher = testDispatcher,
-                sessionOwnership = SessionOwnership { true },
-                serverReachability = ServerReachability { outOfReach },
-            )
+        repository = repositoryOn(testDispatcher)
     }
+
+    private fun repositoryOn(
+        dispatcher: CoroutineDispatcher,
+        ownership: SessionOwnership = SessionOwnership { true },
+    ): LibraryRepositoryImpl =
+        LibraryRepositoryImpl(
+            database = database,
+            libraryDao = database.libraryDao(),
+            audiobookDao = database.audiobookDao(),
+            syncStateDao = database.librarySyncStateDao(),
+            serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
+            connectivityObserver = connectivity,
+            ioDispatcher = dispatcher,
+            sessionOwnership = ownership,
+            serverReachability = ServerReachability { false },
+        )
 
     @After
     fun tearDown() {
@@ -78,7 +91,7 @@ class LibraryRepositoryImplTest {
             )
             database.libraryDao().upsertLibraries(listOf(library("lib1", isSelected = true)))
             assertEquals(
-                DomainResult.Success(Unit),
+                DomainResult.Success(LibraryListRefresh.Ready),
                 repository.refreshLibraries(serverRule.baseUrl(), "token"),
             )
         }
@@ -94,7 +107,7 @@ class LibraryRepositoryImplTest {
                 ]}""",
             )
             assertEquals(
-                DomainResult.Success(Unit),
+                DomainResult.Success(LibraryListRefresh.Ready),
                 repository.refreshLibraries(serverRule.baseUrl(), "token"),
             )
             assertEquals(listOf("lib1"), database.libraryDao().getLibraries().map { it.id })
@@ -106,24 +119,96 @@ class LibraryRepositoryImplTest {
         runTest(testDispatcher) {
             serverRule.enqueueJson(200, """{"libraries": [{"id": "lib1", "name": "Audiobooks", "displayOrder": 1, "mediaType": "book"}]}""")
             val refreshes = List(3) { async { repository.refreshLibraries(serverRule.baseUrl(), "token") } }
-            refreshes.forEach { assertEquals(DomainResult.Success(Unit), it.await()) }
+            refreshes.forEach { assertEquals(DomainResult.Success(LibraryListRefresh.Ready), it.await()) }
             assertEquals(1, serverRule.server.requestCount)
         }
 
     @Test
-    fun `a refresh the user waits on while the server is out of reach sends its own, rather than wait for one on its way`() =
+    fun `a short refresh bypasses an older list and keeps its own selection`() =
         runTest(testDispatcher) {
-            outOfReach = true
-            val libraries = """{"libraries": [{"id": "lib1", "name": "Audiobooks", "displayOrder": 1, "mediaType": "book"}]}"""
-            serverRule.server.enqueue(MockResponse().setHeadersDelay(500L, TimeUnit.MILLISECONDS).setBody(libraries))
-            serverRule.enqueueJson(200, libraries)
-            val background = async { repository.refreshLibraries(serverRule.baseUrl(), "token") }
-            runCurrent()
-            val asked = AskedByUser.run { repository.refreshLibraries(serverRule.baseUrl(), "token") }
-            assertEquals(DomainResult.Success(Unit), asked)
-            assertEquals(DomainResult.Success(Unit), background.await())
-            assertEquals(2, serverRule.server.requestCount)
+            lateLibraryList("""{"libraries": [{"id": "lib-old", "name": "Old", "mediaType": "book"}]}""")
         }
+
+    @Test
+    fun `a late empty library list cannot erase a newer catalog`() = runTest(testDispatcher) { lateLibraryList("""{"libraries": []}""") }
+
+    @Test
+    fun `cancelling a newer refresh after its commit cannot let an older list erase it`() =
+        runTest(testDispatcher) { lateLibraryList("""{"libraries": []}""", cancelAfterCommit = true) }
+
+    private suspend fun TestScope.lateLibraryList(
+        olderBody: String,
+        cancelAfterCommit: Boolean = false,
+    ) {
+        val olderRequest = CompletableDeferred<Unit>()
+        val releaseOlder = CountDownLatch(1)
+        serverRule.server.dispatcher =
+            object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (olderRequest.complete(Unit)) {
+                        check(releaseOlder.await(10, TimeUnit.SECONDS))
+                        return MockResponse().setBody(olderBody)
+                    }
+                    return MockResponse().setBody(
+                        """{"libraries": [{"id": "lib1", "name": "Books", "displayOrder": 1, "mediaType": "book"}]}""",
+                    )
+                }
+            }
+        val returningFromCommit = AtomicBoolean(false)
+        val newer = CompletableDeferred<DomainResult<LibraryListRefresh>>()
+        var cancelRefresh: () -> Unit = {}
+        if (cancelAfterCommit) {
+            val dispatcher =
+                object : CoroutineDispatcher() {
+                    override fun dispatch(
+                        context: CoroutineContext,
+                        block: Runnable,
+                    ) {
+                        if (returningFromCommit.compareAndSet(true, false)) cancelRefresh.invoke()
+                        testDispatcher.dispatch(context, block)
+                    }
+                }
+            repository =
+                repositoryOn(dispatcher) { token ->
+                    // Room checks ownership inside the transaction, then returns to the repository dispatcher.
+                    if (token == "new") returningFromCommit.set(true)
+                    true
+                }
+        }
+        val older = async { repository.refreshLibraries(serverRule.baseUrl(), "token") }
+        val book = book("new", "lib1")
+        val syncState = LibrarySyncStateEntity("lib1", "SUCCESS", 1L, null)
+        try {
+            olderRequest.await()
+            val refresh =
+                launch {
+                    newer.complete(
+                        AskedByUser.run(shortTry = true) {
+                            repository.refreshLibraries(serverRule.baseUrl(), if (cancelAfterCommit) "new" else "token")
+                        },
+                    )
+                }
+            cancelRefresh = { refresh.cancel() }
+            refresh.join()
+            if (cancelAfterCommit) {
+                assertTrue(refresh.isCancelled)
+                assertFalse(newer.isCompleted)
+            } else {
+                assertEquals(DomainResult.Success(LibraryListRefresh.Ready), newer.await())
+            }
+            assertEquals("lib1", database.libraryDao().getSelectedLibrary()?.id)
+            database.audiobookDao().upsertAudiobooks(listOf(book))
+            database.librarySyncStateDao().upsert(syncState)
+        } finally {
+            releaseOlder.countDown()
+        }
+        assertEquals(DomainResult.Success(LibraryListRefresh.Superseded), older.await())
+        assertEquals(listOf("lib1"), database.libraryDao().getLibraries().map { it.id })
+        assertEquals("lib1", database.libraryDao().getSelectedLibrary()?.id)
+        assertEquals(listOf(book), database.audiobookDao().getAudiobooks("lib1"))
+        assertEquals(syncState, database.librarySyncStateDao().getSyncState("lib1"))
+        assertEquals(2, serverRule.server.requestCount)
+    }
 
     @Test
     fun `libraries answered after the session ended aren't written`() =
@@ -142,7 +227,7 @@ class LibraryRepositoryImplTest {
                 )
             serverRule.enqueueJson(200, """{"libraries": [{"id": "lib1", "name": "Audiobooks", "displayOrder": 1, "mediaType": "book"}]}""")
             // nothing left to update: the previous account's libraries stay out of the emptied database
-            assertEquals(DomainResult.Success(Unit), signedOut.refreshLibraries(serverRule.baseUrl(), "token"))
+            assertEquals(DomainResult.Success(LibraryListRefresh.Superseded), signedOut.refreshLibraries(serverRule.baseUrl(), "token"))
             assertTrue(database.libraryDao().getLibraries().isEmpty())
         }
 
@@ -164,7 +249,7 @@ class LibraryRepositoryImplTest {
                 ]}""",
             )
             assertEquals(
-                DomainResult.Success(Unit),
+                DomainResult.Success(LibraryListRefresh.Ready),
                 repository.refreshLibraries(serverRule.baseUrl(), "token"),
             )
             assertEquals(listOf("lib1", "lib3"), database.libraryDao().getLibraries().map { it.id })
@@ -206,7 +291,7 @@ class LibraryRepositoryImplTest {
             )
             serverRule.enqueueJson(500, "{}")
             assertEquals(
-                DomainResult.Success(Unit),
+                DomainResult.Success(LibraryListRefresh.Ready),
                 repository.refreshLibraries(serverRule.baseUrl(), "stale"),
             )
         }

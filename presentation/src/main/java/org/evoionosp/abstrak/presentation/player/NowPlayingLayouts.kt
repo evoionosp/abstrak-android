@@ -48,7 +48,7 @@ internal fun NowPlayingPortrait(
         )
         Spacer(modifier = Modifier.height(12.dp))
         PlayerTransport(
-            chapterTitle = state.chapterTitle,
+            chapterTitle = state.chapterTitle(),
             chapterTimeLeftMs = state.chapterTimeLeftMs,
             positionMs = state.playback.currentPositionMs,
             durationMs = state.playback.durationMs,
@@ -119,7 +119,7 @@ internal fun NowPlayingLandscape(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             PlayerTransport(
-                chapterTitle = state.chapterTitle,
+                chapterTitle = state.chapterTitle(),
                 chapterTimeLeftMs = state.chapterTimeLeftMs,
                 positionMs = state.playback.currentPositionMs,
                 durationMs = state.playback.durationMs,

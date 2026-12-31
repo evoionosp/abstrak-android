@@ -16,6 +16,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.dialog.ConfirmDialog
+import org.evoionosp.abstrak.presentation.designsystem.component.header.CollapsingTitleScaffold
 import org.evoionosp.abstrak.presentation.designsystem.component.list.AbstrakListItem
 import org.evoionosp.abstrak.presentation.designsystem.component.list.AbstrakListItemDefaults
 import org.evoionosp.abstrak.presentation.designsystem.component.list.ListGroup
@@ -65,7 +66,7 @@ fun ProfileScreen(
     modifier: Modifier = Modifier,
     miniTrailPadding: Dp = 0.dp,
 ) {
-    SettingsScaffold(
+    CollapsingTitleScaffold(
         title = stringResource(R.string.profile_title),
         onBack = onBackClick,
         modifier = modifier,

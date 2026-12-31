@@ -88,6 +88,27 @@ class AbstrakDatabaseMigrationTest {
         }
 
     @Test
+    fun `version 3 adds the listening the server doesn't have yet, and changes nothing else`() =
+        runTest {
+            helper.createDatabase(AbstrakDatabase.NAME, 2).use { db ->
+                db.insertVersion1Rows()
+                db.execSQL(
+                    "INSERT INTO book_progress (audiobookId, currentTimeSeconds, durationSeconds, progress, isFinished, " +
+                        "finishedAtMillis, lastUpdateMillis, hiddenFromContinueListening) " +
+                        "VALUES ('book-1', 1234.5, 75600.0, 0.016, 0, NULL, 1700000000000, 0)",
+                )
+            }
+            helper.runMigrationsAndValidate(AbstrakDatabase.NAME, 3, true, *AbstrakDatabase.MIGRATIONS.toTypedArray()).use { db ->
+                assertEquals(0L, db.count("listening_sessions"))
+                val place = BookProgressEntity("book-1", 1_234.5, 75_600.0, 0.016, false, null, 1_700_000_000_000L)
+                assertEquals(listOf(place), db.bookProgressRows())
+                listOf("libraries", "audiobooks", "pending_progress", "bookmarks", "track_downloads").forEach {
+                    assertEquals(it, 1L, db.count(it))
+                }
+            }
+        }
+
+    @Test
     fun `a schema Room refuses fails the open and keeps the data`() =
         runTest {
             val database = AbstrakDatabase.build(context)

@@ -73,8 +73,7 @@ class BookDetailsReadiness
                 }
                 launch {
                     loader.execute(
-                        // the device's own copy needs no token
-                        bookCoverBackdropRequest(context, accessToken = "", cover)
+                        bookCoverBackdropRequest(context, cover)
                             .newBuilder()
                             .data(cover.url)
                             .networkCachePolicy(CachePolicy.DISABLED)

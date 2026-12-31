@@ -21,6 +21,15 @@ data class AudiobookDetail(
     /** When the server last changed the book these details are of (epoch ms, the server's clock); null if unknown. */
     val updatedAtMillis: Long? = null,
 ) {
+    /** The book's length as the server gives it, or as its tracks add up to; null when neither says. */
+    val totalSeconds: Double?
+        get() =
+            audiobook.durationInSeconds?.takeIf { it > 0 }?.toDouble()
+                ?: tracks
+                    .lastOrNull()
+                    ?.let { (it.startOffsetInSeconds + it.durationInSeconds).toDouble() }
+                    ?.takeIf { it > 0 }
+
     /** Whether these are the details of the book as [catalogCopy] dates it, so the server has nothing newer. */
     fun isCurrentFor(catalogCopy: Audiobook?): Boolean =
         updatedAtMillis != null && updatedAtMillis == catalogCopy?.updatedAtMillis

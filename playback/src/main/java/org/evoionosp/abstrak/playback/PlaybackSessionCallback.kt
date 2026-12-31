@@ -19,6 +19,11 @@ import com.google.common.util.concurrent.MoreExecutors
 import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkResult
 import timber.log.Timber
@@ -118,23 +123,36 @@ internal class PlaybackSessionCallback(
             Timber.i("The last book, asked for by %s for its resumption controls", from)
         }
         val result = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
-        if (isForPlayback) mediaButtonStart?.onResumptionStarted()
-        scope.launch {
-            var resumed = false
-            try {
-                val playlist = resumeLastBook(isForPlayback)
-                if (playlist == null) Timber.i("No last book to resume for %s", from)
-                resumed = playlist != null
-                result.set(playlist ?: NOTHING_TO_RESUME)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.w(e, "Resuming playback for %s failed", from)
-            } finally {
-                result.set(NOTHING_TO_RESUME)
-                if (isForPlayback) mediaButtonStart?.onResumptionFinished(resumed)
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                var resumed = false
+                try {
+                    val playlist = resumeLastBook(isForPlayback)
+                    currentCoroutineContext().ensureActive()
+                    if (playlist == null) Timber.i("No last book to resume for %s", from)
+                    resumed = playlist?.mediaItems?.isNotEmpty() == true
+                    result.set(playlist ?: NOTHING_TO_RESUME)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.w(e, "Resuming playback for %s failed", from)
+                } finally {
+                    result.set(NOTHING_TO_RESUME)
+                    if (isForPlayback) mediaButtonStart?.onResumptionFinished(coroutineContext.job, resumed)
+                }
             }
+        val deadline =
+            scope.launch {
+                delay(MediaButtonStart.RESUMPTION_BUDGET_MILLIS)
+                job.cancel()
+                result.set(NOTHING_TO_RESUME)
+            }
+        job.invokeOnCompletion {
+            deadline.cancel()
+            result.set(NOTHING_TO_RESUME)
         }
+        if (isForPlayback) mediaButtonStart?.onResumptionStarted(job)
+        job.start()
         return result
     }
 

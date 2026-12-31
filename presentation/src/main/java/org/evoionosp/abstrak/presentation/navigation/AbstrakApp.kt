@@ -7,9 +7,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -21,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
@@ -31,8 +28,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
+import org.evoionosp.abstrak.presentation.bookdetails.BOOK_DETAILS_ARG_AUDIOBOOK_ID
 import org.evoionosp.abstrak.presentation.bookdetails.rememberBookDetailsOpener
-import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.AbstrakSnackbar
 import org.evoionosp.abstrak.presentation.permissions.LocalNetworkPermissionEffect
 import org.evoionosp.abstrak.presentation.permissions.LocalNetworkPermissionViewModel
 import org.evoionosp.abstrak.presentation.permissions.RequestNotificationPermissionEffect
@@ -50,7 +47,6 @@ import org.evoionosp.abstrak.presentation.splash.StartupState
 import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailabilityViewModel
 import org.evoionosp.abstrak.presentation.ui.catalog.LocalCatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.image.CoverReloads
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.image.LocalCoverReloads
 import org.evoionosp.abstrak.presentation.ui.message.LocalSnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.ShowSnackbarMessages
@@ -79,7 +75,7 @@ fun AbstrakApp(
 
             StartupState.SignedOut -> AppRoute.Auth
 
-            is StartupState.Ready -> AppRoute.Home
+            StartupState.Ready -> AppRoute.Home
 
             is StartupState.CatalogLoadError -> AppRoute.CatalogError
         }
@@ -128,16 +124,13 @@ fun AbstrakApp(
                     navController.navigate(bookDetailsRoute(book.libraryId, book.id))
                 }
             }
-        val ready = splashState.startup as? StartupState.Ready
-        val accessToken = ready?.session?.accessToken.orEmpty()
         // after the launch's local network ask: Android shows one permission dialog at a time
-        if (ready != null && localNetworkAskSettled) {
+        if (splashState.startup == StartupState.Ready && localNetworkAskSettled) {
             RequestNotificationPermissionEffect()
         }
         val catalogAvailability by catalogAvailabilityViewModel.availability.collectAsStateWithLifecycle()
         CompositionLocalProvider(
             LocalSnackbarController provides snackbarController,
-            LocalAccessToken provides accessToken,
             LocalCoverReloads provides coverReloads,
             LocalCatalogAvailability provides catalogAvailability,
         ) {
@@ -211,20 +204,15 @@ fun AbstrakApp(
                     },
                 )
                 val navigationBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                SnackbarHost(
+                AppSnackbarHost(
                     hostState = snackbarHostState,
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(
-                                bottom =
-                                    when {
-                                        playingAudiobook == null -> bottomInsetDp
-                                        isNowPlayingExpanded -> navigationBarHeight
-                                        else -> bottomInsetDp + miniHeight + MINI_BOTTOM_GAP
-                                    },
-                            ),
-                    snackbar = { AbstrakSnackbar(it) },
+                    bottomInset =
+                        when {
+                            playingAudiobook == null -> bottomInsetDp
+                            isNowPlayingExpanded -> navigationBarHeight
+                            else -> bottomInsetDp + miniHeight + MINI_BOTTOM_GAP
+                        },
+                    overMiniPlayer = playingAudiobook != null && !isNowPlayingExpanded,
                 )
             }
         }

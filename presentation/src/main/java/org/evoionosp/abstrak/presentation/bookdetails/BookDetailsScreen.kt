@@ -107,6 +107,7 @@ internal fun BookDetailsScreen(
     miniTrailPadding: Dp = 0.dp,
     themeFromCover: Boolean = true,
     openSheet: BookSheet = BookSheet.NONE,
+    chapterSnackbar: SnackbarHostState = remember { SnackbarHostState() },
     bookmarkSnackbar: SnackbarHostState = remember { SnackbarHostState() },
     overlays: @Composable () -> Unit = {},
 ) {
@@ -152,6 +153,7 @@ internal fun BookDetailsScreen(
                 BookDetailsSheets(
                     openSheet = openSheet,
                     state = state,
+                    chapterSnackbar = chapterSnackbar,
                     bookmarkSnackbar = bookmarkSnackbar,
                     onAction = onAction,
                 )

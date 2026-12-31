@@ -1,14 +1,20 @@
 package org.evoionosp.abstrak.presentation.ui.chapter
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.AbstrakSnackbarVisuals
+import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
 import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadAction
 import org.evoionosp.abstrak.presentation.ui.download.DownloadButtonStatus
 import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
@@ -33,6 +39,8 @@ class ChaptersSheetUiTest {
             AudiobookChapter("The Farmer and The Stork", 200, 300),
         )
 
+    private val snackbar = SnackbarHostState()
+
     private fun show(
         currentChapterIndex: Int = 1,
         chapterList: List<AudiobookChapter> = chapters,
@@ -54,6 +62,7 @@ class ChaptersSheetUiTest {
                 onChapterClick = { events += it },
                 onDownloadAction = { events += it },
                 onDismiss = {},
+                snackbarHostState = snackbar,
             )
         }
         composeRule.waitForIdle()
@@ -101,6 +110,15 @@ class ChaptersSheetUiTest {
         show(currentChapterIndex = 30, chapterList = many, downloads = emptyList())
         composeRule.onNodeWithText("Fable number 29").assertIsDisplayed()
         composeRule.onNodeWithText("Fable number 0").assertDoesNotExist()
+    }
+
+    @Test
+    fun `what a chapter's download says shows in the sheet, over the chapters`() {
+        show()
+        val visuals = AbstrakSnackbarVisuals("Download failed", SnackbarType.ERROR)
+        CoroutineScope(Dispatchers.Main).launch { snackbar.showSnackbar(visuals) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Download failed").assertIsDisplayed()
     }
 
     @Test

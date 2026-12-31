@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.evoionosp.abstrak.domain.connection.model.ServerRequestHeader
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.dialog.ConfirmDialog
+import org.evoionosp.abstrak.presentation.designsystem.component.header.CollapsingTitleScaffold
 import org.evoionosp.abstrak.presentation.designsystem.component.list.ListGroup
 import org.evoionosp.abstrak.presentation.designsystem.component.list.NavigationListItem
 import org.evoionosp.abstrak.presentation.settings.components.HeadersGroup
@@ -145,7 +146,7 @@ fun ServerConnectionScreen(
     modifier: Modifier = Modifier,
     miniTrailPadding: Dp = 0.dp,
 ) {
-    SettingsScaffold(
+    CollapsingTitleScaffold(
         title = stringResource(R.string.preferences_server_connection),
         onBack = onBackClick,
         modifier = modifier,

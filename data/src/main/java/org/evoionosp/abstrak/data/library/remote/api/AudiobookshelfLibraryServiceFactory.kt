@@ -2,29 +2,15 @@ package org.evoionosp.abstrak.data.library.remote.api
 import javax.inject.Inject
 import javax.inject.Singleton
 import org.evoionosp.abstrak.data.network.ManagedOkHttpClients
-import org.evoionosp.abstrak.data.network.UrlUtils
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
+import org.evoionosp.abstrak.data.network.RetrofitServices
 
 @Singleton
 class AudiobookshelfLibraryServiceFactory
     @Inject
     constructor(
-        private val httpClients: ManagedOkHttpClients,
+        httpClients: ManagedOkHttpClients,
     ) {
-        private val serviceCache = mutableMapOf<String, AudiobookshelfLibraryApiService>()
+        private val services = RetrofitServices(AudiobookshelfLibraryApiService::class.java, httpClients.apiCallFactory)
 
-        @Synchronized
-        fun create(baseUrl: String): AudiobookshelfLibraryApiService {
-            val normalizedBaseUrl = UrlUtils.normalizeBaseUrl(baseUrl)
-            return serviceCache.getOrPut(normalizedBaseUrl) {
-                Retrofit
-                    .Builder()
-                    .baseUrl(normalizedBaseUrl)
-                    .callFactory(httpClients.apiCallFactory)
-                    .addConverterFactory(GsonConverterFactory.create())
-                    .build()
-                    .create(AudiobookshelfLibraryApiService::class.java)
-            }
-        }
+        fun create(baseUrl: String): AudiobookshelfLibraryApiService = services.forServer(baseUrl)
     }

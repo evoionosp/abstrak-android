@@ -122,7 +122,7 @@ fun rememberAndroidWouldAsk(): () -> Boolean {
 }
 
 /** Forgets Android's "won't ask", kept from before, now that it would ask again ([rememberAndroidWouldAsk]). */
-suspend fun LocalNetworkAccess.forgetStaleWontAsk() {
+internal suspend fun LocalNetworkAccess.forgetStaleWontAsk() {
     if (!androidWontAsk.first()) return
     Timber.i("Android would ask for local network access again: its earlier answer is forgotten")
     setAndroidWontAsk(false)

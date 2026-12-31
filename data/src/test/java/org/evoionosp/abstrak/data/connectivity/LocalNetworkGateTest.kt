@@ -1,7 +1,11 @@
 package org.evoionosp.abstrak.data.connectivity
 import android.util.Log
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.evoionosp.abstrak.data.test.CapturingTree
 import org.evoionosp.abstrak.data.test.localNetworkGate
@@ -121,6 +125,27 @@ class LocalNetworkGateTest {
             gate.setAndroidWontAsk(true)
             gate.setAndroidWontAsk(false)
             assertFalse(localNetworkGate(granted = { granted }, store = store).androidWontAsk.first())
+        }
+
+    @Test
+    fun `answers that can't be read or forgotten are warnings, and count as none`() =
+        runBlocking {
+            val failing =
+                object : DataStore<Preferences> {
+                    override val data = flow<Preferences> { throw IOException("disk") }
+
+                    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
+                        throw IOException("disk")
+                }
+            val gate = localNetworkGate(granted = { granted }, store = failing)
+            assertFalse(gate.androidWontAsk.first())
+            granted = true
+            gate.recheck()
+            assertTrue(gate.granted.value)
+            assertEquals(
+                listOf("Reading Android's local network answers failed", "Forgetting Android's local network answers failed"),
+                logged.entries.filter { it.priority == Log.WARN }.map { it.message.lines().first() },
+            )
         }
 
     /** The gate forgets Android's answers in the background once access is granted: waits for [forgotten], 5 s at most. */

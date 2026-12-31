@@ -37,6 +37,18 @@ internal fun formatCount(
         .apply { minimumIntegerDigits = minimumDigits }
         .format(count)
 
+/** [amount] as [locale] writes it, to one decimal. */
+internal fun formatTenths(
+    amount: Double,
+    locale: Locale,
+): String =
+    NumberFormat
+        .getNumberInstance(locale)
+        .apply {
+            minimumFractionDigits = 1
+            maximumFractionDigits = 1
+        }.format(amount)
+
 private fun Long.toQuantity(): Int = coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
 private const val MINUTES_PER_HOUR = 60L

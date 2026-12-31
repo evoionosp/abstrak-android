@@ -32,15 +32,14 @@ import org.evoionosp.abstrak.presentation.player.PlayerAction
 
 private val SLEEP_PRESETS = listOf(15, 30, 45, 60, 90)
 private const val PRESET_SNAP_THRESHOLD_MINUTES = 2f
+private const val MILLIS_PER_MINUTE = 60_000L
 
-internal fun formatSleepDuration(minutes: Int): String = "$minutes:00"
+internal fun formatSleepDuration(minutes: Int): String = formatSleepRemaining(minutes * MILLIS_PER_MINUTE)
 
 internal fun formatSleepRemaining(remainingMs: Long): String {
     val totalSeconds = (remainingMs.coerceAtLeast(0) + 999) / 1000
     return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
-
-internal fun formatSleepPreset(minutes: Int): String = "${minutes}m"
 
 internal fun snapSleepMinutes(raw: Float): Int {
     val nearestPreset = SLEEP_PRESETS.minBy { abs(it - raw) }
@@ -90,6 +89,7 @@ internal fun SleepSheet(
                 contentPadding = PaddingValues(0.dp),
             )
         }
+        val presetLabels = SLEEP_PRESETS.associateWith { stringResource(R.string.now_playing_sleep_minutes, it) }
         val timerPicker: @Composable (Modifier) -> Unit = { modifier ->
             ValuePicker(
                 valueLabel = sleepHeadline(sleepTimer, sleepRemainingMs, minutes),
@@ -103,7 +103,7 @@ internal fun SleepSheet(
                     minutes = preset
                     onAction(PlayerAction.SaveSleepTimerMinutes(preset))
                 },
-                presetLabel = { formatSleepPreset(it) },
+                presetLabel = presetLabels::getValue,
                 modifier = modifier,
                 onValueChangeFinished = { onAction(PlayerAction.SaveSleepTimerMinutes(minutes)) },
                 enabled = timerControlsEnabled,

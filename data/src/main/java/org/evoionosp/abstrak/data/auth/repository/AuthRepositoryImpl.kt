@@ -9,7 +9,9 @@ import kotlinx.coroutines.withContext
 import org.evoionosp.abstrak.data.auth.remote.api.LoginServiceFactory
 import org.evoionosp.abstrak.data.auth.remote.dto.LoginRequestDto
 import org.evoionosp.abstrak.data.auth.remote.mapper.toDomain
+import org.evoionosp.abstrak.data.diagnostics.causeClasses
 import org.evoionosp.abstrak.data.network.LocalNetworkAccessException
+import org.evoionosp.abstrak.data.network.meansUnreachable
 import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.auth.repository.AuthRepository
@@ -53,15 +55,15 @@ class AuthRepositoryImpl
                         code = exception.code(),
                     )
                 } catch (exception: IllegalArgumentException) {
-                    Timber.w(exception, "Signing in failed: the server address is invalid")
+                    Timber.w("Signing in failed: the server address is invalid (%s)", exception.causeClasses())
                     LoginResult.Failure(error = AuthError.INVALID_BASE_URL)
                 } catch (exception: IOException) {
                     // online, the server refused the sign-in's connection or didn't answer in time
                     if (connectivityObserver.isConnected() && exception !is LocalNetworkAccessException) {
-                        Timber.d(exception, "Signing in failed: the server didn't answer")
+                        Timber.d("Signing in failed: the server didn't answer (%s)", exception.causeClasses())
                         LoginResult.Failure(error = AuthError.SERVER_UNREACHABLE)
                     } else {
-                        Timber.d(exception, "Signing in failed: no connection")
+                        Timber.d("Signing in failed: no connection (%s)", exception.causeClasses())
                         LoginResult.Failure(error = AuthError.NETWORK)
                     }
                 } catch (exception: CancellationException) {
@@ -91,11 +93,21 @@ class AuthRepositoryImpl
                         code = exception.code(),
                     )
                 } catch (exception: IllegalArgumentException) {
-                    Timber.e(exception, "Refreshing the session failed: the server address is invalid")
+                    Timber.e(
+                        "Refreshing the session failed: the server address is invalid (%s)",
+                        exception.causeClasses(),
+                    )
                     LoginResult.Failure(error = AuthError.INVALID_BASE_URL)
                 } catch (exception: IOException) {
-                    Timber.d(exception, "Refreshing the session failed: no connection")
-                    LoginResult.Failure(error = AuthError.NETWORK)
+                    Timber.d("Refreshing the session failed: no connection (%s)", exception.causeClasses())
+                    LoginResult.Failure(
+                        error =
+                            if (exception.meansUnreachable(isCanceled = false) && connectivityObserver.isConnected()) {
+                                AuthError.SERVER_UNREACHABLE
+                            } else {
+                                AuthError.NETWORK
+                            },
+                    )
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {

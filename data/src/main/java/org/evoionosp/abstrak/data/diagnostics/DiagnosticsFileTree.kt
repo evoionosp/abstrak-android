@@ -25,7 +25,11 @@ class DiagnosticsFileTree(
     ) {
         try {
             val time = DIAGNOSTICS_TIME.format(ZonedDateTime.now(clock))
-            log.append("$time ${level(priority)} ${tag ?: callerTag()}: ${LogSanitizer.sanitize(message)}")
+            log.append(
+                "$time ${level(
+                    priority,
+                )} ${LogSanitizer.sanitize(tag ?: callerTag())}: ${LogSanitizer.sanitizeTimberMessage(message, t)}",
+            )
         } catch (_: Exception) {
             // logging never takes the app down
         }

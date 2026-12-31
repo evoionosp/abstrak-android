@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.data.diagnostics
 import android.content.Context
+import android.net.Uri
 import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -29,24 +30,10 @@ class DiagnosticsRepositoryImpl
     ) : DiagnosticsRepository {
         override val environment: AppEnvironment by lazy { context.readAppEnvironment() }
 
-        /** Only the newest report is kept: writing one deletes those before it. */
         override suspend fun writeReport(): String? =
             withContext(ioDispatcher) {
                 try {
-                    val now = ZonedDateTime.now(clock)
-                    val report =
-                        diagnosticsReport(
-                            environment = environment,
-                            writtenAt = now,
-                            crashes = CrashRecorder.recordedCrashes(files.crashes),
-                            exits = AppExitRecorder.recordedExits(files.exits),
-                            log = log.read(),
-                        )
-                    files.reports.mkdirs()
-                    files.reports.listFiles()?.forEach { it.delete() }
-                    val file = File(files.reports, "abstrak-diagnostics-${FILE_STAMP.format(now)}.txt")
-                    file.writeText(report)
-                    FileProvider.getUriForFile(context, diagnosticsAuthority(context), file).toString()
+                    uriOf(newReport())
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -54,6 +41,50 @@ class DiagnosticsRepositoryImpl
                     null
                 }
             }
+
+        override fun reportFileName(): String = fileName(ZonedDateTime.now(clock))
+
+        override suspend fun saveReport(uri: String): String? =
+            withContext(ioDispatcher) {
+                try {
+                    val report = newReport()
+                    // truncated: the user can pick a file that's already there, and a longer one
+                    checkNotNull(context.contentResolver.openOutputStream(Uri.parse(uri), "wt"))
+                        .use { document -> report.inputStream().use { it.copyTo(document) } }
+                    uriOf(report)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // its message can name the user's folders
+                    Timber.w("Saving the diagnostics report failed: %s", e.causeClasses())
+                    null
+                }
+            }
+
+        /** Keeps only the report before it, which an app it was opened or shared with may still be reading. */
+        private fun newReport(): File {
+            val now = ZonedDateTime.now(clock)
+            val report =
+                diagnosticsReport(
+                    environment = environment,
+                    writtenAt = now,
+                    crashes = CrashRecorder.recordedCrashes(files.crashes),
+                    exits = AppExitRecorder.recordedExits(files.exits),
+                    log = log.read(),
+                )
+            files.reports.mkdirs()
+            files.reports
+                .listFiles()
+                ?.sortedBy { it.lastModified() }
+                ?.dropLast(1)
+                ?.forEach { it.delete() }
+            return File(files.reports, fileName(now)).apply { writeText(report) }
+        }
+
+        private fun uriOf(report: File): String =
+            FileProvider.getUriForFile(context, diagnosticsAuthority(context), report).toString()
+
+        private fun fileName(now: ZonedDateTime): String = "abstrak-diagnostics-${FILE_STAMP.format(now)}.log"
 
         private companion object {
             val FILE_STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.ROOT)

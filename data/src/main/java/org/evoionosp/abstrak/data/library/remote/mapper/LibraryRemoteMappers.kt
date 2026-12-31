@@ -9,14 +9,13 @@ import org.evoionosp.abstrak.data.library.remote.dto.LibraryDto
 import org.evoionosp.abstrak.data.library.remote.dto.LibraryItemDto
 import org.evoionosp.abstrak.data.library.remote.dto.LibraryItemMetadataDto
 import org.evoionosp.abstrak.data.network.UrlUtils
-import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 
 internal fun LibraryDto.toEntity(isSelected: Boolean): LibraryEntity? {
     val idValue = id.orEmpty()
     if (idValue.isBlank()) return null
     return LibraryEntity(
         id = idValue,
-        name = name.orEmpty().ifBlank { "Library" },
+        name = name.orEmptyIfBlank(),
         displayOrder = displayOrder ?: Int.MAX_VALUE,
         isSelected = isSelected,
     )
@@ -34,8 +33,8 @@ internal fun LibraryItemDto.toEntity(
     val idValue = id.orEmpty()
     if (idValue.isBlank()) return null
     val metadata = media?.metadata
-    val titleValue = metadata?.title.orEmpty().ifBlank { "Untitled" }
-    val authorValue = metadata?.displayAuthorName().orEmpty().ifBlank { Audiobook.UNKNOWN_AUTHOR }
+    val titleValue = metadata?.title.orEmptyIfBlank()
+    val authorValue = metadata?.displayAuthorName().orEmptyIfBlank()
     val normalizedBaseUrl = UrlUtils.normalizeBaseUrl(baseUrl)
     // keyed on when the server last changed the book, as Audiobookshelf's web client keys it: new cover, new address
     val coverUrl =
@@ -121,6 +120,9 @@ private fun LibraryItemMetadataDto.narratorList(): List<String> =
         .filter { it.isNotEmpty() }
         .distinct()
 
+/** A name the server doesn't have is stored empty, never as words of the app's: `ShownNames` has what to show instead. */
+private fun String?.orEmptyIfBlank(): String = this?.takeIf { it.isNotBlank() }.orEmpty()
+
 private val SERIES_WITH_SEQUENCE = Regex("""^(.*\S)\s+#(\S+)$""")
 
 /** The first series' name and number in it ("7"), from the expanded series or else "Name #7". */
@@ -151,7 +153,7 @@ internal fun LibraryItemDto.toChapterEntities(audiobookId: String): List<Audiobo
             AudiobookChapterEntity(
                 audiobookId = audiobookId,
                 chapterIndex = index,
-                title = chapter.title.orEmpty().ifBlank { "Chapter ${index + 1}" },
+                title = chapter.title.orEmptyIfBlank(),
                 startInSeconds = chapter.startInSeconds?.toLong() ?: 0L,
                 endInSeconds = chapter.endInSeconds?.toLong(),
             )
@@ -174,7 +176,7 @@ internal fun LibraryItemDto.toTrackEntities(
                 trackIndex = trackIndex,
                 startOffsetInSeconds = track.startOffsetInSeconds?.toLong() ?: 0L,
                 durationInSeconds = track.durationInSeconds?.toLong() ?: 0L,
-                title = track.title.orEmpty().ifBlank { "Track ${fallbackIndex + 1}" },
+                title = track.title.orEmptyIfBlank(),
                 remoteUrl = normalizedBaseUrl + track.contentUrl.orEmpty().removePrefix("/"),
                 mimeType = track.mimeType,
             )

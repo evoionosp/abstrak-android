@@ -135,6 +135,8 @@ class PreferencesScreenTest {
         assertTrue(about > search)
         assertTrue(topOf(version) > about)
         composeRule.onNodeWithText(string(R.string.preferences_about_copyright)).assertExists()
+        // both with an icon before them
+        assertEquals(startOf(string(R.string.preferences_report_bug)), startOf(version), 0f)
     }
 
     private fun show(state: PreferencesUiState?) {
@@ -151,6 +153,13 @@ class PreferencesScreenTest {
             .onNodeWithText(text)
             .fetchSemanticsNode()
             .boundsInRoot.top
+
+    /** Where the text itself starts, not its row. */
+    private fun startOf(text: String): Float =
+        composeRule
+            .onNodeWithText(text, useUnmergedTree = true)
+            .fetchSemanticsNode()
+            .boundsInRoot.left
 
     private fun string(id: Int): String = composeRule.activity.getString(id)
 }

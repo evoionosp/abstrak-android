@@ -4,7 +4,9 @@ import dagger.Lazy
 import io.mockk.every
 import io.mockk.mockk
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.Request
@@ -15,6 +17,7 @@ import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServic
 import org.evoionosp.abstrak.data.library.repository.LibraryRepositoryImpl
 import org.evoionosp.abstrak.data.server.remote.api.ServerCheckServiceFactory
 import org.evoionosp.abstrak.data.server.repository.ServerRepositoryImpl
+import org.evoionosp.abstrak.data.test.DownloadTestSessions
 import org.evoionosp.abstrak.data.test.FakeConnectionSettingsStore
 import org.evoionosp.abstrak.data.test.FakeConnectivityObserver
 import org.evoionosp.abstrak.data.test.MockWebServerRule
@@ -22,6 +25,7 @@ import org.evoionosp.abstrak.data.test.TestDatabase
 import org.evoionosp.abstrak.data.test.localNetworkGate
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.library.model.LibraryListRefresh
 import org.evoionosp.abstrak.domain.server.model.ServerCheckResult
 import org.evoionosp.abstrak.domain.server.model.ServerError
 import org.evoionosp.abstrak.domain.session.SessionOwnership
@@ -52,7 +56,7 @@ class LocalNetworkAccessTest {
     private var granted = false
     private var serverAddress = "192.168.1.10"
     private val gate = localNetworkGate(granted = { granted }, serverAddress = { serverAddress })
-    private val reachability = ServerReachabilityTracker(FakeConnectivityObserver(), Dispatchers.Unconfined) { 0L }
+    private val reachability = ServerReachabilityTracker(FakeConnectivityObserver(), CoroutineScope(Dispatchers.Unconfined)) { 0L }
     private lateinit var database: AbstrakDatabase
     private lateinit var clients: ManagedOkHttpClients
     private lateinit var libraries: LibraryRepositoryImpl
@@ -75,7 +79,9 @@ class LocalNetworkAccessTest {
                 context = mockk<Context>(),
                 connectionSettingsStore = FakeConnectionSettingsStore(),
                 tokenAuthenticator = Lazy { mockk<TokenAuthenticator>() },
+                sessionStore = DownloadTestSessions(),
                 offlineModeState = mockk<OfflineModeState> { every { awaitIsEnabled() } returns false },
+                applicationScope = CoroutineScope(SupervisorJob()),
                 ioDispatcher = Dispatchers.Unconfined,
                 reachability = reachability,
                 limits = ServerCallLimits(),
@@ -100,7 +106,6 @@ class LocalNetworkAccessTest {
                 audiobookDao = database.audiobookDao(),
                 audiobookDetailDao = database.audiobookDetailDao(),
                 bookProgressDao = database.bookProgressDao(),
-                pendingProgressDao = database.pendingProgressDao(),
                 syncStateDao = database.librarySyncStateDao(),
                 serviceFactory = services,
                 connectivityObserver = FakeConnectivityObserver(),
@@ -147,7 +152,10 @@ class LocalNetworkAccessTest {
         )
         granted = true
         serverRule.enqueueJson(200, LIBRARIES)
-        assertEquals(DomainResult.Success(Unit), timed { libraries.refreshLibraries(serverByName.toString(), "token") }.first)
+        assertEquals(
+            DomainResult.Success(LibraryListRefresh.Ready),
+            timed { libraries.refreshLibraries(serverByName.toString(), "token") }.first,
+        )
         assertEquals(1, serverRule.server.requestCount)
         assertFalse(gate.refusing.value)
         assertTrue(gate.granted.value)
@@ -157,7 +165,10 @@ class LocalNetworkAccessTest {
     fun `a server that isn't on the local network is reached without access`() {
         serverAddress = "203.0.113.7"
         serverRule.enqueueJson(200, LIBRARIES)
-        assertEquals(DomainResult.Success(Unit), timed { libraries.refreshLibraries(serverByName.toString(), "token") }.first)
+        assertEquals(
+            DomainResult.Success(LibraryListRefresh.Ready),
+            timed { libraries.refreshLibraries(serverByName.toString(), "token") }.first,
+        )
         assertEquals(1, serverRule.server.requestCount)
         assertFalse(gate.refusing.value)
     }

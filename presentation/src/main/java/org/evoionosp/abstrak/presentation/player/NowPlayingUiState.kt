@@ -1,4 +1,5 @@
 package org.evoionosp.abstrak.presentation.player
+import androidx.compose.runtime.Composable
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
@@ -8,6 +9,7 @@ import org.evoionosp.abstrak.playback.SleepTimerState
 import org.evoionosp.abstrak.presentation.ui.book.PlayFrom
 import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadTarget
 import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
+import org.evoionosp.abstrak.presentation.ui.names.shownNames
 
 data class NowPlayingUiState(
     val playback: PlaybackState = PlaybackState(),
@@ -15,7 +17,6 @@ data class NowPlayingUiState(
     val chapters: List<AudiobookChapter> = emptyList(),
     val currentChapterIndex: Int = -1,
     val bookProgress: Float = 0f,
-    val chapterTitle: String? = null,
     val sleepFooter: SleepFooter = SleepFooter.Off,
     val endOfChapterAvailable: Boolean = false,
     val chapterTimeLeftMs: Long? = null,
@@ -33,7 +34,14 @@ data class NowPlayingUiState(
     val pendingPlayFrom: PlayFrom? = null,
     /** What the device has of the book in the player is read: its chapters, its bookmarks and the settings drawn here. */
     val isLoaded: Boolean = false,
-)
+) {
+    val currentChapter: AudiobookChapter? get() = chapters.getOrNull(currentChapterIndex)
+}
+
+/** What the chapter the book is in is called; null when it's in none. */
+@Composable
+internal fun NowPlayingUiState.chapterTitle(): String? =
+    currentChapter?.let { shownNames().chapter(it.title, currentChapterIndex) }
 
 data class PlayerPreferences(
     val showBookProgress: Boolean = false,
@@ -78,7 +86,6 @@ internal fun nowPlayingUiState(
         currentChapterIndex = chapterIndex,
         bookProgress =
             if (totalSeconds > 0) (positionSeconds / totalSeconds).toFloat().coerceIn(0f, 1f) else 0f,
-        chapterTitle = chapters.getOrNull(chapterIndex)?.title,
         sleepFooter = sleepFooter(playback.sleepTimer, playback.sleepRemainingMs),
         endOfChapterAvailable = chapterEndSeconds != null,
         chapterTimeLeftMs = chapterEndSeconds?.let { ((it - positionSeconds) * 1000 / speed).toLong() },

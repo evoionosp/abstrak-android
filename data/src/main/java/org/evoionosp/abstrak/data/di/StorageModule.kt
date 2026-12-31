@@ -28,7 +28,8 @@ object StorageModule {
     @Singleton
     fun provideSessionStore(
         @ApplicationContext context: Context,
-    ): SessionStore = SessionDataStore(SessionPreferences.create(context))
+        @Named("io") ioDispatcher: CoroutineDispatcher,
+    ): SessionStore = SessionDataStore(SessionPreferences.create(context), ioDispatcher)
 
     @Provides
     fun provideSessionOwnership(coordinator: SessionRefreshCoordinator): SessionOwnership = coordinator
@@ -51,5 +52,6 @@ object StorageModule {
     @Singleton
     fun provideConnectionSettingsStore(
         @ApplicationContext context: Context,
-    ): ConnectionSettingsStore = ConnectionSettingsDataStore(ConnectionPreferences.create(context))
+        @Named("io") ioDispatcher: CoroutineDispatcher,
+    ): ConnectionSettingsStore = ConnectionSettingsDataStore(ConnectionPreferences.create(context), ioDispatcher)
 }

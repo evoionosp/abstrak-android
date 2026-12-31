@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import org.evoionosp.abstrak.presentation.R
+import org.evoionosp.abstrak.presentation.ui.message.ShownErrors
 
 @Composable
 internal fun rememberClientCertificatePicker(onPicked: (String) -> Unit): (currentAlias: String?) -> Unit {
@@ -22,6 +23,7 @@ internal fun rememberClientCertificatePicker(onPicked: (String) -> Unit): (curre
                         currentOnPicked(alias)
                     } else {
                         host.runOnUiThread {
+                            ShownErrors.warning("NO_CERTIFICATE_CHOSEN", "Client certificate")
                             Toast
                                 .makeText(
                                     host,

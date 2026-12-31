@@ -1,9 +1,12 @@
 package org.evoionosp.abstrak.domain.session.usecase
 import app.cash.turbine.test
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.audiobook.model.LastBook
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
@@ -17,13 +20,18 @@ import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.LogoutStep
 import org.evoionosp.abstrak.domain.session.LogoutStepFailure
 import org.evoionosp.abstrak.domain.session.PlayerLogoutHandler
+import org.evoionosp.abstrak.domain.session.SessionChangeLock
 import org.evoionosp.abstrak.domain.session.SessionStore
+import org.evoionosp.abstrak.domain.stats.sync.PendingListeningFlusher
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
+import org.evoionosp.abstrak.domain.testing.FakeListeningSessionStore
+import org.evoionosp.abstrak.domain.testing.FakeListeningSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakePendingProgressStore
 import org.evoionosp.abstrak.domain.testing.FakeProgressSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
+import org.evoionosp.abstrak.domain.testing.testListeningSession
 import org.evoionosp.abstrak.domain.testing.testSaveSessionUseCase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -66,7 +74,7 @@ class SessionUseCasesTest {
         runTest {
             val lastBook = FakeLastBookStore(lastBookOf(session))
             val result = logoutUseCase(FakeSessionStore(session), lastBook)()
-            assertTrue(result.isFullyClean)
+            assertEquals(emptyList<LogoutStepFailure>(), result.failures)
             assertNull(lastBook.lastBook)
         }
 
@@ -126,7 +134,7 @@ class SessionUseCasesTest {
         }
 
     @Test
-    fun `signing back in sends the progress and bookmarks kept through the expired session at once`() =
+    fun `signing back in sends the progress, bookmarks and listening kept through the expired session at once`() =
         runTest {
             val store = FakeSessionStore(session)
             store.clearSession()
@@ -134,15 +142,20 @@ class SessionUseCasesTest {
             val progressScheduler = FakeProgressSyncScheduler()
             val bookmarks = FakeBookmarkRepository().apply { pendingChanges = true }
             val bookmarkScheduler = FakeBookmarkSyncScheduler()
+            val listening = FakeListeningSessionStore().apply { put(testListeningSession()) }
+            val listeningScheduler = FakeListeningSyncScheduler()
             testSaveSessionUseCase(
                 store,
                 pendingProgressStore = queue,
                 progressSyncScheduler = progressScheduler,
                 bookmarkRepository = bookmarks,
                 bookmarkSyncScheduler = bookmarkScheduler,
+                listeningSessionStore = listening,
+                listeningSyncScheduler = listeningScheduler,
             )(session.copy(accessToken = "fresh-token"))
             assertEquals(1, progressScheduler.scheduleNowCount)
             assertEquals(1, bookmarkScheduler.scheduledNow)
+            assertEquals(1, listeningScheduler.scheduledNow)
         }
 
     @Test
@@ -177,6 +190,8 @@ class SessionUseCasesTest {
                 playerLogoutHandler = PlayerLogoutHandler { },
                 sessionStore = store,
                 pendingBookmarksFlusher = PendingBookmarksFlusher { },
+                pendingListeningFlusher = PendingListeningFlusher { },
+                sessionChangeLock = SessionChangeLock(),
                 clearAccountData =
                     ClearAccountDataUseCase(
                         DownloadStore { },
@@ -273,6 +288,96 @@ class SessionUseCasesTest {
             }
         }
 
+    @Test
+    fun `a same-account sign-in waits until logout finishes cleaning`() =
+        runTest {
+            signInWaitsForLogout(session.copy(accessToken = "new-access"))
+        }
+
+    @Test
+    fun `another account's sign-in waits until logout finishes cleaning`() =
+        runTest {
+            signInWaitsForLogout(session.copy(userId = "someone-else", accessToken = "new-access"))
+        }
+
+    @Test
+    fun `a same-account sign-in waits for an acknowledgement's check and removal`() =
+        runTest {
+            val backing = FakeSessionStore(session)
+            val events = mutableListOf<String>()
+            val store =
+                object : SessionStore by backing {
+                    override suspend fun saveSession(session: LoginSession): LoginSession {
+                        events += "publish"
+                        return backing.saveSession(session)
+                    }
+                }
+            val lock = AccountDataLock()
+            val checked = CompletableDeferred<Unit>()
+            val finish = CompletableDeferred<Unit>()
+            val acknowledgement =
+                launch {
+                    lock.withLock {
+                        assertEquals(session, store.session.first())
+                        checked.complete(Unit)
+                        finish.await()
+                        events += "remove"
+                    }
+                }
+            checked.await()
+            val save = testSaveSessionUseCase(store, accountDataLock = lock)
+            val signingIn = async { save(session.copy(accessToken = "new-access")) }
+            runCurrent()
+            assertTrue(!signingIn.isCompleted)
+            assertEquals(session, store.session.first())
+            finish.complete(Unit)
+            acknowledgement.join()
+            val saved = (signingIn.await() as SaveSessionResult.Saved).session
+            assertEquals(listOf("remove", "publish"), events)
+            assertEquals(saved, store.session.first())
+        }
+
+    private suspend fun TestScope.signInWaitsForLogout(nextSession: LoginSession) {
+        val store = FakeSessionStore(session)
+        val cleaning = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val events = mutableListOf<String>()
+        val sessionChanges = SessionChangeLock()
+        val logout =
+            LogoutUserUseCase(
+                playerLogoutHandler = PlayerLogoutHandler { },
+                sessionStore = store,
+                pendingBookmarksFlusher = PendingBookmarksFlusher { },
+                pendingListeningFlusher = PendingListeningFlusher { },
+                sessionChangeLock = sessionChanges,
+                clearAccountData =
+                    ClearAccountDataUseCase(
+                        DownloadStore {
+                            cleaning.complete(Unit)
+                            finish.await()
+                        },
+                        CoverArtCache { },
+                        LocalCatalogCleaner { events += "logout wipe" },
+                        AccountDataLock(),
+                        FakeLastBookStore(),
+                    ),
+            )
+        val signingOut = launch { logout() }
+        cleaning.await()
+        val save = testSaveSessionUseCase(store, catalogCleaner = { events += "sign-in wipe" }, sessionChangeLock = sessionChanges)
+        val signingIn = async { save(nextSession) }
+        runCurrent()
+        assertTrue(!signingIn.isCompleted)
+        assertNull(store.session.first())
+        assertEquals(emptyList<String>(), events)
+        finish.complete(Unit)
+        signingOut.join()
+        val saved = (signingIn.await() as SaveSessionResult.Saved).session
+        assertEquals(listOf("logout wipe", "sign-in wipe"), events)
+        assertEquals(saved, store.session.first())
+        assertEquals(nextSession.accountKey, store.dataOwner())
+    }
+
     private fun logoutUseCase(
         sessionStore: SessionStore,
         lastBookStore: LastBookStore = FakeLastBookStore(),
@@ -280,6 +385,8 @@ class SessionUseCasesTest {
         playerLogoutHandler = PlayerLogoutHandler { },
         sessionStore = sessionStore,
         pendingBookmarksFlusher = PendingBookmarksFlusher { },
+        pendingListeningFlusher = PendingListeningFlusher { },
+        sessionChangeLock = SessionChangeLock(),
         clearAccountData =
             ClearAccountDataUseCase(DownloadStore { }, CoverArtCache { }, LocalCatalogCleaner { }, AccountDataLock(), lastBookStore),
     )

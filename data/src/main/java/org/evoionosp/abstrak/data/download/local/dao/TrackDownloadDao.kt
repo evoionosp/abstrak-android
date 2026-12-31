@@ -29,7 +29,7 @@ interface TrackDownloadDao {
     @Transaction
     @Query(
         "SELECT * FROM audiobook_details WHERE audiobookId IN (SELECT audiobookId FROM track_downloads) " +
-            "ORDER BY title COLLATE NOCASE ASC, audiobookId ASC",
+            "ORDER BY title = '', title COLLATE NOCASE ASC, audiobookId ASC",
     )
     fun observeDownloadedBooks(): Flow<List<DownloadedBookRows>>
 
@@ -82,13 +82,14 @@ interface TrackDownloadDao {
     @Query(
         "UPDATE track_downloads SET status = 'DOWNLOADING', trackIno = :trackIno, updatedAtMillis = :updatedAtMillis " +
             "WHERE audiobookId = :audiobookId AND trackIndex = :trackIndex " +
-            "AND status IN ('QUEUED', 'DOWNLOADING')",
+            "AND status IN ('QUEUED', 'DOWNLOADING') AND (:wifiOnly IS NULL OR wifiOnly = :wifiOnly)",
     )
     suspend fun claimForDownload(
         audiobookId: String,
         trackIndex: Int,
         trackIno: String?,
         updatedAtMillis: Long,
+        wifiOnly: Boolean? = null,
     ): Int
 
     @Query(
@@ -171,25 +172,17 @@ interface TrackDownloadDao {
         "UPDATE track_downloads SET status = 'COMPLETED', bytesDownloaded = :bytesDownloaded, " +
             "totalBytes = :totalBytes, localPath = :localPath, updatedAtMillis = :updatedAtMillis " +
             "WHERE audiobookId = :audiobookId AND trackIndex = :trackIndex " +
-            "AND status IN ('DOWNLOADING', 'QUEUED')",
+            "AND status IN ('DOWNLOADING', 'QUEUED') AND trackIno IS :trackIno",
     )
     suspend fun markComplete(
         audiobookId: String,
         trackIndex: Int,
+        trackIno: String?,
         bytesDownloaded: Long,
         totalBytes: Long?,
         localPath: String,
         updatedAtMillis: Long,
     ): Int
-
-    @Query(
-        "UPDATE track_downloads SET status = 'FAILED', updatedAtMillis = :updatedAtMillis " +
-            "WHERE audiobookId = :audiobookId AND status IN ('QUEUED', 'DOWNLOADING')",
-    )
-    suspend fun failActive(
-        audiobookId: String,
-        updatedAtMillis: Long,
-    )
 
     @Query(
         "DELETE FROM track_downloads WHERE audiobookId = :audiobookId AND trackIndex = :trackIndex " +

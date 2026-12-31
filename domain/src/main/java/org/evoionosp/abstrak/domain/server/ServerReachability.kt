@@ -13,9 +13,9 @@ fun interface ServerReachability {
     /** Each time the server is in reach again after it was out of reach: it answered, or the network came back. */
     val backInReach: Flow<Unit> get() = emptyFlow()
 
-    /** Each answer from the server, whatever it says: it's in reach then. */
+    /** Non-cover answers, and a completed cover response that ends an outage or confirms the end of one. */
     val answers: Flow<Unit> get() = emptyFlow()
 
-    /** Each time a minute out of reach runs out with no answer from the server: it may be in reach again. */
+    /** Each time the outage's cover retry deadline passes without a non-cover answer or a completed cover response. */
     val outOfReachLapsed: Flow<Unit> get() = emptyFlow()
 }

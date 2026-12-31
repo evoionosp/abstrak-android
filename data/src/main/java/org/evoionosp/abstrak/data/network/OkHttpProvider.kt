@@ -51,7 +51,7 @@ object OkHttpProvider {
             val loggingInterceptor =
                 HttpLoggingInterceptor()
                     .apply {
-                        redactHeader("Authorization")
+                        redactHeader(AUTHORIZATION_HEADER)
                         redactHeader("x-refresh-token")
                         level = HttpLoggingInterceptor.Level.BASIC
                     }

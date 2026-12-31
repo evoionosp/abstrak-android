@@ -31,6 +31,7 @@ import org.evoionosp.abstrak.presentation.ui.catalog.CardSubtitle
 import org.evoionosp.abstrak.presentation.ui.catalog.LocalCatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.catalog.rememberReservedTitleLines
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
+import org.evoionosp.abstrak.presentation.ui.names.shownNames
 
 /** Home's sections, loading or loaded, one under the other: [HomeSectionsDefaults.SectionGap] apart. */
 @Composable
@@ -77,7 +78,9 @@ internal fun HorizontalBookRow(
     modifier: Modifier = Modifier,
 ) {
     val availability = LocalCatalogAvailability.current
-    val reservedTitleLines = rememberReservedTitleLines(audiobooks.map { it.title }, HomeSectionsDefaults.CardWidth)
+    val names = shownNames()
+    val reservedTitleLines =
+        rememberReservedTitleLines(audiobooks.map { names.title(it.title) }, HomeSectionsDefaults.CardWidth)
     val listState = rememberLazyListState()
     KeepFirstItemInView(listState, audiobooks.firstOrNull()?.id)
     LazyRow(
@@ -89,6 +92,7 @@ internal fun HorizontalBookRow(
         items(
             items = audiobooks,
             key = { it.id },
+            contentType = { "book" },
         ) { audiobook ->
             AudiobookGridCard(
                 audiobook = audiobook,

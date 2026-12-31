@@ -1,12 +1,16 @@
 package org.evoionosp.abstrak.data.network
 import android.content.Context
+import app.cash.turbine.test
 import dagger.Lazy
 import io.mockk.every
 import io.mockk.mockk
+import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.Call
@@ -18,8 +22,10 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.evoionosp.abstrak.data.connectivity.OfflineModeState
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryApiService
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
+import org.evoionosp.abstrak.data.test.DownloadTestSessions
 import org.evoionosp.abstrak.data.test.FakeConnectionSettingsStore
 import org.evoionosp.abstrak.data.test.FakeConnectivityObserver
+import org.evoionosp.abstrak.data.test.downloadTestSession
 import org.evoionosp.abstrak.data.test.openLocalNetworkGate
 import org.evoionosp.abstrak.domain.connection.model.ConnectionSettings
 import org.evoionosp.abstrak.domain.connection.model.ServerRequestHeader
@@ -27,6 +33,7 @@ import org.evoionosp.abstrak.domain.server.AskedByUser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -35,16 +42,19 @@ import retrofit2.Invocation
 
 class ManagedOkHttpClientsTest {
     private val store = FakeConnectionSettingsStore()
+    private val sessions = DownloadTestSessions()
     private var isOffline = false
     private val offlineMode = mockk<OfflineModeState> { every { awaitIsEnabled() } answers { isOffline } }
-    private val reachability = ServerReachabilityTracker(FakeConnectivityObserver(), Dispatchers.Unconfined) { 0L }
+    private val reachability = ServerReachabilityTracker(FakeConnectivityObserver(), CoroutineScope(Dispatchers.Unconfined)) { 0L }
 
     private fun newHolder(limits: ServerCallLimits = ServerCallLimits()): ManagedOkHttpClients =
         ManagedOkHttpClients(
             context = mockk<Context>(),
             connectionSettingsStore = store,
             tokenAuthenticator = Lazy { mockk<TokenAuthenticator>() },
+            sessionStore = sessions,
             offlineModeState = offlineMode,
+            applicationScope = CoroutineScope(SupervisorJob()),
             ioDispatcher = Dispatchers.Unconfined,
             reachability = reachability,
             limits = limits,
@@ -150,6 +160,85 @@ class ManagedOkHttpClientsTest {
             .url("http://127.0.0.1:9/api")
             .tag(Invocation::class.java, Invocation.of(serviceMethod, arguments.toList()))
             .build()
+    }
+
+    @Test
+    fun `a cover that fails after its headers cannot trigger another cover retry`() =
+        runBlocking {
+            MockWebServer().use { server ->
+                val holder = newHolder()
+                val cover = Request.Builder().url(server.url("/api/items/1/cover")).build()
+                reachability.markUnreachable()
+                reachability.answers.test {
+                    server.enqueue(MockResponse())
+                    holder.apiCallFactory
+                        .newCall(cover)
+                        .execute()
+                        .close()
+                    awaitItem()
+                    assertFalse(reachability.isUnreachable())
+
+                    val partial =
+                        MockResponse()
+                            .setBody("an incomplete cover")
+                            .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+                    server.enqueue(partial)
+                    holder.coverCallFactory.newCall(cover).execute().use { response ->
+                        assertTrue(response.isSuccessful)
+                        assertThrows(IOException::class.java) { response.body.bytes() }
+                    }
+                    expectNoEvents()
+                }
+            }
+        }
+
+    @Test
+    fun `a cover that finishes its body after a timeout confirms recovery once`() =
+        runBlocking {
+            MockWebServer().use { server ->
+                val holder = newHolder()
+                val request = Request.Builder().url(server.url("/api/items/1/cover")).build()
+                reachability.answers.test {
+                    server.enqueue(MockResponse().setBody("cover"))
+                    holder.coverCallFactory.newCall(request).execute().use { response ->
+                        reachability.markUnreachable()
+                        assertThrows(ServerOutOfReachException::class.java) { holder.coverCallFactory.newCall(request).execute() }
+                        expectNoEvents()
+                        assertEquals("cover", response.body.string())
+                        awaitItem()
+                        assertFalse(reachability.isUnreachable())
+                    }
+                    server.enqueue(MockResponse().setBody("another cover"))
+                    holder.coverCallFactory.newCall(request).execute().use { response ->
+                        assertEquals("another cover", response.body.string())
+                    }
+                    expectNoEvents()
+                }
+            }
+        }
+
+    @Test
+    fun `covers and streams go out with the session's current token, and other requests only with their own`() {
+        val server = MockWebServer().apply { start() }
+        try {
+            val holder = newHolder()
+            val request = Request.Builder().url(server.url("/api/items/book-1/cover")).build()
+
+            fun tokenSentBy(calls: Call.Factory): String? {
+                server.enqueue(MockResponse())
+                calls.newCall(request).execute().close()
+                return server.takeRequest().getHeader("Authorization")
+            }
+            val signedIn = downloadTestSession.copy(baseUrl = server.url("/").toString())
+            runBlocking { sessions.saveSession(signedIn) }
+            assertEquals("Bearer tok", tokenSentBy(holder.coverCallFactory))
+            runBlocking { sessions.saveSession(signedIn.copy(accessToken = "refreshed")) }
+            assertEquals("Bearer refreshed", tokenSentBy(holder.streamCallFactory))
+            assertNull(tokenSentBy(holder.apiCallFactory))
+            assertNull(tokenSentBy(holder.authCallFactory))
+        } finally {
+            server.shutdown()
+        }
     }
 
     @Test

@@ -30,6 +30,7 @@ import org.evoionosp.abstrak.presentation.player.transport.SeekButtonSize
 import org.evoionosp.abstrak.presentation.player.transport.SeekDirection
 import org.evoionosp.abstrak.presentation.player.transport.rememberHapticTick
 import org.evoionosp.abstrak.presentation.ui.book.BookCover
+import org.evoionosp.abstrak.presentation.ui.names.shownNames
 import org.evoionosp.abstrak.presentation.ui.nowplaying.MINI_PLAYER_COVER_SIZE
 
 @Composable
@@ -65,15 +66,17 @@ internal fun MiniPlayer(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.Center,
         ) {
+            val names = shownNames()
+            val title = names.title(audiobook.title)
             // the two lines rest and scroll together, so neither starts while the other still moves
             val marquee = rememberMarqueeGroup()
             MarqueeText(
-                text = chapterTitle ?: audiobook.title,
+                text = chapterTitle ?: title,
                 style = MiniPlayerDefaults.titleStyle().copy(color = MaterialTheme.colorScheme.onSurface),
                 group = marquee,
             )
             MarqueeText(
-                text = stringResource(R.string.now_playing_mini_subtitle, audiobook.title, audiobook.author),
+                text = stringResource(R.string.now_playing_mini_subtitle, title, names.author(audiobook.author)),
                 style = MiniPlayerDefaults.subtitleStyle().copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
                 group = marquee,
             )

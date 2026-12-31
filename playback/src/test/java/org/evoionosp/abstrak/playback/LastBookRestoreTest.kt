@@ -16,13 +16,19 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import java.time.Duration
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
@@ -31,29 +37,38 @@ import org.evoionosp.abstrak.domain.audiobook.model.LastBook
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
 import org.evoionosp.abstrak.domain.audiobook.playback.ProgressReadOrder
+import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
+import org.evoionosp.abstrak.domain.audiobook.repository.LastBookStore
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveBookProgressUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.PlaybackPreparation
 import org.evoionosp.abstrak.domain.audiobook.usecase.PreparePlaybackUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ProgressSaveResult
 import org.evoionosp.abstrak.domain.audiobook.usecase.ResolveResumePositionUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.RestoreLastBookUseCase
+import org.evoionosp.abstrak.domain.audiobook.usecase.RestoredBook
 import org.evoionosp.abstrak.domain.audiobook.usecase.SavePlaybackProgressUseCase
 import org.evoionosp.abstrak.domain.download.usecase.DeleteFinishedChapterDownloadsResult
 import org.evoionosp.abstrak.domain.download.usecase.DeleteFinishedChapterDownloadsUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ResolveLocalTracksUseCase
 import org.evoionosp.abstrak.domain.library.model.CatalogError
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
+import org.evoionosp.abstrak.domain.stats.usecase.RecordListeningUseCase
+import org.evoionosp.abstrak.domain.testing.EnglishNames
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeConnectivityObserver
 import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
+import org.evoionosp.abstrak.domain.testing.FakeListeningSessionStore
+import org.evoionosp.abstrak.domain.testing.FakeListeningSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
+import org.evoionosp.abstrak.domain.time.WallClock
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -84,19 +99,53 @@ class LastBookRestoreTest {
     private val signedIn = LoginSession("access-1", "refresh-1", "user-1", "demo", "https://example.com", signInId = "sign-in-1")
     private val session = MutableStateFlow<LoginSession?>(signedIn)
     private val lastBook = FakeLastBookStore(LastBook(signedIn.accountKey, "lib-1", "book-1", placeAt(120.0)))
+    private var placeWrite: CompletableDeferred<Unit>? = null
+    private var writingPlace = false
+    private var placeToWrite: PlaybackProgress? = null
+    private val lastBookStore =
+        object : LastBookStore by lastBook {
+            override suspend fun recordPlace(
+                audiobookId: String,
+                place: PlaybackProgress,
+            ) {
+                writingPlace = true
+                placeToWrite = place
+                placeWrite?.await()
+                lastBook.recordPlace(audiobookId, place)
+            }
+        }
 
     /** The session the device has when a process starts. */
     private var stored = signedIn
 
     /** Covers as the device's image cache has them, by address. */
     private var cachedCovers = emptyMap<String, ByteArray>()
+    private var coverAnswer: CompletableDeferred<ByteArray?>? = null
+    private var connectionAnswer: CompletableDeferred<Unit>? = null
+    private var disconnected: (() -> Unit)? = null
     private val covers =
         object : CoverArtCache {
             override suspend fun clear() = Unit
 
-            override suspend fun cachedCover(coverUrl: String): ByteArray? = cachedCovers[coverUrl]
+            override suspend fun cachedCover(coverUrl: String): ByteArray? =
+                coverAnswer?.let { withContext(NonCancellable) { it.await() } } ?: cachedCovers[coverUrl]
         }
     private val catalog = FakeAudiobookRepository()
+    private var detailsReads = 0
+    private var finalDetails: CompletableDeferred<Unit>? = null
+    private val restoreCatalog =
+        object : AudiobookRepository by catalog {
+            override fun observeAudiobookDetail(
+                libraryId: String,
+                audiobookId: String,
+            ): Flow<AudiobookDetail?> =
+                flow {
+                    detailsReads++
+                    // startup reads first, resumption reads again, then checks once more after its waits
+                    if (detailsReads == 3) finalDetails?.await()
+                    emitAll(catalog.observeAudiobookDetail(libraryId, audiobookId))
+                }
+        }
     private val connectivity = FakeConnectivityObserver(initiallyConnected = true)
     private val getValidSession = mockk<GetValidSessionUseCase>()
     private val prepare = mockk<PreparePlaybackUseCase>()
@@ -123,11 +172,11 @@ class LastBookRestoreTest {
         coEvery { resolveLocalTracks(any(), any()) } returns emptyMap()
         mediaSession =
             MediaSession
-                .Builder(context, player)
+                .Builder(context, SessionPlayer(player, ChapterNavigator(PlaybackPositionCalculator())) { connection.cancelResumption() })
                 .setId("last-book-test")
                 .setCallback(PlaybackSessionCallback(context.packageName, scope, { connection.resumeLastBook(it) }) { null })
                 .build()
-        controller = connect()
+        controller = connect { disconnected?.invoke() }
     }
 
     @After
@@ -200,6 +249,49 @@ class LastBookRestoreTest {
     }
 
     @Test
+    fun `a resumed load keeps the place's date before the first save`() {
+        startProcess()
+        connection.play()
+        idleUntil { player.isPlaying }
+        assertEquals(UPDATED_AT, lastBook.lastBook!!.place.lastUpdateMillis)
+        catalog.deviceProgress.value = mapOf("book-1" to placeAt(300.0, isFinished = true).copy(lastUpdateMillis = UPDATED_AT + 1))
+        var restored: RestoredBook? = null
+        val read = scope.launch { restored = RestoreLastBookUseCase(lastBook, FakeSessionStore(signedIn), catalog, catalog)() }
+        idleUntil { read.isCompleted }
+        assertNull(restored)
+        coVerify(exactly = 0) { saveProgress(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a load from the server's newer place keeps that record's date`() {
+        val date = UPDATED_AT + 1
+        coEvery { resolveResume.fromServer(any(), any(), any()) } returns placeAt(250.0).copy(lastUpdateMillis = date)
+        startProcess()
+        connection.play()
+        idleUntil { player.isPlaying }
+        assertEquals(date, lastBook.lastBook!!.place.lastUpdateMillis)
+    }
+
+    @Test
+    fun `a headset's resumption keeps the place's date until listening saves it`() {
+        startProcess()
+        val headset = connect()
+        headset.play()
+        idleUntil { player.isPlaying }
+        assertEquals(UPDATED_AT, lastBook.lastBook!!.place.lastUpdateMillis)
+        headset.release()
+    }
+
+    @Test
+    fun `a place explicitly picked for a load is dated now`() {
+        startProcess()
+        connection.playAudiobook(book, startPositionSeconds = 250.0)
+        idleUntil { player.isPlaying }
+        assertEquals(nowMs, lastBook.lastBook!!.place.lastUpdateMillis)
+        assertEquals(250.0, lastBook.lastBook!!.place.currentTimeSeconds, 0.0)
+    }
+
+    @Test
     fun `play starts it from a newer place the server answers with in time`() {
         coEvery { resolveResume.fromServer(any(), any(), any()) } returns placeAt(250.0).copy(lastUpdateMillis = UPDATED_AT + 1)
         startProcess()
@@ -225,6 +317,169 @@ class LastBookRestoreTest {
         idleUntil { player.isPlaying }
         assertEquals(2, player.currentMediaItemIndex)
         assertTrue(player.currentPosition in 20_000L..21_000L)
+    }
+
+    @Test
+    fun `an immediate headset play keeps a restored seek while its store write waits`() {
+        startProcess()
+        val write = CompletableDeferred<Unit>()
+        placeWrite = write
+        val headset = connect()
+        connection.seekToBookSeconds(250.0)
+        headset.play()
+        idleUntil { player.isPlaying }
+        assertTrue(writingPlace)
+        assertEquals(120.0, lastBook.lastBook!!.place.currentTimeSeconds, 0.0)
+        assertEquals(2, player.currentMediaItemIndex)
+        assertTrue(player.currentPosition in 50_000L..51_000L)
+        write.complete(Unit)
+        headset.release()
+    }
+
+    @Test
+    fun `resumption metadata keeps a restored seek while its store write waits`() {
+        startProcess()
+        val write = CompletableDeferred<Unit>()
+        placeWrite = write
+        val info = mediaSession.connectedControllers.first { it.packageName == context.packageName }
+        connection.seekToBookSeconds(250.0)
+        val result =
+            PlaybackSessionCallback(context.packageName, scope, { connection.resumeLastBook(it) }) { null }
+                .onPlaybackResumption(mediaSession, info, false)
+        idleUntil { result.isDone }
+        assertTrue(writingPlace)
+        assertEquals(120.0, lastBook.lastBook!!.place.currentTimeSeconds, 0.0)
+        assertEquals(50_000L, result.get().startPositionMs)
+        val item = result.get().mediaItems.single()
+        assertEquals("Chapter Three", item.mediaMetadata.artist.toString())
+        assertEquals(0, player.mediaItemCount)
+        write.complete(Unit)
+    }
+
+    @Test
+    fun `a restored seek newer than Finished can resume while its store write waits`() {
+        startProcess()
+        catalog.deviceProgress.value = mapOf("book-1" to placeAt(300.0, isFinished = true).copy(lastUpdateMillis = UPDATED_AT + 1))
+        val write = CompletableDeferred<Unit>()
+        placeWrite = write
+        val headset = connect()
+        connection.seekToBookSeconds(250.0)
+        headset.play()
+        idle()
+        assertTrue(writingPlace)
+        assertEquals(120.0, lastBook.lastBook!!.place.currentTimeSeconds, 0.0)
+        assertTrue(player.isPlaying)
+        assertEquals(2, player.currentMediaItemIndex)
+        write.complete(Unit)
+        headset.release()
+    }
+
+    @Test
+    fun `a restored seek during the final details read counts while its store write waits`() {
+        startProcess()
+        val details = CompletableDeferred<Unit>()
+        val write = CompletableDeferred<Unit>()
+        finalDetails = details
+        placeWrite = write
+        val headset = connect()
+        headset.play()
+        idleUntil { detailsReads == 3 }
+        connection.seekToBookSeconds(250.0)
+        details.complete(Unit)
+        idleUntil { player.isPlaying }
+        assertTrue(writingPlace)
+        assertEquals(120.0, lastBook.lastBook!!.place.currentTimeSeconds, 0.0)
+        assertEquals(2, player.currentMediaItemIndex)
+        assertTrue(player.currentPosition in 50_000L..51_000L)
+        write.complete(Unit)
+        headset.release()
+    }
+
+    @Test
+    fun `a near-end restored seek blocks headset playback while its Finished write waits`() {
+        startProcess()
+        val write = CompletableDeferred<Unit>()
+        placeWrite = write
+        val headset = connect()
+        connection.seekToBookSeconds(296.0)
+        headset.play()
+        idle()
+        assertTrue(placeToWrite!!.isFinished)
+        assertFalse(lastBook.lastBook!!.place.isFinished)
+        assertEquals(0, player.mediaItemCount)
+        assertTrue(connection.playbackState.value.isRestored)
+        assertEquals(296.0, connection.playbackState.value.currentBookPositionSeconds, 0.0)
+        write.complete(Unit)
+        headset.release()
+    }
+
+    @Test
+    fun `a near-end restored seek blocks headset playback after its Finished write completes`() {
+        startProcess()
+        connection.seekToBookSeconds(296.0)
+        idleUntil { writingPlace }
+        assertTrue(lastBook.lastBook!!.place.isFinished)
+        val headset = connect()
+        headset.play()
+        idle()
+        assertEquals(0, player.mediaItemCount)
+        assertTrue(connection.playbackState.value.isRestored)
+        headset.release()
+    }
+
+    @Test
+    fun `a near-end restored seek blocks metadata while its Finished write waits over an older progress row`() {
+        catalog.deviceProgress.value = mapOf("book-1" to placeAt(120.0).copy(lastUpdateMillis = UPDATED_AT - 1))
+        startProcess()
+        val write = CompletableDeferred<Unit>()
+        placeWrite = write
+        connection.seekToBookSeconds(296.0)
+        val info = mediaSession.connectedControllers.first { it.packageName == context.packageName }
+        val result =
+            PlaybackSessionCallback(context.packageName, scope, { connection.resumeLastBook(it) }) { null }
+                .onPlaybackResumption(mediaSession, info, false)
+        idleUntil { result.isDone }
+        assertTrue(placeToWrite!!.isFinished)
+        assertFalse(lastBook.lastBook!!.place.isFinished)
+        assertTrue(result.get().mediaItems.isEmpty())
+        assertEquals(0, player.mediaItemCount)
+        assertEquals(296.0, connection.playbackState.value.currentBookPositionSeconds, 0.0)
+        write.complete(Unit)
+    }
+
+    @Test
+    fun `a near-end restored seek blocks metadata after its Finished write completes over an older progress row`() {
+        catalog.deviceProgress.value = mapOf("book-1" to placeAt(120.0).copy(lastUpdateMillis = UPDATED_AT - 1))
+        startProcess()
+        connection.seekToBookSeconds(296.0)
+        idleUntil { writingPlace }
+        assertTrue(lastBook.lastBook!!.place.isFinished)
+        val info = mediaSession.connectedControllers.first { it.packageName == context.packageName }
+        val result =
+            PlaybackSessionCallback(context.packageName, scope, { connection.resumeLastBook(it) }) { null }
+                .onPlaybackResumption(mediaSession, info, false)
+        idleUntil { result.isDone }
+        assertTrue(result.get().mediaItems.isEmpty())
+        assertEquals(0, player.mediaItemCount)
+        assertTrue(connection.playbackState.value.isRestored)
+    }
+
+    @Test
+    fun `Finished newer than a restored seek still blocks resumption while its store write waits`() {
+        startProcess()
+        val write = CompletableDeferred<Unit>()
+        placeWrite = write
+        val headset = connect()
+        connection.seekToBookSeconds(250.0)
+        catalog.deviceProgress.value = mapOf("book-1" to placeAt(300.0, isFinished = true).copy(lastUpdateMillis = nowMs + 1))
+        headset.play()
+        idle()
+        assertTrue(writingPlace)
+        assertEquals(0, player.mediaItemCount)
+        assertTrue(connection.playbackState.value.isRestored)
+        assertEquals(250.0, connection.playbackState.value.currentBookPositionSeconds, 0.0)
+        write.complete(Unit)
+        headset.release()
     }
 
     @Test
@@ -286,6 +541,230 @@ class LastBookRestoreTest {
         player.pause()
         idle()
         coVerify(exactly = 1) { saveProgress(any(), any(), "lib-1", "book-1", match { it in 135.0..137.0 }, any(), any(), any()) }
+        headset.release()
+    }
+
+    @Test
+    fun `a resumption waiting for local tracks cannot install after signing out`() {
+        resumptionEndsBeforeTracks { session.value = null }
+        assertNull(connection.playbackState.value.audiobook)
+    }
+
+    @Test
+    fun `a resumption waiting for local tracks cannot install under a new sign-in to the same account`() {
+        resumptionEndsBeforeTracks { session.value = signedIn.copy(signInId = "sign-in-2") }
+    }
+
+    @Test
+    fun `a resumption waiting for local tracks cannot install after the app stops`() {
+        resumptionEndsBeforeTracks { connection.stopPlayback() }
+        assertNull(connection.playbackState.value.audiobook)
+        assertNull(lastBook.lastBook)
+    }
+
+    @Test
+    fun `a resumption waiting for local tracks cannot install after a car stops the empty player`() {
+        resumptionEndsBeforeTracks { controller.stop() }
+        assertEquals("book-1", lastBook.lastBook?.audiobookId)
+    }
+
+    @Test
+    fun `a stuck resumption cannot install after its budget even if local tracks answer late`() {
+        resumptionEndsBeforeTracks { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4)) }
+    }
+
+    @Test
+    fun `a resumption waiting for its controller cannot install after stopping`() {
+        val connected = CompletableDeferred<Unit>()
+        connectionAnswer = connected
+        startProcess()
+        val headset = connect()
+        headset.play()
+        idle()
+        connection.stopWithoutSaving()
+        connected.complete(Unit)
+        idle()
+        assertEquals(0, player.mediaItemCount)
+        assertNull(connection.playbackState.value.audiobook)
+        headset.release()
+    }
+
+    @Test
+    fun `resumption metadata waiting for a cover is dropped after the sign-in changes`() {
+        startProcess()
+        val cover = CompletableDeferred<ByteArray?>()
+        coverAnswer = cover
+        val info = mediaSession.connectedControllers.first { it.packageName == context.packageName }
+        val result =
+            PlaybackSessionCallback(context.packageName, scope, { connection.resumeLastBook(it) }) { null }
+                .onPlaybackResumption(mediaSession, info, false)
+        idle()
+        assertFalse(result.isDone)
+        session.value = signedIn.copy(signInId = "sign-in-2")
+        idle()
+        cover.complete(byteArrayOf(1))
+        idleUntil { result.isDone }
+        assertTrue(result.get().mediaItems.isEmpty())
+        assertEquals(0, player.mediaItemCount)
+    }
+
+    @Test
+    fun `a resumption is cancelled when the controller disconnects while resolving tracks`() {
+        resumptionEndsBeforeTracks { mediaSession.release() }
+        assertTrue(connection.playbackState.value.isRestored)
+        assertEquals("book-1", lastBook.lastBook?.audiobookId)
+    }
+
+    @Test
+    fun `a Finished record arriving while resumption resolves tracks prevents playback`() {
+        resumptionEndsBeforeTracks {
+            catalog.deviceProgress.value =
+                mapOf("book-1" to placeAt(300.0, isFinished = true).copy(lastUpdateMillis = UPDATED_AT + 1))
+        }
+        assertTrue(connection.playbackState.value.isRestored)
+    }
+
+    @Test
+    fun `a newer place arriving while resumption resolves tracks is where playback starts`() {
+        startProcess()
+        val tracks = CompletableDeferred<Map<Int, String>>()
+        var asked = false
+        coEvery { resolveLocalTracks(any(), any()) } coAnswers {
+            asked = true
+            tracks.await()
+        }
+        val headset = connect()
+        headset.play()
+        idleUntil { asked }
+        catalog.deviceProgress.value = mapOf("book-1" to placeAt(250.0).copy(lastUpdateMillis = UPDATED_AT + 1))
+        idle()
+        tracks.complete(emptyMap())
+        idleUntil { player.isPlaying }
+        assertEquals(2, player.currentMediaItemIndex)
+        assertTrue(player.currentPosition in 50_000L..51_000L)
+        headset.release()
+    }
+
+    @Test
+    fun `resumption metadata rechecks Finished after its cover arrives`() {
+        startProcess()
+        val cover = CompletableDeferred<ByteArray?>()
+        coverAnswer = cover
+        val info = mediaSession.connectedControllers.first { it.packageName == context.packageName }
+        val result =
+            PlaybackSessionCallback(context.packageName, scope, { connection.resumeLastBook(it) }) { null }
+                .onPlaybackResumption(mediaSession, info, false)
+        idle()
+        assertFalse(result.isDone)
+        catalog.deviceProgress.value = mapOf("book-1" to placeAt(300.0, isFinished = true).copy(lastUpdateMillis = UPDATED_AT + 1))
+        cover.complete(byteArrayOf(1))
+        idleUntil { result.isDone }
+        assertTrue(result.get().mediaItems.isEmpty())
+        assertTrue(connection.playbackState.value.isRestored)
+    }
+
+    @Test
+    fun `a Finished record arriving during the final details read prevents headset playback`() {
+        startProcess()
+        assertEquals(1, detailsReads)
+        val details = CompletableDeferred<Unit>()
+        finalDetails = details
+        val headset = connect()
+        headset.play()
+        idleUntil { detailsReads == 3 }
+        assertEquals(0, player.mediaItemCount)
+        catalog.deviceProgress.value = mapOf("book-1" to placeAt(300.0, isFinished = true).copy(lastUpdateMillis = UPDATED_AT + 1))
+        details.complete(Unit)
+        idle()
+        assertEquals(0, player.mediaItemCount)
+        assertTrue(connection.playbackState.value.isRestored)
+        assertFalse(connection.playbackState.value.isPlaying)
+        headset.release()
+    }
+
+    @Test
+    fun `a Finished record arriving during the final details read prevents resumption metadata`() {
+        startProcess()
+        assertEquals(1, detailsReads)
+        val details = CompletableDeferred<Unit>()
+        finalDetails = details
+        val info = mediaSession.connectedControllers.first { it.packageName == context.packageName }
+        val result =
+            PlaybackSessionCallback(context.packageName, scope, { connection.resumeLastBook(it) }) { null }
+                .onPlaybackResumption(mediaSession, info, false)
+        idleUntil { detailsReads == 3 }
+        assertFalse(result.isDone)
+        catalog.deviceProgress.value = mapOf("book-1" to placeAt(300.0, isFinished = true).copy(lastUpdateMillis = UPDATED_AT + 1))
+        details.complete(Unit)
+        idleUntil { result.isDone }
+        assertTrue(result.get().mediaItems.isEmpty())
+        assertTrue(connection.playbackState.value.isRestored)
+        assertEquals(120.0, connection.playbackState.value.currentBookPositionSeconds, 0.0)
+        assertEquals(0, player.mediaItemCount)
+    }
+
+    private fun resumptionEndsBeforeTracks(end: () -> Unit) {
+        startProcess()
+        val tracks = CompletableDeferred<Map<Int, String>>()
+        var asked = false
+        coEvery { resolveLocalTracks(any(), any()) } coAnswers {
+            asked = true
+            withContext(NonCancellable) { tracks.await() }
+        }
+        val headset = connect()
+        headset.play()
+        idleUntil { asked }
+        end()
+        idle()
+        tracks.complete(emptyMap())
+        idle()
+        assertEquals(0, player.mediaItemCount)
+        assertFalse(connection.playbackState.value.isPreparing)
+        headset.release()
+    }
+
+    @Test
+    fun `the system's resumption controls reject a newer Finished record without moving the displayed book`() {
+        startProcess()
+        catalog.deviceProgress.value = mapOf("book-1" to placeAt(300.0, isFinished = true).copy(lastUpdateMillis = UPDATED_AT + 1))
+        idle()
+        val before = connection.playbackState.value
+        val info = mediaSession.connectedControllers.first { it.packageName == context.packageName }
+        val result =
+            PlaybackSessionCallback(context.packageName, scope, { connection.resumeLastBook(it) }) { null }
+                .onPlaybackResumption(mediaSession, info, false)
+        idleUntil { result.isDone }
+        assertTrue(result.get().mediaItems.isEmpty())
+        assertEquals(before, connection.playbackState.value)
+        assertEquals(0, player.mediaItemCount)
+    }
+
+    @Test
+    fun `a headset cannot resume a cached book finished on another device`() {
+        startProcess()
+        catalog.deviceProgress.value = mapOf("book-1" to placeAt(300.0, isFinished = true).copy(lastUpdateMillis = UPDATED_AT + 1))
+        idle()
+        val headset = connect()
+        headset.play()
+        idle()
+        assertEquals(0, player.mediaItemCount)
+        assertTrue(connection.playbackState.value.isRestored)
+        assertEquals(120.0, connection.playbackState.value.currentBookPositionSeconds, 0.0)
+        headset.release()
+    }
+
+    @Test
+    fun `a headset can resume a place picked after an older Finished record`() {
+        startProcess()
+        catalog.deviceProgress.value = mapOf("book-1" to placeAt(300.0, isFinished = true).copy(lastUpdateMillis = UPDATED_AT + 1))
+        idle()
+        connection.seekToBookSeconds(250.0)
+        idle()
+        val headset = connect()
+        headset.play()
+        idleUntil { player.isPlaying }
+        assertEquals(2, player.currentMediaItemIndex)
+        assertTrue(player.currentPosition in 50_000L..51_000L)
         headset.release()
     }
 
@@ -437,8 +916,15 @@ class LastBookRestoreTest {
         if (waitForBook) idleUntil { connection.playbackState.value.audiobook != null }
     }
 
-    private fun connect(): MediaController {
-        val connecting = MediaController.Builder(context, mediaSession.token).buildAsync()
+    private fun connect(onDisconnected: () -> Unit = {}): MediaController {
+        val connecting =
+            MediaController
+                .Builder(context, mediaSession.token)
+                .setListener(
+                    object : MediaController.Listener {
+                        override fun onDisconnected(controller: MediaController) = onDisconnected()
+                    },
+                ).buildAsync()
         idleUntil { connecting.isDone }
         return connecting.get()
     }
@@ -482,13 +968,24 @@ class LastBookRestoreTest {
             preparePlayback = prepare,
             resolveResumePosition = resolveResume,
             savePlaybackProgress = saveProgress,
+            recordListening =
+                RecordListeningUseCase(
+                    FakeListeningSessionStore(),
+                    FakeListeningSyncScheduler(),
+                    FakeSessionStore(null),
+                    AccountDataLock(),
+                ),
             controllerConnector =
                 object : MediaControllerConnector {
-                    override suspend fun connect(onDisconnected: () -> Unit): Player = controller
+                    override suspend fun connect(onDisconnected: () -> Unit): Player {
+                        disconnected = onDisconnected
+                        connectionAnswer?.let { withContext(NonCancellable) { it.await() } }
+                        return controller
+                    }
                 },
             connectionScope = scope,
             observeSessionUseCase = observeSession,
-            clock = PlaybackClock { nowMs },
+            clock = WallClock { nowMs },
             appSettingsStore = settings,
             deleteFinishedChapterDownloads = deleteFinished,
             resolveLocalTracks = resolveLocalTracks,
@@ -496,12 +993,13 @@ class LastBookRestoreTest {
             observeBookProgress = ObserveBookProgressUseCase(catalog),
             connectivityObserver = connectivity,
             progressReadOrder = ProgressReadOrder(),
-            restoreLastBook = RestoreLastBookUseCase(lastBook, FakeSessionStore(stored), catalog),
-            lastBookStore = lastBook,
+            restoreLastBook = RestoreLastBookUseCase(lastBook, FakeSessionStore(stored), restoreCatalog, catalog),
+            lastBookStore = lastBookStore,
             chapterNavigator = ChapterNavigator(PlaybackPositionCalculator()),
             coverArtCache = covers,
             localNetworkAccess = FakeLocalNetworkAccess(),
             streamHealth = StreamHealth(scope),
+            names = EnglishNames,
         )
     }
 

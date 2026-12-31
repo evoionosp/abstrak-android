@@ -12,13 +12,20 @@ enum class PlaybackFailure {
 }
 
 sealed interface PlaybackNotice {
+    /** It means something only as it happens: it's told to whoever listens then, and shown only then. */
+    val isNewsOfTheMoment: Boolean get() = true
+
     data class CouldNotPlay(
         val failure: PlaybackFailure,
-    ) : PlaybackNotice
+    ) : PlaybackNotice {
+        override val isNewsOfTheMoment: Boolean get() = false
+    }
 
     data class Stopped(
         val failure: PlaybackFailure,
-    ) : PlaybackNotice
+    ) : PlaybackNotice {
+        override val isNewsOfTheMoment: Boolean get() = false
+    }
 
     /** A paused book moved to a newer place from another device. */
     data class MovedToServerProgress(

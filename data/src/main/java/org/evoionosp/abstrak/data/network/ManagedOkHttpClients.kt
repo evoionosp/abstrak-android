@@ -2,18 +2,19 @@ package org.evoionosp.abstrak.data.network
 import android.content.Context
 import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.Call
 import okhttp3.Dispatcher
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.evoionosp.abstrak.data.connectivity.LocalNetworkGate
@@ -21,6 +22,7 @@ import org.evoionosp.abstrak.data.connectivity.OfflineModeState
 import org.evoionosp.abstrak.domain.connection.ConnectionSettingsStore
 import org.evoionosp.abstrak.domain.connection.model.ConnectionSettings
 import org.evoionosp.abstrak.domain.server.AskedByUser
+import org.evoionosp.abstrak.domain.session.SessionStore
 
 @Singleton
 class ManagedOkHttpClients
@@ -29,8 +31,10 @@ class ManagedOkHttpClients
         @ApplicationContext private val context: Context,
         private val connectionSettingsStore: ConnectionSettingsStore,
         private val tokenAuthenticator: Lazy<TokenAuthenticator>,
+        private val sessionStore: SessionStore,
         private val offlineModeState: OfflineModeState,
-        @param:Named("io") ioDispatcher: CoroutineDispatcher,
+        @Named("application_scope") applicationScope: CoroutineScope,
+        @Named("io") ioDispatcher: CoroutineDispatcher,
         private val reachability: ServerReachabilityTracker,
         private val limits: ServerCallLimits,
         private val localNetworkGate: LocalNetworkGate,
@@ -39,8 +43,10 @@ class ManagedOkHttpClients
         private class ClientPair(
             val api: OkHttpClient,
             val auth: OkHttpClient,
-            limits: ServerCallLimits,
+            private val limits: ServerCallLimits,
             coverGate: CoverGate,
+            coverEventListenerFactory: EventListener.Factory,
+            sessionToken: SessionTokenInterceptor,
         ) {
             /**
              * The API client's settings with a dispatcher of their own, as OkHttp runs 5 requests to a host at a time:
@@ -51,7 +57,9 @@ class ManagedOkHttpClients
                 api
                     .newBuilder()
                     .dispatcher(Dispatcher())
+                    .eventListenerFactory(coverEventListenerFactory)
                     .apply { interceptors().add(0, coverGate) }
+                    .addInterceptor(sessionToken)
                     .build()
                     .limitedTo(limits.cover)
 
@@ -60,24 +68,47 @@ class ManagedOkHttpClients
                 api
                     .newBuilder()
                     .dispatcher(Dispatcher())
+                    .addInterceptor(sessionToken)
                     .build()
                     .limitedTo(limits.stream)
             private val apiSmall = api.limitedTo(limits.small)
             private val apiLibrarySync = api.limitedTo(limits.librarySync)
-            private val apiAsked = api.limitedTo(limits.askedWhileUnreachable)
             private val authSmall = auth.limitedTo(limits.small)
-            private val authAsked = auth.limitedTo(limits.askedWhileUnreachable)
+
+            // Short tries don't queue behind background requests on either client.
+            private val apiAsked = api.forShortTries(limits.askedWhileUnreachable)
+            private val authAsked = auth.forShortTries(limits.askedWhileUnreachable)
+
+            private fun OkHttpClient.forShortTries(limit: CallLimit): OkHttpClient =
+                newBuilder().dispatcher(Dispatcher()).build().limitedTo(limit)
 
             /** [asked]: the user waits on [request] while the server is out of reach. */
-            fun apiFor(
+            fun newApiCall(
                 request: Request,
                 asked: Boolean,
-            ): OkHttpClient {
-                val method = request.apiMethod ?: return api
+            ): Call {
+                val method = request.apiMethod ?: return api.newCall(request)
                 return when {
-                    asked -> apiAsked
-                    method.isAnnotationPresent(LibrarySyncCall::class.java) -> apiLibrarySync
-                    else -> apiSmall
+                    asked -> {
+                        val deadline =
+                            System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.askedWhileUnreachable.callMillis)
+                        val short =
+                            request
+                                .newBuilder()
+                                .tag(
+                                    ShortServerTry::class.java,
+                                    ShortServerTry(deadline),
+                                ).build()
+                        apiAsked.newCall(short)
+                    }
+
+                    method.isAnnotationPresent(LibrarySyncCall::class.java) -> {
+                        apiLibrarySync.newCall(request)
+                    }
+
+                    else -> {
+                        apiSmall.newCall(request)
+                    }
                 }
             }
 
@@ -92,13 +123,11 @@ class ManagedOkHttpClients
                 }
         }
 
-        private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
-
         @Volatile
         private var current: ClientPair? = null
 
         init {
-            scope.launch {
+            applicationScope.launch(ioDispatcher) {
                 connectionSettingsStore.settings
                     .distinctUntilChangedBy { it.bypassSsl to it.clientCertificateAlias }
                     .collect { rebuild(it) }
@@ -117,7 +146,7 @@ class ManagedOkHttpClients
          * out of reach; downloads get none on the whole call.
          */
         val apiCallFactory: Call.Factory =
-            Call.Factory { request -> ensureCurrent().apiFor(request, askedWhileUnreachable()).newCall(request) }
+            Call.Factory { request -> ensureCurrent().newApiCall(request, askedWhileUnreachable()) }
 
         /** [apiCallFactory] for the unauthenticated client: login, token refresh and server checks. */
         val authCallFactory: Call.Factory =
@@ -125,14 +154,17 @@ class ManagedOkHttpClients
 
         /**
          * Covers, on a client of their own ([ServerCallLimits.cover]), so the API never waits behind images, and from
-         * the device only while the server is out of reach.
+         * the device only while the server is out of reach. They go out with the session's access token.
          */
         val coverCallFactory: Call.Factory = Call.Factory { request -> ensureCurrent().covers.newCall(request) }
 
-        /** Streaming, on a client of its own ([ServerCallLimits.stream]): a stalled stream is let go, to try again. */
+        /**
+         * Streaming, on a client of its own ([ServerCallLimits.stream]): a stalled stream is let go, to try again. Its
+         * requests go out with the session's access token.
+         */
         val streamCallFactory: Call.Factory = Call.Factory { request -> ensureCurrent().stream.newCall(request) }
 
-        private fun askedWhileUnreachable(): Boolean = AskedByUser.isCurrent() && reachability.isUnreachable()
+        private fun askedWhileUnreachable(): Boolean = AskedByUser.needsShortTry(reachability)
 
         @Synchronized
         private fun ensureCurrent(): ClientPair =
@@ -164,6 +196,8 @@ class ManagedOkHttpClients
                         ),
                     limits = limits,
                     coverGate = CoverGate(reachability::isUnreachable),
+                    coverEventListenerFactory = reachability.coverEventListenerFactory,
+                    sessionToken = SessionTokenInterceptor(sessionStore),
                 )
             current = pair
             return pair

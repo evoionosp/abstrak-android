@@ -91,8 +91,23 @@ class PlaybackEventLogTest {
         val error = errors().single()
         assertEquals(Log.ERROR, error.priority)
         assertTrue(error.message, error.message.startsWith("Playback failed: ERROR_CODE_IO_FILE_NOT_FOUND at track 3 at 0 s"))
-        assertTrue(error.throwable is PlaybackException)
+        assertTrue("PlaybackException" in error.message)
+        assertTrue(error.throwable == null)
         assertFalse("nowhere" in error.message.lines().first())
+    }
+
+    @Test
+    fun `player errors never hand private messages to a Timber tree`() {
+        val error = PlaybackException("Loading https://MyNas.local/audio failed", IOException("DN: CN=homeNAS, O=Family"), 2001)
+        eventLog.onPlayerError(noTrack, error)
+        val written = errors().single()
+        assertTrue(written.throwable == null)
+        assertFalse("MyNas" in written.message)
+        assertFalse("homeNAS" in written.message)
+        assertFalse("Family" in written.message)
+        assertTrue("PlaybackException" in written.message)
+        assertTrue("java.io.IOException" in written.message)
+        assertTrue("\tat " in written.message)
     }
 
     @Test
@@ -151,6 +166,12 @@ class PlaybackEventLogTest {
         eventLog.onAudioCodecError(noTrack, IllegalStateException("codec"))
         assertEquals(1, errors().size)
         assertTrue(errors().single().message.startsWith("The audio output failed at no track; the player carries on"))
+    }
+
+    @Test
+    fun `a decoder error says so`() {
+        eventLog.onAudioCodecError(noTrack, IllegalStateException("codec"))
+        assertTrue(errors().single().message.startsWith("The audio decoder failed at no track; the player carries on"))
     }
 
     @Test

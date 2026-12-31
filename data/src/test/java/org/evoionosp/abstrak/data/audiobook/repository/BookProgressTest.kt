@@ -5,27 +5,45 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.evoionosp.abstrak.data.audiobook.local.dao.BookProgressDao
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.BookProgressEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.PendingProgressEntity
+import org.evoionosp.abstrak.data.audiobook.sync.PendingProgressStoreImpl
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
+import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryApiService
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
+import org.evoionosp.abstrak.data.library.remote.dto.MeProgressDto
+import org.evoionosp.abstrak.data.library.remote.dto.MediaProgressDto
 import org.evoionosp.abstrak.data.test.DEAD_URL
 import org.evoionosp.abstrak.data.test.FakeConnectivityObserver
 import org.evoionosp.abstrak.data.test.MockWebServerRule
 import org.evoionosp.abstrak.data.test.TestDatabase
 import org.evoionosp.abstrak.data.test.testManagedClients
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
+import org.evoionosp.abstrak.domain.audiobook.repository.LastBookStore
+import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSendGate
+import org.evoionosp.abstrak.domain.audiobook.usecase.ProgressSyncResult
+import org.evoionosp.abstrak.domain.audiobook.usecase.ResolveResumePositionUseCase
+import org.evoionosp.abstrak.domain.audiobook.usecase.SyncPendingProgressUseCase
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.server.ServerReachability
+import org.evoionosp.abstrak.domain.session.AccountDataLock
+import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionOwnership
+import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.time.WallClock
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -37,6 +55,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import retrofit2.HttpException
+import retrofit2.Response
 
 /** The device's record of where the user is in each book: what fills it, how it merges, and who reads it. */
 @RunWith(RobolectricTestRunner::class)
@@ -49,7 +69,7 @@ class BookProgressTest {
     private var signedIn = true
     private var now = NOW
     private lateinit var database: AbstrakDatabase
-    private lateinit var repository: AudiobookRepositoryImpl
+    private lateinit var repository: ProgressRepositoryImpl
 
     @Before
     fun setUp() {
@@ -120,6 +140,25 @@ class BookProgressTest {
             serverRule.enqueueJson(200, me(record("dune", currentTime = 90.0, duration = 7_200.0, lastUpdate = 2_000L)))
             repository.refreshProgress(serverRule.baseUrl(), "token")
             assertEquals(90.0, repository.observeProgress("dune").first()!!.currentTimeSeconds, 0.0)
+        }
+
+    @Test
+    fun `an older un-finish step never replaces the queued place on the device`() =
+        runTest(testDispatcher) {
+            val place = place(120.0, lastUpdate = 2_000L)
+            repository.recordProgress("dune", place)
+            database.pendingProgressDao().upsert(PendingProgressEntity("dune", "lib1", 120.0, 7_200.0, false, 2_000L))
+            serverRule.enqueueJson(200, me(record("dune", currentTime = 0.0, duration = 7_200.0, lastUpdate = 1_999L)))
+            repository.refreshProgress(serverRule.baseUrl(), "token")
+            assertEquals(place, repository.observeProgress("dune").first())
+            // A missing currentTime maps to zero too.
+            serverRule.enqueueJson(200, """{"duration": 7200.0, "isFinished": false, "lastUpdate": 1999}""")
+            repository.fetchProgress(serverRule.baseUrl(), "token", "dune")
+            assertEquals(place, repository.observeProgress("dune").first())
+            database.openHelper.writableDatabase.execSQL("DELETE FROM pending_progress")
+            serverRule.enqueueJson(200, me(record("dune", currentTime = 0.0, duration = 7_200.0, lastUpdate = 2_000L)))
+            repository.refreshProgress(serverRule.baseUrl(), "token")
+            assertEquals(0.0, repository.observeProgress("dune").first()!!.currentTimeSeconds, 0.0)
         }
 
     @Test
@@ -209,14 +248,561 @@ class BookProgressTest {
         }
 
     @Test
-    fun `a record the device can't keep still answers the fetch`() =
+    fun `a committed book read removal keeps its marker if the caller is cancelled after commit`() =
+        runTest(testDispatcher) { assertCommittedRemovalSurvivesCancellation(drop = false) }
+
+    @Test
+    fun `a committed dropped record keeps its marker if the caller is cancelled after commit`() =
+        runTest(testDispatcher) { assertCommittedRemovalSurvivesCancellation(drop = true) }
+
+    private suspend fun TestScope.assertCommittedRemovalSurvivesCancellation(drop: Boolean) {
+        repository.recordProgress("dune", place(60.0, lastUpdate = 1_000L))
+        val committing = spyk(database)
+        var removing: Job? = null
+        var cancelled = false
+        every { committing.endTransaction() } answers {
+            callOriginal()
+            if (!cancelled && removing != null) {
+                cancelled = true
+                removing!!.cancel()
+            }
+        }
+        val service = mockk<AudiobookshelfLibraryApiService>()
+        val requested = CompletableDeferred<Unit>()
+        val reply = CompletableDeferred<Unit>()
+        coEvery { service.meProgress(any()) } coAnswers {
+            requested.complete(Unit)
+            reply.await()
+            MeProgressDto(listOf(dto("dune", 60.0)))
+        }
+        coEvery { service.mediaProgress(any(), "dune") } throws notFound()
+        val repository = repository(service = service, database = committing)
+        val older = async { repository.refreshProgress(serverRule.baseUrl(), "token") }
+        requested.await()
+        removing =
+            launch {
+                if (drop) repository.dropProgress("dune") else repository.fetchProgress(serverRule.baseUrl(), "token", "dune")
+            }
+        removing.join()
+        assertTrue(cancelled)
+        assertNull(repository.observeProgress("dune").first())
+        reply.complete(Unit)
+        older.await()
+        assertNull(repository.observeProgress("dune").first())
+    }
+
+    @Test
+    fun `a book read whose transaction cannot commit does not supersede an older successful read`() =
+        runTest(testDispatcher) {
+            val failingCommit = spyk(database)
+            every { failingCommit.setTransactionSuccessful() } throws SQLiteFullException("disk full")
+            val service = mockk<AudiobookshelfLibraryApiService>()
+            val requested = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<Unit>()
+            coEvery { service.meProgress(any()) } coAnswers {
+                requested.complete(Unit)
+                reply.await()
+                MeProgressDto(listOf(dto("dune", 90.0)))
+            }
+            coEvery { service.mediaProgress(any(), "dune") } returns dto("dune", 120.0)
+            val repository = repository(service = service, database = failingCommit)
+            val older = async { repository.refreshProgress(serverRule.baseUrl(), "token") }
+            requested.await()
+            repository.fetchProgress(serverRule.baseUrl(), "token", "dune")
+            assertNull(database.bookProgressDao().get("dune"))
+            every { failingCommit.setTransactionSuccessful() } answers { callOriginal() }
+            reply.complete(Unit)
+            older.await()
+            assertEquals(90.0, repository.observeProgress("dune").first()!!.currentTimeSeconds, 0.0)
+        }
+
+    @Test
+    fun `an older bulk answer cannot restore a permanently rejected save's dropped record`() =
+        runTest(testDispatcher) {
+            repository.recordProgress("dune", place(60.0, lastUpdate = 1_000L))
+            val service = mockk<AudiobookshelfLibraryApiService>()
+            val requested = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<Unit>()
+            coEvery { service.meProgress(any()) } coAnswers {
+                requested.complete(Unit)
+                reply.await()
+                MeProgressDto(listOf(dto("dune", 60.0)))
+            }
+            coEvery { service.updateMediaProgress(any(), "dune", any()) } returns Response.error(404, "{}".toResponseBody())
+            val repository = repository(service = service)
+            val older = async { repository.refreshProgress(serverRule.baseUrl(), "token") }
+            requested.await()
+            assertEquals(
+                DomainResult.Failure(CatalogError.NOT_FOUND),
+                repository.saveProgress(serverRule.baseUrl(), "token", "dune", place(120.0, lastUpdate = 2_000L)),
+            )
+            repository.dropProgress("dune")
+            reply.complete(Unit)
+            older.await()
+            assertNull(repository.observeProgress("dune").first())
+        }
+
+    @Test
+    fun `an un-finish echo captured before the place landed cannot replace it after the queue settles`() =
+        runTest(testDispatcher) {
+            val place = place(120.0, lastUpdate = 2_000L)
+            repository.recordProgress("dune", place)
+            database.pendingProgressDao().upsert(PendingProgressEntity("dune", "lib1", 120.0, 7_200.0, false, 2_000L))
+            val service = mockk<AudiobookshelfLibraryApiService>()
+            val requested = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<Unit>()
+            coEvery { service.meProgress(any()) } coAnswers {
+                requested.complete(Unit)
+                reply.await()
+                MeProgressDto(listOf(dto("dune", 0.0, lastUpdate = 1_999L)))
+            }
+            coEvery { service.updateMediaProgress(any(), "dune", any()) } returns Response.success(Unit)
+            val repository = repository(service = service)
+            val older = async { repository.refreshProgress(serverRule.baseUrl(), "token") }
+            requested.await()
+            assertEquals(DomainResult.Success(Unit), repository.saveProgress(serverRule.baseUrl(), "token", "dune", place))
+            database.openHelper.writableDatabase.execSQL("DELETE FROM pending_progress")
+            reply.complete(Unit)
+            older.await()
+            assertEquals(place, repository.observeProgress("dune").first())
+        }
+
+    @Test
+    fun `an older bulk answer cannot restore progress removed by a newer bulk read`() =
+        runTest(testDispatcher) {
+            repository.recordProgress("dune", place(60.0, lastUpdate = 1_000L))
+            val service = mockk<AudiobookshelfLibraryApiService>()
+            val requested = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<Unit>()
+            coEvery { service.meProgress("Bearer old-token") } coAnswers {
+                requested.complete(Unit)
+                reply.await()
+                MeProgressDto(listOf(dto("dune", 60.0)))
+            }
+            coEvery { service.meProgress("Bearer token") } returns MeProgressDto(emptyList())
+            val repository = repository(service = service)
+            val older = async { repository.refreshProgress(serverRule.baseUrl(), "old-token") }
+            requested.await()
+            repository.refreshProgress(serverRule.baseUrl(), "token")
+            reply.complete(Unit)
+            older.await()
+            assertNull(repository.observeProgress("dune").first())
+        }
+
+    @Test
+    fun `an older bulk answer cannot restore progress removed by a newer book read`() =
+        runTest(testDispatcher) {
+            database.audiobookDao().upsertAudiobooks(listOf(book("dune", "lib1")))
+            repository.recordProgress("dune", place(60.0, lastUpdate = 1_000L))
+            val service = mockk<AudiobookshelfLibraryApiService>()
+            val requested = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<Unit>()
+            coEvery { service.meProgress(any()) } coAnswers {
+                requested.complete(Unit)
+                reply.await()
+                MeProgressDto(listOf(dto("dune", 60.0), dto("emma", 90.0)))
+            }
+            coEvery { service.mediaProgress(any(), "dune") } throws notFound()
+            val repository = repository(service = service)
+            val older = async { repository.refreshProgress(serverRule.baseUrl(), "token") }
+            requested.await()
+            assertEquals(DomainResult.Success(null), repository.fetchProgress(serverRule.baseUrl(), "token", "dune"))
+            assertNull(repository.observeProgress("dune").first())
+            reply.complete(Unit)
+            assertEquals(DomainResult.Success(Unit), older.await())
+            assertNull(repository.observeProgress("dune").first())
+            assertTrue(repository.observeContinueListening("lib1").first().isEmpty())
+            assertEquals(90.0, repository.observeProgress("emma").first()!!.currentTimeSeconds, 0.0)
+            // A later read can bring back progress actually created after the removal.
+            coEvery { service.meProgress(any()) } returns MeProgressDto(listOf(dto("dune", 120.0, lastUpdate = 2_000L)))
+            repository.refreshProgress(serverRule.baseUrl(), "token")
+            assertEquals(120.0, repository.observeProgress("dune").first()!!.currentTimeSeconds, 0.0)
+        }
+
+    @Test
+    fun `an older book answer cannot restore progress removed by a newer bulk read`() =
+        runTest(testDispatcher) {
+            repository.recordProgress("dune", place(60.0, lastUpdate = 1_000L))
+            val service = mockk<AudiobookshelfLibraryApiService>()
+            val requested = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<Unit>()
+            coEvery { service.mediaProgress(any(), "dune") } coAnswers {
+                requested.complete(Unit)
+                reply.await()
+                dto("dune", 60.0)
+            }
+            coEvery { service.meProgress(any()) } returns MeProgressDto(emptyList())
+            val repository = repository(service = service)
+            val older = async { repository.fetchProgress(serverRule.baseUrl(), "token", "dune") }
+            requested.await()
+            repository.refreshProgress(serverRule.baseUrl(), "token")
+            assertNull(repository.observeProgress("dune").first())
+            reply.complete(Unit)
+            assertEquals(DomainResult.Failure(CatalogError.SUPERSEDED), older.await())
+            assertNull(repository.observeProgress("dune").first())
+        }
+
+    @Test
+    fun `an older book removal cannot drop progress from a newer bulk read`() =
+        runTest(testDispatcher) {
+            val service = mockk<AudiobookshelfLibraryApiService>()
+            val requested = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<Unit>()
+            coEvery { service.mediaProgress(any(), "dune") } coAnswers {
+                requested.complete(Unit)
+                reply.await()
+                throw notFound()
+            }
+            coEvery { service.meProgress(any()) } returns MeProgressDto(listOf(dto("dune", 120.0, lastUpdate = NOW + 1L)))
+            val repository = repository(service = service)
+            val older = async { repository.fetchProgress(serverRule.baseUrl(), "token", "dune") }
+            requested.await()
+            repository.refreshProgress(serverRule.baseUrl(), "token")
+            reply.complete(Unit)
+            older.await()
+            assertEquals(120.0, repository.observeProgress("dune").first()!!.currentTimeSeconds, 0.0)
+        }
+
+    @Test
+    fun `an older bulk removal cannot drop progress from a newer book read`() =
+        runTest(testDispatcher) {
+            val service = mockk<AudiobookshelfLibraryApiService>()
+            val requested = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<Unit>()
+            coEvery { service.meProgress(any()) } coAnswers {
+                requested.complete(Unit)
+                reply.await()
+                MeProgressDto(emptyList())
+            }
+            coEvery { service.mediaProgress(any(), "dune") } returns dto("dune", 120.0, lastUpdate = NOW + 1L)
+            val repository = repository(service = service)
+            val older = async { repository.refreshProgress(serverRule.baseUrl(), "token") }
+            requested.await()
+            repository.fetchProgress(serverRule.baseUrl(), "token", "dune")
+            reply.complete(Unit)
+            older.await()
+            assertEquals(120.0, repository.observeProgress("dune").first()!!.currentTimeSeconds, 0.0)
+        }
+
+    @Test
+    fun `a failed newer book read does not supersede a successful bulk read`() =
+        runTest(testDispatcher) {
+            val service = mockk<AudiobookshelfLibraryApiService>()
+            val requested = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<Unit>()
+            coEvery { service.meProgress(any()) } coAnswers {
+                requested.complete(Unit)
+                reply.await()
+                MeProgressDto(listOf(dto("dune", 120.0)))
+            }
+            coEvery { service.mediaProgress(any(), "dune") } throws java.io.IOException("no connection")
+            val repository = repository(service = service)
+            val older = async { repository.refreshProgress(serverRule.baseUrl(), "token") }
+            requested.await()
+            assertEquals(DomainResult.Failure(CatalogError.NETWORK), repository.fetchProgress(serverRule.baseUrl(), "token", "dune"))
+            reply.complete(Unit)
+            older.await()
+            assertEquals(120.0, repository.observeProgress("dune").first()!!.currentTimeSeconds, 0.0)
+        }
+
+    @Test
+    fun `a post-removal positive read does not admit a pre-removal reply`() =
+        runTest(testDispatcher) {
+            repository.recordProgress("dune", place(60.0, 1_000L))
+            val service = mockk<AudiobookshelfLibraryApiService>()
+            val requested = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<Unit>()
+            coEvery { service.mediaProgress("Bearer old-token", "dune") } coAnswers {
+                requested.complete(Unit)
+                reply.await()
+                dto("dune", 600.0, lastUpdate = 3_000L)
+            }
+            coEvery { service.mediaProgress("Bearer token", "dune") } returns dto("dune", 300.0, lastUpdate = 2_000L)
+            val repository = repository(service = service)
+            val older = async { repository.fetchProgress(serverRule.baseUrl(), "old-token", "dune") }
+            requested.await()
+            repository.dropProgress("dune")
+            repository.fetchProgress(serverRule.baseUrl(), "token", "dune")
+            reply.complete(Unit)
+            assertEquals(DomainResult.Failure(CatalogError.SUPERSEDED), older.await())
+            assertEquals(place(300.0, 2_000L), repository.observeProgress("dune").first())
+        }
+
+    @Test
+    fun `an earlier request can bring a newer present record after a later book read`() =
+        runTest(testDispatcher) {
+            val service = mockk<AudiobookshelfLibraryApiService>()
+            val requested = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<Unit>()
+            coEvery { service.meProgress(any()) } coAnswers {
+                requested.complete(Unit)
+                reply.await()
+                MeProgressDto(listOf(dto("dune", 600.0, lastUpdate = 3_000L)))
+            }
+            coEvery { service.mediaProgress(any(), "dune") } returns dto("dune", 300.0, lastUpdate = 2_000L)
+            val repository = repository(service = service)
+            val older = async { repository.refreshProgress(serverRule.baseUrl(), "token") }
+            requested.await()
+            repository.fetchProgress(serverRule.baseUrl(), "token", "dune")
+            reply.complete(Unit)
+            older.await()
+            assertEquals(place(600.0, 3_000L), repository.observeProgress("dune").first())
+        }
+
+    @Test
+    fun `a present record newer than this phone's save still applies after its PATCH answer`() =
+        runTest(testDispatcher) {
+            val service = mockk<AudiobookshelfLibraryApiService>()
+            val requested = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<Unit>()
+            coEvery { service.meProgress(any()) } coAnswers {
+                requested.complete(Unit)
+                reply.await()
+                MeProgressDto(listOf(dto("dune", 600.0, lastUpdate = 3_000L)))
+            }
+            coEvery { service.updateMediaProgress(any(), "dune", any()) } returns Response.success(Unit)
+            val repository = repository(service = service)
+            val older = async { repository.refreshProgress(serverRule.baseUrl(), "token") }
+            requested.await()
+            repository.recordProgress("dune", place(300.0, 2_000L))
+            repository.saveProgress(serverRule.baseUrl(), "token", "dune", place(300.0, 2_000L))
+            reply.complete(Unit)
+            older.await()
+            assertEquals(place(600.0, 3_000L), repository.observeProgress("dune").first())
+        }
+
+    @Test
+    fun `a superseded read cannot settle the queue or move the last book`() =
+        runTest(testDispatcher) { assertSupersededReadIgnored(syncing = true) }
+
+    @Test
+    fun `Play ignores a server place rejected by a removal marker`() =
+        runTest(testDispatcher) { assertSupersededReadIgnored(syncing = false) }
+
+    private suspend fun TestScope.assertSupersededReadIgnored(syncing: Boolean) {
+        val place = place(300.0, 5L)
+        repository.recordProgress("dune", place)
+        val queue = PendingProgressStoreImpl(database.pendingProgressDao(), testDispatcher)
+        if (syncing) queue.put("lib1", "dune", place)
+        assertEquals(if (syncing) 1 else 0, database.pendingProgressDao().count())
+        val service = mockk<AudiobookshelfLibraryApiService>()
+        val requested = CompletableDeferred<Unit>()
+        val reply = CompletableDeferred<Unit>()
+        coEvery { service.mediaProgress(any(), "dune") } coAnswers {
+            requested.complete(Unit)
+            reply.await()
+            dto("dune", 600.0, lastUpdate = 6L)
+        }
+        val repository = repository(service = service)
+        val lastBook = mockk<LastBookStore>(relaxed = true)
+        val session = LoginSession("token", "refresh", "user-1", "reader", serverRule.baseUrl())
+        val sync =
+            SyncPendingProgressUseCase(
+                queue,
+                repository,
+                mockk<GetValidSessionUseCase> { coEvery { this@mockk.invoke() } returns session },
+                SessionOwnership { signedIn },
+                AccountDataLock(),
+                lastBook,
+                ProgressSendGate(ServerReachability { false }),
+            )
+        val resume = ResolveResumePositionUseCase(repository, queue, ServerReachability { false })
+        val older = async { if (syncing) sync() else resume.fromServer(serverRule.baseUrl(), "token", "dune") }
+        requested.await()
+        repository.dropProgress("dune")
+        reply.complete(Unit)
+        val result = older.await()
+        if (syncing) {
+            assertEquals(ProgressSyncResult.RETRY, result)
+            assertEquals(place, queue.get("dune")!!.progress)
+        } else {
+            assertNull(result)
+        }
+        coVerify(exactly = 0) { lastBook.recordPlace(any(), any()) }
+        assertNull(repository.observeProgress("dune").first())
+    }
+
+    @Test
+    fun `a GET older than a newer device record leaves the queue and last book for the next sync`() =
+        runTest(testDispatcher) { assertNewerDeviceReplyRejected(syncing = true) }
+
+    @Test
+    fun `Play ignores a GET older than a newer device record`() =
+        runTest(testDispatcher) { assertNewerDeviceReplyRejected(syncing = false) }
+
+    private suspend fun TestScope.assertNewerDeviceReplyRejected(syncing: Boolean) {
+        val queued = place(300.0, 5L)
+        val newer = place(700.0, 7L)
+        val queue = PendingProgressStoreImpl(database.pendingProgressDao(), testDispatcher)
+        if (syncing) queue.put("lib1", "dune", queued)
+        repository.recordProgress("dune", queued)
+        val service = mockk<AudiobookshelfLibraryApiService>()
+        val requested = CompletableDeferred<Unit>()
+        val reply = CompletableDeferred<Unit>()
+        coEvery { service.mediaProgress(any(), "dune") } coAnswers {
+            requested.complete(Unit)
+            reply.await()
+            dto("dune", 600.0, lastUpdate = 6L)
+        }
+        coEvery { service.meProgress(any()) } returns MeProgressDto(listOf(dto("dune", 700.0, lastUpdate = 7L)))
+        val repository = repository(service = service)
+        val written = mutableListOf<PlaybackProgress>()
+        val lastBook = mockk<LastBookStore>(relaxed = true)
+        coEvery { lastBook.recordPlace("dune", any()) } coAnswers { written += secondArg<PlaybackProgress>() }
+        val session = LoginSession("token", "refresh", "user-1", "reader", serverRule.baseUrl())
+        val sync =
+            SyncPendingProgressUseCase(
+                queue,
+                repository,
+                mockk<GetValidSessionUseCase> { coEvery { this@mockk.invoke() } returns session },
+                SessionOwnership { signedIn },
+                AccountDataLock(),
+                lastBook,
+                ProgressSendGate(ServerReachability { false }),
+            )
+        val resume = ResolveResumePositionUseCase(repository, queue, ServerReachability { false })
+        val reading = async { if (syncing) sync() else resume.fromServer(serverRule.baseUrl(), "token", "dune") }
+        requested.await()
+        repository.refreshProgress(serverRule.baseUrl(), "token")
+        assertEquals(newer, repository.observeProgress("dune").first())
+        reply.complete(Unit)
+        val result = reading.await()
+        assertEquals(emptyList<PlaybackProgress>(), written)
+        if (syncing) {
+            assertEquals(ProgressSyncResult.RETRY, result)
+            assertEquals(queued, queue.get("dune")!!.progress)
+            coEvery { service.mediaProgress(any(), "dune") } returns dto("dune", 700.0, lastUpdate = 7L)
+            assertEquals(ProgressSyncResult.DONE, sync())
+            assertNull(queue.get("dune"))
+            assertEquals(listOf(newer), written)
+        } else {
+            assertNull(result)
+        }
+        assertEquals(newer, repository.observeProgress("dune").first())
+    }
+
+    @Test
+    fun `the queued save itself keeps an older un-finish reply eligible for recovery`() =
+        runTest(testDispatcher) {
+            val queued = place(120.0, 5L)
+            val queue = PendingProgressStoreImpl(database.pendingProgressDao(), testDispatcher)
+            queue.put("lib1", "dune", queued)
+            repository.recordProgress("dune", queued)
+            val service = mockk<AudiobookshelfLibraryApiService>()
+            coEvery { service.mediaProgress(any(), "dune") } returns dto("dune", 0.0, lastUpdate = 4L)
+            coEvery { service.updateMediaProgress(any(), "dune", any()) } returns Response.success(Unit)
+            val repository = repository(service = service)
+            val session = LoginSession("token", "refresh", "user-1", "reader", serverRule.baseUrl())
+            val sync =
+                SyncPendingProgressUseCase(
+                    queue,
+                    repository,
+                    mockk<GetValidSessionUseCase> { coEvery { this@mockk.invoke() } returns session },
+                    SessionOwnership { signedIn },
+                    AccountDataLock(),
+                    mockk(relaxed = true),
+                    ProgressSendGate(ServerReachability { false }),
+                )
+            assertEquals(ProgressSyncResult.DONE, sync())
+            assertNull(queue.get("dune"))
+            coVerify(exactly = 1) {
+                service.updateMediaProgress(any(), "dune", match { it.currentTime == 120.0 && it.lastUpdate == 5L })
+            }
+            assertEquals(queued, repository.observeProgress("dune").first())
+        }
+
+    @Test
+    fun `an empty cache book absence fences an older bulk reply`() =
+        runTest(testDispatcher) { assertEmptyCacheAbsenceFencesReply(bulkOlder = true) }
+
+    @Test
+    fun `an empty cache bulk absence fences an older book reply`() =
+        runTest(testDispatcher) { assertEmptyCacheAbsenceFencesReply(bulkOlder = false) }
+
+    private suspend fun TestScope.assertEmptyCacheAbsenceFencesReply(bulkOlder: Boolean) {
+        val service = mockk<AudiobookshelfLibraryApiService>()
+        val requested = CompletableDeferred<Unit>()
+        val reply = CompletableDeferred<Unit>()
+        coEvery { service.meProgress(any()) } coAnswers {
+            if (bulkOlder) {
+                requested.complete(Unit)
+                reply.await()
+                MeProgressDto(listOf(dto("dune", 120.0)))
+            } else {
+                MeProgressDto(emptyList())
+            }
+        }
+        coEvery { service.mediaProgress(any(), "dune") } coAnswers {
+            if (bulkOlder) throw notFound()
+            requested.complete(Unit)
+            reply.await()
+            dto("dune", 120.0)
+        }
+        val repository = repository(service = service)
+        val older =
+            async {
+                if (bulkOlder) {
+                    repository.refreshProgress(serverRule.baseUrl(), "token")
+                } else {
+                    repository.fetchProgress(serverRule.baseUrl(), "token", "dune")
+                }
+            }
+        requested.await()
+        if (bulkOlder) {
+            repository.fetchProgress(serverRule.baseUrl(), "token", "dune")
+        } else {
+            repository.refreshProgress(serverRule.baseUrl(), "token")
+        }
+        assertNull(repository.observeProgress("dune").first())
+        reply.complete(Unit)
+        val result = older.await()
+        if (!bulkOlder) assertEquals(DomainResult.Failure(CatalogError.SUPERSEDED), result)
+        assertNull(repository.observeProgress("dune").first())
+        coEvery { service.mediaProgress(any(), "dune") } returns dto("dune", 150.0, lastUpdate = 2_000L)
+        assertEquals(
+            DomainResult.Success(place(150.0, 2_000L)),
+            repository.fetchProgress(serverRule.baseUrl(), "token", "dune"),
+        )
+    }
+
+    @Test
+    fun `an empty bulk absence fences books known only to an older bulk reply`() =
+        runTest(testDispatcher) {
+            val service = mockk<AudiobookshelfLibraryApiService>()
+            val requested = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<Unit>()
+            coEvery { service.meProgress("Bearer old-token") } coAnswers {
+                requested.complete(Unit)
+                reply.await()
+                MeProgressDto(listOf(dto("dune", 120.0)))
+            }
+            coEvery { service.meProgress("Bearer token") } returns MeProgressDto(emptyList())
+            val repository = repository(service = service)
+            val older = async { repository.refreshProgress(serverRule.baseUrl(), "old-token") }
+            requested.await()
+            repository.refreshProgress(serverRule.baseUrl(), "token")
+            reply.complete(Unit)
+            older.await()
+            assertNull(repository.observeProgress("dune").first())
+        }
+
+    private fun dto(
+        audiobookId: String,
+        seconds: Double,
+        lastUpdate: Long = 1_000L,
+    ) = MediaProgressDto(libraryItemId = audiobookId, currentTime = seconds, duration = 7_200.0, lastUpdate = lastUpdate)
+
+    private fun notFound() = HttpException(Response.error<Unit>(404, "{}".toResponseBody()))
+
+    @Test
+    fun `a record the device cannot keep returns an unapplied fetch`() =
         runTest(testDispatcher) {
             val failing = mockk<BookProgressDao>()
             every { failing.observePlaces() } returns emptyFlow()
             coEvery { failing.get(any()) } throws SQLiteFullException("disk full")
             serverRule.enqueueJson(200, """{"currentTime": 120.0, "lastUpdate": 2000}""")
             assertEquals(
-                DomainResult.Success(PlaybackProgress(120.0, null, false, lastUpdateMillis = 2_000L)),
+                DomainResult.Failure(CatalogError.UNKNOWN),
                 repository(progressDao = failing).fetchProgress(serverRule.baseUrl(), "token", "dune"),
             )
         }
@@ -318,7 +904,7 @@ class BookProgressTest {
             database.audiobookDao().upsertAudiobooks(listOf(book("dune", "lib1"), book("emma", "lib1"), book("ivanhoe", "lib1")))
             repository.recordProgress("dune", place(60.0, lastUpdate = 1_000L))
             repository.recordProgress("emma", PlaybackProgress(600.0, 600.0, isFinished = true, lastUpdateMillis = 1_000L))
-            repository.observeAudiobooks("lib1").test {
+            catalog().observeAudiobooks("lib1").test {
                 assertEquals(listOf(60.0, null, null), awaitItem().map { it.progressSeconds })
                 repository.recordProgress("ivanhoe", place(30.0, lastUpdate = 2_000L))
                 assertEquals(listOf(60.0, null, 30.0), awaitItem().map { it.progressSeconds })
@@ -326,14 +912,14 @@ class BookProgressTest {
             }
             assertEquals(
                 60.0,
-                repository
+                catalog()
                     .observeAllAudiobooks()
                     .first()
                     .first()
                     .progressSeconds,
             )
-            assertEquals(60.0, repository.observeAudiobook("lib1", "dune").first()!!.progressSeconds)
-            assertNull(repository.observeAudiobook("lib1", "emma").first()!!.progressSeconds)
+            assertEquals(60.0, catalog().observeAudiobook("lib1", "dune").first()!!.progressSeconds)
+            assertNull(catalog().observeAudiobook("lib1", "emma").first()!!.progressSeconds)
         }
 
     @Test
@@ -360,15 +946,35 @@ class BookProgressTest {
             assertTrue(database.bookProgressDao().getAll().isEmpty())
         }
 
-    private fun repository(progressDao: BookProgressDao = database.bookProgressDao()) =
+    private fun repository(
+        progressDao: BookProgressDao = this.database.bookProgressDao(),
+        service: AudiobookshelfLibraryApiService? = null,
+        database: AbstrakDatabase = this.database,
+    ) = ProgressRepositoryImpl(
+        database = database,
+        bookProgressDao = progressDao,
+        pendingProgressDao = database.pendingProgressDao(),
+        serviceFactory =
+            if (service == null) {
+                AudiobookshelfLibraryServiceFactory(testManagedClients())
+            } else {
+                mockk { every { create(any()) } returns service }
+            },
+        connectivityObserver = connectivity,
+        ioDispatcher = testDispatcher,
+        sessionOwnership = SessionOwnership { signedIn },
+        clock = WallClock { now },
+        serverReachability = ServerReachability { false },
+    )
+
+    private fun catalog() =
         AudiobookRepositoryImpl(
             database = database,
             audiobookDao = database.audiobookDao(),
             audiobookDetailDao = database.audiobookDetailDao(),
-            bookProgressDao = progressDao,
-            pendingProgressDao = database.pendingProgressDao(),
+            bookProgressDao = database.bookProgressDao(),
             syncStateDao = database.librarySyncStateDao(),
-            serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
+            serviceFactory = mockk(),
             connectivityObserver = connectivity,
             ioDispatcher = testDispatcher,
             sessionOwnership = SessionOwnership { signedIn },

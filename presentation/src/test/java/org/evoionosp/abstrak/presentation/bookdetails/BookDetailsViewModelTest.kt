@@ -17,6 +17,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -35,12 +38,13 @@ import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookTrack
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
-import org.evoionosp.abstrak.domain.audiobook.usecase.FetchPlaybackProgressUseCase
+import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveBookProgressUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ProgressSaveResult
 import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshAudiobookDetailUseCase
+import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshBookProgressUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.SetBookPositionUseCase
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkUseCase
@@ -68,22 +72,22 @@ import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.server.AskedByUser
+import org.evoionosp.abstrak.domain.server.ServerReachability
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetCurrentSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
+import org.evoionosp.abstrak.domain.testing.EnglishNames
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
-import org.evoionosp.abstrak.domain.testing.FakePendingProgressStore
 import org.evoionosp.abstrak.domain.testing.FakeServerReachability
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.evoionosp.abstrak.domain.time.WallClock
 import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.playback.PlaybackState
+import org.evoionosp.abstrak.playback.PlaybackStatus
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
-import org.evoionosp.abstrak.presentation.navigation.BOOK_DETAILS_ARG_AUDIOBOOK_ID
-import org.evoionosp.abstrak.presentation.navigation.BOOK_DETAILS_ARG_LIBRARY_ID
 import org.evoionosp.abstrak.presentation.ui.action.InFlightActions
 import org.evoionosp.abstrak.presentation.ui.book.BookPlaceEditor
 import org.evoionosp.abstrak.presentation.ui.book.PlayFrom
@@ -100,6 +104,7 @@ import org.evoionosp.abstrak.presentation.ui.message.UiText
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -179,7 +184,7 @@ class BookDetailsViewModelTest {
         downloads: List<TrackDownload> = emptyList(),
         playback: PlaybackState = PlaybackState(),
         session: LoginSession? = null,
-        refreshAudiobookDetail: RefreshAudiobookDetailUseCase = mockk(),
+        refreshAudiobookDetail: RefreshAudiobookDetailUseCase = signedOutRefresh(),
         deviceProgress: PlaybackProgress? = null,
         serverProgress: PlaybackProgress? = null,
         detail: AudiobookDetail? = null,
@@ -188,19 +193,22 @@ class BookDetailsViewModelTest {
         cached: Boolean = true,
         signedInWhenAsked: LoginSession? = this.session.copy(signInId = SIGN_IN),
         summary: Audiobook? = null,
-        reachability: FakeServerReachability = FakeServerReachability(),
+        reachability: ServerReachability = FakeServerReachability(),
         /** Whether the device was read for the book just before its page opened, as the app opens it. */
         readFirst: Boolean = false,
         /** Whether the phone is online, as the app knows it. */
         availability: MutableStateFlow<CatalogAvailability> = MutableStateFlow(CatalogAvailability()),
+        downloadUpdates: Flow<List<TrackDownload>> = flowOf(downloads),
+        catalogUpdates: Flow<Audiobook?> = flowOf(summary),
+        detailUpdates: Flow<AudiobookDetail?>? = null,
     ): Harness {
         val playbackConnection = mockk<PlaybackConnection>(relaxUnitFun = true)
         val playbackState = MutableStateFlow(playback)
         every { playbackConnection.playbackState } returns playbackState
         every { playbackConnection.stopWithoutSaving() } answers { playbackState.value = PlaybackState() }
         val observeAudiobookDetail = mockk<ObserveAudiobookDetailUseCase>()
-        every { observeAudiobookDetail(any(), any()) } returns
-            if (!cached) {
+        val localDetails =
+            detailUpdates ?: if (!cached) {
                 flowOf(null)
             } else {
                 flowOf(
@@ -213,19 +221,20 @@ class BookDetailsViewModelTest {
                     ),
                 )
             }
+        every { observeAudiobookDetail(any(), any()) } returns localDetails
         val observeAudiobook = mockk<ObserveAudiobookUseCase>()
-        every { observeAudiobook(any(), any()) } returns flowOf(summary)
+        every { observeAudiobook(any(), any()) } returns catalogUpdates
         // the fetch keeps the server's newer record on the device, as the real repository does
         val catalog = FakeAudiobookRepository(fetchProgressResult = DomainResult.Success(serverProgress))
         deviceProgress?.let { catalog.deviceProgress.value = mapOf("book-1" to it) }
         val getValidSession = mockk<GetValidSessionUseCase>()
         coEvery { getValidSession() } returns session
         val observeBookDownloads = mockk<ObserveBookDownloadsUseCase>()
-        every { observeBookDownloads(any()) } returns flowOf(downloads)
+        every { observeBookDownloads(any()) } returns downloadUpdates
         val downloadBook = mockk<DownloadBookUseCase>()
-        coEvery { downloadBook(any(), any(), any(), any(), any()) } returns DownloadBookResult.Enqueued(1)
+        coEvery { downloadBook(any(), any(), any(), any()) } returns DownloadBookResult.Enqueued(1)
         val downloadChapter = mockk<DownloadChapterUseCase>()
-        coEvery { downloadChapter(any(), any(), any(), any()) } returns DownloadChapterResult.Enqueued(1)
+        coEvery { downloadChapter(any(), any(), any()) } returns DownloadChapterResult.Enqueued(1)
         val cancelBookDownload = mockk<CancelBookDownloadUseCase>()
         coEvery { cancelBookDownload(any()) } returns Unit
         val cancelChapterDownload = mockk<CancelChapterDownloadUseCase>()
@@ -262,23 +271,28 @@ class BookDetailsViewModelTest {
                 observeAudiobookDetail = observeAudiobookDetail,
                 observeAudiobook = observeAudiobook,
                 refreshAudiobookDetail = refreshAudiobookDetail,
-                fetchPlaybackProgress = FetchPlaybackProgressUseCase(catalog, FakePendingProgressStore()),
+                refreshBookProgress = RefreshBookProgressUseCase(catalog, getValidSession),
                 observeBookProgress = ObserveBookProgressUseCase(catalog),
-                getValidSessionUseCase = getValidSession,
                 serverReachability = reachability,
                 catalogAvailability = mockk<CatalogAvailabilitySource> { every { this@mockk.availability } returns availability },
-                chapterDownloads =
-                    ChapterDownloads(
-                        observeBookDownloads = observeBookDownloads,
-                        downloadChapter = downloadChapter,
-                        cancelChapterDownload = cancelChapterDownload,
-                        deleteChapterDownload = deleteChapterDownload,
+                downloads =
+                    BookDownloads(
+                        byChapter =
+                            ChapterDownloads(
+                                observeBookDownloads = observeBookDownloads,
+                                downloadChapter = downloadChapter,
+                                cancelChapterDownload = cancelChapterDownload,
+                                deleteChapterDownload = deleteChapterDownload,
+                                scopeCalculator = DownloadScopeCalculator(),
+                            ),
+                        downloadBook = downloadBook,
+                        cancelBookDownload = cancelBookDownload,
+                        deleteBookDownload = deleteBookDownload,
                         scopeCalculator = DownloadScopeCalculator(),
+                        snackbar = snackbar,
+                        appScope = appScope,
+                        mainDispatcher = dispatcher,
                     ),
-                downloadBook = downloadBook,
-                cancelBookDownload = cancelBookDownload,
-                deleteBookDownload = deleteBookDownload,
-                scopeCalculator = DownloadScopeCalculator(),
                 placeEditor =
                     BookPlaceEditor(
                         playbackConnection,
@@ -288,11 +302,10 @@ class BookDetailsViewModelTest {
                         dispatcher,
                     ),
                 appScope = appScope,
-                mainDispatcher = dispatcher,
                 bookmarkInteractions =
                     BookmarkInteractions(
                         observe = ObserveBookmarksUseCase(bookmarks),
-                        add = AddBookmarkUseCase(bookmarks, scheduler, WallClock { 1L }),
+                        add = AddBookmarkUseCase(bookmarks, scheduler, WallClock { 1L }, EnglishNames),
                         rename = RenameBookmarkUseCase(bookmarks, scheduler),
                         delete = DeleteBookmarkUseCase(bookmarks, scheduler),
                         restore = RestoreBookmarkUseCase(bookmarks, scheduler),
@@ -306,6 +319,7 @@ class BookDetailsViewModelTest {
                 snackbar = snackbar,
                 clock = WallClock { NOW_MILLIS },
                 snapshot = snapshot,
+                positionCalculator = PlaybackPositionCalculator(),
             )
         return Harness(
             viewModel = viewModel,
@@ -335,7 +349,7 @@ class BookDetailsViewModelTest {
     fun `shows the cached book while the refresh is still running`() =
         runTest {
             val refresh = mockk<RefreshAudiobookDetailUseCase>()
-            coEvery { refresh(any(), any(), any(), any()) } coAnswers { awaitCancellation() }
+            coEvery { refresh(any(), any()) } coAnswers { awaitCancellation() }
             val harness =
                 createHarness(
                     session =
@@ -354,7 +368,7 @@ class BookDetailsViewModelTest {
                 assertEquals(chapters, state.chapters)
                 cancelAndIgnoreRemainingEvents()
             }
-            coVerify { refresh(any(), any(), "lib-1", "book-1") }
+            coVerify { refresh("lib-1", "book-1") }
         }
 
     @Test
@@ -381,7 +395,7 @@ class BookDetailsViewModelTest {
     fun `offline, a book's place, or that it's finished, shows at once from the device, on the shelf or not`() =
         runTest {
             val offline = mockk<RefreshAudiobookDetailUseCase>()
-            coEvery { offline(any(), any(), any(), any()) } returns DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE)
+            coEvery { offline(any(), any()) } returns DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE)
             val finished = PlaybackProgress(300.0, 300.0, isFinished = true, lastUpdateMillis = 10L, finishedAtMillis = 9L)
             val harness = createHarness(session = session, refreshAudiobookDetail = offline, deviceProgress = finished)
             harness.catalog.fetchProgressResult = DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE)
@@ -436,7 +450,8 @@ class BookDetailsViewModelTest {
     @Test
     fun `Pause pauses the book playing here and leaves the page open`() =
         runTest {
-            val harness = createHarness(playback = PlaybackState(audiobook = book, isPlaying = true, currentBookPositionSeconds = 150.0))
+            val playing = PlaybackState(audiobook = book, status = PlaybackStatus.PLAYING, currentBookPositionSeconds = 150.0)
+            val harness = createHarness(playback = playing)
             val events = eventsOf(harness.viewModel)
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.isPlaying }
@@ -450,7 +465,8 @@ class BookDetailsViewModelTest {
     @Test
     fun `the second tap of a double tap on Pause doesn't play the book again`() =
         runTest {
-            val harness = createHarness(playback = PlaybackState(audiobook = book, isPlaying = true, currentBookPositionSeconds = 150.0))
+            val playing = PlaybackState(audiobook = book, status = PlaybackStatus.PLAYING, currentBookPositionSeconds = 150.0)
+            val harness = createHarness(playback = playing)
             val events = eventsOf(harness.viewModel)
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.isPlaying }
@@ -528,16 +544,20 @@ class BookDetailsViewModelTest {
     fun `with nothing cached and the server out of reach, the page says so, and Retry tries again`() =
         runTest {
             val refresh = mockk<RefreshAudiobookDetailUseCase>()
-            coEvery { refresh(any(), any(), any(), any()) } returns DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE)
+            val retryAnswer = CompletableDeferred<DomainResult<Unit>>()
+            coEvery { refresh(any(), any()) } coAnswers {
+                if (AskedByUser.isCurrent()) retryAnswer.await() else DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE)
+            }
             val harness = createHarness(session = session, refreshAudiobookDetail = refresh, cached = false)
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.loadFailed }
                 harness.viewModel.retry()
                 awaitSatisfying { !it.loadFailed }
+                retryAnswer.complete(DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE))
                 awaitSatisfying { it.loadFailed }
                 cancelAndIgnoreRemainingEvents()
             }
-            coVerify(exactly = 2) { refresh(any(), any(), any(), any()) }
+            coVerify(exactly = 2) { refresh(any(), any()) }
         }
 
     @Test
@@ -545,7 +565,7 @@ class BookDetailsViewModelTest {
         runTest {
             val refresh = mockk<RefreshAudiobookDetailUseCase>()
             val answer = CompletableDeferred<DomainResult<Unit>>()
-            coEvery { refresh(any(), any(), any(), any()) } coAnswers { answer.await() }
+            coEvery { refresh(any(), any()) } coAnswers { answer.await() }
             val harness = createHarness(session = session, refreshAudiobookDetail = refresh, cached = false, summary = book)
             harness.viewModel.uiState.test {
                 val first = awaitSatisfying { it.audiobook != null }
@@ -566,7 +586,7 @@ class BookDetailsViewModelTest {
         runTest {
             val refresh = mockk<RefreshAudiobookDetailUseCase>()
             val answer = CompletableDeferred<DomainResult<Unit>>()
-            coEvery { refresh(any(), any(), any(), any()) } coAnswers { answer.await() }
+            coEvery { refresh(any(), any()) } coAnswers { answer.await() }
             val harness =
                 createHarness(
                     session = session,
@@ -582,7 +602,7 @@ class BookDetailsViewModelTest {
                 assertFalse(shown.loadFailed)
                 cancelAndIgnoreRemainingEvents()
             }
-            coVerify(exactly = 1) { refresh(any(), any(), any(), any()) }
+            coVerify(exactly = 1) { refresh(any(), any()) }
             answer.complete(DomainResult.Failure(CatalogError.NETWORK))
         }
 
@@ -592,7 +612,7 @@ class BookDetailsViewModelTest {
             val refresh = mockk<RefreshAudiobookDetailUseCase>()
             val asked = mutableListOf<Boolean>()
             val retried = CompletableDeferred<DomainResult<Unit>>()
-            coEvery { refresh(any(), any(), any(), any()) } coAnswers {
+            coEvery { refresh(any(), any()) } coAnswers {
                 asked += AskedByUser.isCurrent()
                 if (asked.size == 1) DomainResult.Failure(CatalogError.NETWORK) else retried.await()
             }
@@ -619,13 +639,22 @@ class BookDetailsViewModelTest {
     fun `a retry the server doesn't answer says it couldn't reach the server, and one offline says so`() =
         runTest {
             val refresh = mockk<RefreshAudiobookDetailUseCase>()
-            val failures = ArrayDeque(listOf(CatalogError.NETWORK, CatalogError.NETWORK, CatalogError.CONNECTIVITY_UNAVAILABLE))
-            coEvery { refresh(any(), any(), any(), any()) } coAnswers { DomainResult.Failure(failures.removeFirst()) }
+            val retryAnswer = CompletableDeferred<DomainResult<Unit>>()
+            val failures = ArrayDeque(listOf(CatalogError.NETWORK, CatalogError.CONNECTIVITY_UNAVAILABLE))
+            coEvery { refresh(any(), any()) } coAnswers {
+                if (AskedByUser.isCurrent() && !retryAnswer.isCompleted) {
+                    retryAnswer.await()
+                } else {
+                    DomainResult.Failure(failures.removeFirst())
+                }
+            }
             val harness = createHarness(session = session, refreshAudiobookDetail = refresh, cached = false, summary = book)
             harness.snackbar.messages.test {
                 harness.viewModel.uiState.test {
                     awaitSatisfying { it.details == DetailsState.UNAVAILABLE }
                     harness.viewModel.retry()
+                    awaitSatisfying { it.details == DetailsState.LOADING }
+                    retryAnswer.complete(DomainResult.Failure(CatalogError.NETWORK))
                     awaitSatisfying { it.details == DetailsState.UNAVAILABLE }
                     cancelAndIgnoreRemainingEvents()
                 }
@@ -727,9 +756,35 @@ class BookDetailsViewModelTest {
         }
 
     @Test
+    fun `the first state on return no longer has downloads and bookmarks deleted while away`() =
+        runTest(dispatcher) {
+            val mark = Bookmark("book-1", 120.0, "The duel", createdAtMillis = 1L)
+            val bookmarks = FakeBookmarkRepository(listOf(mark))
+            val downloads = MutableStateFlow(listOf(download(0, DownloadStatus.COMPLETED)))
+            val state =
+                createHarness(readFirst = true, summary = book, bookmarks = bookmarks, downloadUpdates = downloads)
+                    .viewModel.uiState
+            val screen = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { state.collect {} }
+            assertEquals(listOf(mark), state.value.bookmarks)
+            assertTrue(state.value.hasDownloadedAudio)
+            screen.cancel()
+            advanceTimeBy(10_001)
+            bookmarks.bookmarks.value = emptyList()
+            downloads.value = emptyList()
+            advanceUntilIdle()
+
+            val returning = state.value
+            assertEquals(emptyList<Bookmark>(), returning.bookmarks)
+            assertFalse(returning.hasDownloadedAudio)
+        }
+
+    @Test
     fun `a book never opened, read before its page opened, starts on the catalog's copy with its details loading`() =
         runTest {
-            val harness = createHarness(readFirst = true, cached = false, summary = book)
+            val refresh = mockk<RefreshAudiobookDetailUseCase>()
+            coEvery { refresh(any(), any()) } coAnswers { awaitCancellation() }
+            val harness =
+                createHarness(session = session, refreshAudiobookDetail = refresh, readFirst = true, cached = false, summary = book)
             val first = harness.viewModel.uiState.value
             assertEquals(book, first.audiobook)
             assertEquals(DetailsState.LOADING, first.details)
@@ -777,8 +832,27 @@ class BookDetailsViewModelTest {
                 assertEquals(DetailsState.UNAVAILABLE, awaitItem().details)
                 cancelAndIgnoreRemainingEvents()
             }
-            coVerify(exactly = 0) { refresh(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { refresh(any(), any()) }
             assertEquals(emptyList<String>(), harness.catalog.fetchedProgressBooks)
+        }
+
+    @Test
+    fun `offline, a book never opened can be marked finished from its catalog length`() =
+        runTest(dispatcher) {
+            val harness =
+                createHarness(
+                    readFirst = true,
+                    summary = book,
+                    cached = false,
+                    availability = MutableStateFlow(CatalogAvailability(isOnline = false)),
+                )
+            val viewModel = harness.viewModel
+
+            assertEquals(300.0, viewModel.uiState.value.totalSeconds, 0.0)
+            viewModel.markFinished()
+            advanceUntilIdle()
+
+            coVerify { harness.setBookPosition("lib-1", "book-1", 300.0, 300.0, NOW_MILLIS, false, SIGN_IN) }
         }
 
     @Test
@@ -796,8 +870,8 @@ class BookDetailsViewModelTest {
                 cancelAndIgnoreRemainingEvents()
             }
             verify(exactly = 0) { nothing.playbackConnection.playAudiobook(any(), any()) }
-            coVerify(exactly = 0) { nothing.downloadBook(any(), any(), any(), any(), any()) }
-            coVerify(exactly = 0) { nothing.downloadChapter(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { nothing.downloadBook(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { nothing.downloadChapter(any(), any(), any()) }
             val part =
                 createHarness(
                     readFirst = true,
@@ -817,10 +891,218 @@ class BookDetailsViewModelTest {
         }
 
     @Test
+    fun `missing details retry when the server answers again without a second request in flight`() =
+        runTest(dispatcher) {
+            val back = MutableSharedFlow<Unit>()
+            val reachability =
+                object : ServerReachability {
+                    override val backInReach = back
+
+                    override fun isUnreachable() = false
+                }
+            val refresh = mockk<RefreshAudiobookDetailUseCase>()
+            val attempts = mutableListOf<Boolean>()
+            val answer = CompletableDeferred<DomainResult<Unit>>()
+            val details = MutableStateFlow<AudiobookDetail?>(null)
+            coEvery { refresh(any(), any()) } coAnswers {
+                attempts += AskedByUser.isCurrent()
+                if (attempts.size == 1) DomainResult.Failure(CatalogError.NETWORK) else answer.await()
+            }
+            val harness =
+                createHarness(
+                    session = session,
+                    refreshAudiobookDetail = refresh,
+                    summary = book,
+                    detailUpdates = details,
+                    reachability = reachability,
+                    availability = MutableStateFlow(CatalogAvailability(isOnline = true)),
+                )
+            harness.viewModel.uiState.test {
+                awaitSatisfying { it.details == DetailsState.UNAVAILABLE }
+                back.emit(Unit)
+                assertEquals(listOf(false, false), attempts)
+                awaitSatisfying { it.details == DetailsState.LOADING }
+                back.emit(Unit)
+                assertEquals(listOf(false, false), attempts)
+                answer.complete(DomainResult.Success(Unit))
+                advanceUntilIdle()
+                assertEquals(listOf(false, false), attempts)
+                details.value = AudiobookDetail(book, null, chapters, tracks, 0L)
+                awaitSatisfying { it.details == DetailsState.LOADED }
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `headers from a stalled details response can trigger only one follow-up`() =
+        runTest(dispatcher) {
+            val back = MutableSharedFlow<Unit>()
+            var unreachable = true
+            val reachability =
+                object : ServerReachability {
+                    override val backInReach = back
+
+                    override fun isUnreachable() = unreachable
+                }
+            val refresh = mockk<RefreshAudiobookDetailUseCase>()
+            val details = MutableStateFlow<AudiobookDetail?>(null)
+            var attempts = 0
+            var stalls = true
+            coEvery { refresh(any(), any()) } coAnswers {
+                attempts++
+                if (stalls && attempts <= 3) {
+                    unreachable = false
+                    back.emit(Unit)
+                    delay(1_000)
+                    unreachable = true
+                    DomainResult.Failure(CatalogError.NETWORK)
+                } else {
+                    details.value = AudiobookDetail(book, null, chapters, tracks, 0L)
+                    DomainResult.Success(Unit)
+                }
+            }
+            val page =
+                createHarness(
+                    session = session,
+                    refreshAudiobookDetail = refresh,
+                    summary = book,
+                    detailUpdates = details,
+                    reachability = reachability,
+                ).viewModel
+            advanceUntilIdle()
+            assertEquals(2, attempts)
+            assertEquals(DetailsState.UNAVAILABLE, page.uiState.value.details)
+
+            stalls = false
+            unreachable = false
+            back.emit(Unit)
+            advanceUntilIdle()
+            assertEquals(3, attempts)
+            assertEquals(DetailsState.LOADED, page.uiState.value.details)
+        }
+
+    @Test
+    fun `a failed edition refresh retries on server recovery and Mark finished uses the new length`() =
+        runTest(dispatcher) {
+            val firstEdition = book.copy(updatedAtMillis = 1L)
+            val nextEdition = book.copy(title = "New Edition", updatedAtMillis = 2L, durationInSeconds = 420L)
+            val oldDetail = AudiobookDetail(firstEdition, "First edition", chapters, tracks, 0L, updatedAtMillis = 1L)
+            val nextChapters = listOf(AudiobookChapter(title = "New chapter", startInSeconds = 0, endInSeconds = 450))
+            val nextDetail =
+                oldDetail.copy(
+                    audiobook = nextEdition.copy(durationInSeconds = 450L),
+                    description = "Second edition",
+                    chapters = nextChapters,
+                    updatedAtMillis = 2L,
+                )
+            val catalog = MutableStateFlow<Audiobook?>(firstEdition)
+            val details = MutableStateFlow<AudiobookDetail?>(oldDetail)
+            val back = MutableSharedFlow<Unit>()
+            val reachability =
+                object : ServerReachability {
+                    override val backInReach = back
+
+                    override fun isUnreachable() = false
+                }
+            val refresh = mockk<RefreshAudiobookDetailUseCase>()
+            val recovery = CompletableDeferred<Unit>()
+            var attempts = 0
+            coEvery { refresh(any(), any()) } coAnswers {
+                when (++attempts) {
+                    1 -> {
+                        DomainResult.Success(Unit)
+                    }
+
+                    2 -> {
+                        DomainResult.Failure(CatalogError.NETWORK)
+                    }
+
+                    else -> {
+                        recovery.await()
+                        details.value = nextDetail
+                        DomainResult.Success(Unit)
+                    }
+                }
+            }
+            val harness =
+                createHarness(
+                    session = session,
+                    refreshAudiobookDetail = refresh,
+                    readFirst = true,
+                    summary = firstEdition,
+                    catalogUpdates = catalog,
+                    detailUpdates = details,
+                    reachability = reachability,
+                )
+            val page = harness.viewModel
+            catalog.value = nextEdition
+            advanceUntilIdle()
+            assertEquals(2, attempts)
+            assertEquals(
+                "New Edition",
+                page.uiState.value.audiobook
+                    ?.title,
+            )
+            assertEquals(DetailsState.LOADED, page.uiState.value.details)
+            assertEquals(chapters, page.uiState.value.chapters)
+            assertEquals(300.0, page.uiState.value.totalSeconds, 0.0)
+
+            back.emit(Unit)
+            advanceUntilIdle()
+            assertEquals(3, attempts)
+            assertEquals("First edition", page.uiState.value.info.description)
+            recovery.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(nextChapters, page.uiState.value.chapters)
+            assertEquals(450.0, page.uiState.value.totalSeconds, 0.0)
+            page.markFinished()
+            advanceUntilIdle()
+            coVerify { harness.setBookPosition("lib-1", "book-1", 450.0, 450.0, NOW_MILLIS, false, SIGN_IN) }
+        }
+
+    @Test
+    fun `reconnecting during a load retries after that request fails`() =
+        runTest(dispatcher) {
+            val availability = MutableStateFlow(CatalogAvailability(isOnline = true))
+            val firstAnswer = CompletableDeferred<DomainResult<Unit>>()
+            val details = MutableStateFlow<AudiobookDetail?>(null)
+            val refresh = mockk<RefreshAudiobookDetailUseCase>()
+            var attempts = 0
+            coEvery { refresh(any(), any()) } coAnswers {
+                if (++attempts == 1) {
+                    firstAnswer.await()
+                } else {
+                    details.value = AudiobookDetail(book, null, chapters, tracks, 0L)
+                    DomainResult.Success(Unit)
+                }
+            }
+            val page =
+                createHarness(
+                    session = session,
+                    refreshAudiobookDetail = refresh,
+                    summary = book,
+                    detailUpdates = details,
+                    availability = availability,
+                ).viewModel
+            assertEquals(1, attempts)
+            availability.value = CatalogAvailability(isOnline = false)
+            assertEquals(Offline.NO_CONNECTION, page.uiState.value.offline)
+            availability.value = CatalogAvailability(isOnline = true)
+            assertNull(page.uiState.value.offline)
+            assertEquals(1, attempts)
+
+            firstAnswer.complete(DomainResult.Failure(CatalogError.CONNECTIVITY_UNAVAILABLE))
+            advanceUntilIdle()
+            assertEquals(2, attempts)
+            assertEquals(DetailsState.LOADED, page.uiState.value.details)
+            assertEquals(chapters, page.uiState.value.chapters)
+        }
+
+    @Test
     fun `back online, the details missing load by themselves, shown loading meanwhile`() =
         runTest {
             val refresh = mockk<RefreshAudiobookDetailUseCase>()
-            coEvery { refresh(any(), any(), any(), any()) } coAnswers { awaitCancellation() }
+            coEvery { refresh(any(), any()) } coAnswers { awaitCancellation() }
             val availability = MutableStateFlow(CatalogAvailability(isOnline = false))
             val harness =
                 createHarness(
@@ -838,14 +1120,14 @@ class BookDetailsViewModelTest {
                 assertEquals(DetailsState.LOADING, back.details)
                 cancelAndIgnoreRemainingEvents()
             }
-            coVerify(exactly = 1) { refresh(any(), any(), any(), any()) }
+            coVerify(exactly = 1) { refresh(any(), any()) }
         }
 
     @Test
     fun `with offline mode turned off, the details missing load by themselves, and the server out of reach says so`() =
         runTest {
             val refresh = mockk<RefreshAudiobookDetailUseCase>()
-            coEvery { refresh(any(), any(), any(), any()) } coAnswers { awaitCancellation() }
+            coEvery { refresh(any(), any()) } coAnswers { awaitCancellation() }
             val availability = MutableStateFlow(CatalogAvailability(isOnline = false, isOfflineMode = true))
             val harness =
                 createHarness(
@@ -865,7 +1147,7 @@ class BookDetailsViewModelTest {
                 assertEquals(DetailsState.UNAVAILABLE, back.details)
                 cancelAndIgnoreRemainingEvents()
             }
-            coVerify(exactly = 1) { refresh(any(), any(), any(), any()) }
+            coVerify(exactly = 1) { refresh(any(), any()) }
         }
 
     @Test
@@ -887,7 +1169,7 @@ class BookDetailsViewModelTest {
                 awaitSatisfying { it.offline == null }
                 cancelAndIgnoreRemainingEvents()
             }
-            coVerify(exactly = 0) { refresh(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { refresh(any(), any()) }
         }
 
     @Test
@@ -902,17 +1184,21 @@ class BookDetailsViewModelTest {
         }
 
     @Test
-    fun `a page opened with nothing read first starts empty, as for a book the device doesn't have`() =
+    fun `a page opened for a book the device doesn't have starts loading`() =
         runTest {
-            val harness = createHarness(summary = book)
-            assertNull(harness.viewModel.uiState.value.audiobook)
+            val refresh = mockk<RefreshAudiobookDetailUseCase>()
+            coEvery { refresh(any(), any()) } coAnswers { awaitCancellation() }
+            val harness = createHarness(session = session, refreshAudiobookDetail = refresh, cached = false)
+            val first = harness.viewModel.uiState.value
+            assertNull(first.audiobook)
+            assertFalse(first.loadFailed)
         }
 
     @Test
     fun `a cached book shows even when the refresh fails`() =
         runTest {
             val refresh = mockk<RefreshAudiobookDetailUseCase>()
-            coEvery { refresh(any(), any(), any(), any()) } returns DomainResult.Failure(CatalogError.NETWORK)
+            coEvery { refresh(any(), any()) } returns DomainResult.Failure(CatalogError.NETWORK)
             val harness = createHarness(session = session, refreshAudiobookDetail = refresh)
             harness.viewModel.uiState.test {
                 val loaded = awaitSatisfying { it.audiobook != null }
@@ -921,16 +1207,22 @@ class BookDetailsViewModelTest {
             }
         }
 
+    private fun signedOutRefresh(): RefreshAudiobookDetailUseCase {
+        val refresh = mockk<RefreshAudiobookDetailUseCase>()
+        coEvery { refresh(any(), any()) } returns DomainResult.Failure(CatalogError.AUTH)
+        return refresh
+    }
+
     private fun succeedingRefresh(): RefreshAudiobookDetailUseCase {
         val refresh = mockk<RefreshAudiobookDetailUseCase>()
-        coEvery { refresh(any(), any(), any(), any()) } returns DomainResult.Success(Unit)
+        coEvery { refresh(any(), any()) } returns DomainResult.Success(Unit)
         return refresh
     }
 
     @Test
     fun `continue listening resumes the playing book instead of pausing it`() =
         runTest {
-            val harness = createHarness(playback = PlaybackState(audiobook = book, isPlaying = true))
+            val harness = createHarness(playback = PlaybackState(audiobook = book, status = PlaybackStatus.PLAYING))
             harness.viewModel.playBook()
             verify { harness.playbackConnection.play() }
             verify(exactly = 0) { harness.playbackConnection.pause() }
@@ -977,7 +1269,7 @@ class BookDetailsViewModelTest {
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.chapters.isNotEmpty() && it.progressSeconds == 150.0 }
                 harness.viewModel.playChapter(chapters[2])
-                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[2]) }
+                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[2], index = 2) }
                 verify(exactly = 0) { harness.playbackConnection.seekToBookSeconds(any(), any()) }
                 verify(exactly = 0) { harness.playbackConnection.play() }
                 harness.viewModel.confirmPlayFrom()
@@ -997,7 +1289,7 @@ class BookDetailsViewModelTest {
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.chapters.isNotEmpty() && it.progressSeconds == 150.0 }
                 harness.viewModel.playChapter(chapters[0])
-                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[0]) }
+                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[0], index = 0) }
                 harness.viewModel.dismissPlayFrom()
                 awaitSatisfying { it.pendingPlayFrom == null }
                 verify(exactly = 0) { harness.playbackConnection.seekToBookSeconds(any(), any()) }
@@ -1066,7 +1358,7 @@ class BookDetailsViewModelTest {
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.chapters.isNotEmpty() && it.progressSeconds == 150.0 }
                 harness.viewModel.playChapter(chapters[2])
-                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[2]) }
+                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[2], index = 2) }
                 assertEquals(emptyList<BookDetailsUiEvent>(), events)
                 harness.viewModel.confirmPlayFrom()
                 assertEquals(listOf(BookDetailsUiEvent.OpenPlayer), events)
@@ -1082,7 +1374,7 @@ class BookDetailsViewModelTest {
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.chapters.isNotEmpty() && it.progressSeconds == 150.0 }
                 harness.viewModel.playChapter(chapters[0])
-                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[0]) }
+                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[0], index = 0) }
                 harness.viewModel.dismissPlayFrom()
                 awaitSatisfying { it.pendingPlayFrom == null }
                 assertEquals(emptyList<BookDetailsUiEvent>(), events)
@@ -1130,7 +1422,7 @@ class BookDetailsViewModelTest {
                     playback =
                         PlaybackState(
                             audiobook = book,
-                            isPlaying = true,
+                            status = PlaybackStatus.PLAYING,
                             currentBookPositionSeconds = 150.0,
                         ),
                 )
@@ -1142,7 +1434,6 @@ class BookDetailsViewModelTest {
                         "lib-1",
                         "book-1",
                         150.0,
-                        false,
                         false,
                     )
                 }
@@ -1159,7 +1450,7 @@ class BookDetailsViewModelTest {
                 harness.viewModel.onChapterDownload(ChapterDownloadAction.Download(1))
                 harness.viewModel.onChapterDownload(ChapterDownloadAction.Cancel(2))
                 harness.viewModel.cancelBookDownload()
-                coVerify { harness.downloadChapter("lib-1", "book-1", 1, false) }
+                coVerify { harness.downloadChapter("lib-1", "book-1", 1) }
                 coVerify { harness.cancelChapterDownload("lib-1", "book-1", 2) }
                 coVerify { harness.cancelBookDownload("book-1") }
                 cancelAndIgnoreRemainingEvents()
@@ -1455,7 +1746,7 @@ class BookDetailsViewModelTest {
         runTest {
             val harness =
                 createHarness(
-                    playback = PlaybackState(audiobook = book, isPlaying = true, currentBookPositionSeconds = 150.0),
+                    playback = PlaybackState(audiobook = book, status = PlaybackStatus.PLAYING, currentBookPositionSeconds = 150.0),
                 )
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.audiobook != null && it.totalSeconds > 0 }
@@ -1747,13 +2038,50 @@ class BookDetailsViewModelTest {
                 harness.viewModel.downloadBook()
                 harness.viewModel.downloadBook()
                 harness.viewModel.cancelBookDownload()
-                coVerify(exactly = 1) { harness.downloadBook(any(), any(), any(), any(), any()) }
+                coVerify(exactly = 1) { harness.downloadBook(any(), any(), any(), any()) }
                 coVerify(exactly = 0) { harness.cancelBookDownload(any()) }
                 advanceUntilIdle()
                 harness.viewModel.cancelBookDownload()
                 coVerify(exactly = 1) { harness.cancelBookDownload("book-1") }
                 cancelAndIgnoreRemainingEvents()
             }
+        }
+
+    @Test
+    fun `a download or a cancel the device can't write down, as on a full disk, says so, and the page stays`() =
+        runTest {
+            val harness = createHarness()
+            coEvery { harness.downloadBook(any(), any(), any(), any()) } throws IllegalStateException("database or disk is full")
+            coEvery { harness.cancelBookDownload(any()) } throws IllegalStateException("database or disk is full")
+            harness.viewModel.downloadBook()
+            advanceUntilIdle()
+            harness.viewModel.cancelBookDownload()
+            advanceUntilIdle()
+            harness.snackbar.messages.test {
+                assertEquals(SnackbarMessage(UiText.Resource(R.string.downloads_status_failed), SnackbarType.ERROR), awaitItem())
+                assertEquals(SnackbarMessage(UiText.Resource(R.string.error_unknown), SnackbarType.ERROR), awaitItem())
+            }
+            assertNotNull(harness.viewModel.uiState.value.audiobook)
+        }
+
+    @Test
+    fun `a delete that fails closes its dialog and says so, a chapter's where the chapters are`() =
+        runTest {
+            val harness = createHarness(downloads = listOf(download(0, DownloadStatus.COMPLETED, 60, 60)))
+            coEvery { harness.deleteBookDownload(any()) } throws IllegalStateException("database or disk is full")
+            coEvery { harness.deleteChapterDownload(any(), any(), any()) } throws IllegalStateException("database or disk is full")
+            val failure = SnackbarMessage(UiText.Plural(R.plurals.downloads_delete_failed, 1), SnackbarType.ERROR)
+            advanceUntilIdle()
+            harness.viewModel.requestDeleteBook()
+            harness.viewModel.confirmDelete()
+            advanceUntilIdle()
+            assertNull(harness.viewModel.uiState.value.pendingDelete)
+            harness.snackbar.messages.test { assertEquals(failure, awaitItem()) }
+            harness.viewModel.onChapterDownload(ChapterDownloadAction.Delete(0))
+            harness.viewModel.confirmDelete()
+            advanceUntilIdle()
+            assertNull(harness.viewModel.uiState.value.pendingDelete)
+            harness.viewModel.chapterDownloadMessages.test { assertEquals(failure, awaitItem()) }
         }
 
     @Test
@@ -1765,9 +2093,9 @@ class BookDetailsViewModelTest {
                 harness.viewModel.onChapterDownload(ChapterDownloadAction.Download(1))
                 harness.viewModel.onChapterDownload(ChapterDownloadAction.Cancel(1))
                 harness.viewModel.onChapterDownload(ChapterDownloadAction.Download(2))
-                coVerify(exactly = 1) { harness.downloadChapter("lib-1", "book-1", 1, false) }
+                coVerify(exactly = 1) { harness.downloadChapter("lib-1", "book-1", 1) }
                 coVerify(exactly = 0) { harness.cancelChapterDownload(any(), any(), any()) }
-                coVerify(exactly = 1) { harness.downloadChapter("lib-1", "book-1", 2, false) }
+                coVerify(exactly = 1) { harness.downloadChapter("lib-1", "book-1", 2) }
                 cancelAndIgnoreRemainingEvents()
             }
         }

@@ -1,8 +1,6 @@
 package org.evoionosp.abstrak.presentation.auth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -11,18 +9,16 @@ import kotlinx.coroutines.test.setMain
 import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.auth.repository.AuthRepository
-import org.evoionosp.abstrak.domain.auth.usecase.LoginUseCase
+import org.evoionosp.abstrak.domain.auth.usecase.SignInUseCase
 import org.evoionosp.abstrak.domain.server.ServerUrlValidator
 import org.evoionosp.abstrak.domain.server.model.ServerCheckResult
 import org.evoionosp.abstrak.domain.server.model.ServerError
 import org.evoionosp.abstrak.domain.server.model.ServerStatus
 import org.evoionosp.abstrak.domain.server.repository.ServerRepository
-import org.evoionosp.abstrak.domain.server.usecase.ServerHealthCheckUseCase
-import org.evoionosp.abstrak.domain.server.usecase.ServerPingUseCase
-import org.evoionosp.abstrak.domain.session.LoginSession
-import org.evoionosp.abstrak.domain.session.SessionStore
+import org.evoionosp.abstrak.domain.server.usecase.CheckServerUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveLastServerUrlUseCase
 import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
+import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.evoionosp.abstrak.domain.testing.testSaveSessionUseCase
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.junit.After
@@ -99,39 +95,17 @@ class AuthViewModelPrefillTest {
         }
 
     private fun viewModel(lastServerUrl: String?): AuthViewModel {
-        val sessionStore = PrefillFakeSessionStore(lastServerUrl)
+        val sessionStore = FakeSessionStore(initialSession = null, lastServerUrl)
         val serverRepository = UnusedServerRepository()
         val authRepository = UnusedAuthRepository()
         return AuthViewModel(
-            serverPingUseCase = ServerPingUseCase(serverRepository),
-            serverHealthCheckUseCase = ServerHealthCheckUseCase(serverRepository),
-            loginUseCase = LoginUseCase(authRepository),
-            saveSessionUseCase =
-                testSaveSessionUseCase(sessionStore),
-            observeLastServerUrlUseCase = ObserveLastServerUrlUseCase(sessionStore),
+            checkServer = CheckServerUseCase(serverRepository),
+            signIn = SignInUseCase(authRepository, testSaveSessionUseCase(sessionStore)),
+            observeLastServerUrl = ObserveLastServerUrlUseCase(sessionStore),
             serverUrlValidator = ServerUrlValidator { it == "https://books.example.com" },
             snackbar = SnackbarController(),
             localNetworkAccess = FakeLocalNetworkAccess(),
         )
-    }
-}
-
-private class PrefillFakeSessionStore(
-    lastServerUrl: String?,
-) : SessionStore {
-    private val sessionFlow = MutableStateFlow<LoginSession?>(null)
-    private val lastServerFlow = MutableStateFlow(lastServerUrl)
-    override val session: Flow<LoginSession?> = sessionFlow
-    override val lastServerUrl: Flow<String?> = lastServerFlow
-
-    override suspend fun saveSession(session: LoginSession): LoginSession {
-        sessionFlow.value = session
-        lastServerFlow.value = session.baseUrl
-        return session
-    }
-
-    override suspend fun clearSession() {
-        sessionFlow.value = null
     }
 }
 

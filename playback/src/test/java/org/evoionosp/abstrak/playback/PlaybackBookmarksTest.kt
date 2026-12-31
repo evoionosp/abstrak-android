@@ -13,6 +13,7 @@ import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseC
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkResult
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkUseCase
+import org.evoionosp.abstrak.domain.testing.EnglishNames
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
 import org.evoionosp.abstrak.domain.testing.testAudiobook
@@ -57,7 +58,7 @@ class PlaybackBookmarksTest {
             context = ApplicationProvider.getApplicationContext(),
             playbackConnection = connection,
             observeAudiobookDetail = observe,
-            addBookmark = AddBookmarkUseCase(repository, scheduler, WallClock { 7L }),
+            addBookmark = AddBookmarkUseCase(repository, scheduler, WallClock { 7L }, EnglishNames),
         )
     }
 
@@ -123,7 +124,7 @@ class PlaybackBookmarksTest {
     @Test
     fun `while the next book loads, it bookmarks nothing and says the book is still loading`() =
         runTest {
-            val loading = PlaybackState(audiobook = book, isPreparing = true, currentBookPositionSeconds = 30.0)
+            val loading = PlaybackState(audiobook = book, status = PlaybackStatus.PREPARING, currentBookPositionSeconds = 30.0)
             assertNull(bookmarks(loading, playerPositionSeconds = null).addAtPlaybackPosition())
             assertEquals(emptyList<Bookmark>(), repository.bookmarks.value)
             assertEquals("The book is still loading. Bookmark it once it plays.", ShadowToast.getTextOfLatestToast())

@@ -9,7 +9,7 @@ together and where new code goes.
 
 - **Report a bug.** Search the [issues](https://github.com/evoionosp/abstrak-android/issues) first,
   then open one with the bug report form. In the app, Settings > Report a bug opens the form with your
-  app version, Android version and device filled in, and shares a diagnostics file you can attach.
+  app version, Android version and device filled in, and saves or shares a diagnostics file you can attach.
   Never post tokens, passwords or your server's address.
 - **Suggest a feature.** Open an issue that describes the problem you want solved, not only the
   solution.

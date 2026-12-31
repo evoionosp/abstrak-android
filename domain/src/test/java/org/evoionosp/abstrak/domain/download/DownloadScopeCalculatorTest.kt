@@ -2,7 +2,6 @@ package org.evoionosp.abstrak.domain.download
 import org.evoionosp.abstrak.domain.testing.testChapter
 import org.evoionosp.abstrak.domain.testing.testTrack
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DownloadScopeCalculatorTest {
@@ -21,43 +20,6 @@ class DownloadScopeCalculatorTest {
             testTrack(index = 3, startOffsetInSeconds = 180, durationInSeconds = 60),
             testTrack(index = 4, startOffsetInSeconds = 240, durationInSeconds = 60),
         )
-
-    @Test
-    fun `totalDurationSeconds prefers the declared duration`() {
-        assertEquals(
-            600.0,
-            calculator.totalDurationSeconds(
-                tracks = listOf(testTrack(durationInSeconds = 300)),
-                declaredDurationSeconds = 600,
-            ),
-        )
-    }
-
-    @Test
-    fun `totalDurationSeconds falls back to the track span`() {
-        val spanned =
-            listOf(
-                testTrack(index = 0, startOffsetInSeconds = 0, durationInSeconds = 300),
-                testTrack(index = 1, startOffsetInSeconds = 300, durationInSeconds = 100),
-            )
-        assertEquals(400.0, calculator.totalDurationSeconds(tracks = spanned, declaredDurationSeconds = null))
-    }
-
-    @Test
-    fun `totalDurationSeconds ignores a zero declared duration`() {
-        assertEquals(
-            300.0,
-            calculator.totalDurationSeconds(
-                tracks = listOf(testTrack(durationInSeconds = 300)),
-                declaredDurationSeconds = 0,
-            ),
-        )
-    }
-
-    @Test
-    fun `totalDurationSeconds is null when nothing is known`() {
-        assertNull(calculator.totalDurationSeconds(tracks = emptyList(), declaredDurationSeconds = null))
-    }
 
     @Test
     fun `book download with unknown position covers every track`() {

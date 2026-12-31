@@ -1,7 +1,6 @@
 package org.evoionosp.abstrak.data.audiobook.repository
 import android.util.Log
 import com.google.gson.JsonSyntaxException
-import java.io.IOException
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
@@ -40,6 +39,7 @@ class AudiobookRepositoryLoggingTest {
     private val logged = CapturingTree()
     private lateinit var database: AbstrakDatabase
     private lateinit var repository: AudiobookRepositoryImpl
+    private lateinit var progress: ProgressRepositoryImpl
 
     @Before
     fun setUp() {
@@ -51,8 +51,19 @@ class AudiobookRepositoryLoggingTest {
                 audiobookDao = database.audiobookDao(),
                 audiobookDetailDao = database.audiobookDetailDao(),
                 bookProgressDao = database.bookProgressDao(),
-                pendingProgressDao = database.pendingProgressDao(),
                 syncStateDao = database.librarySyncStateDao(),
+                serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
+                connectivityObserver = connectivity,
+                ioDispatcher = testDispatcher,
+                sessionOwnership = SessionOwnership { true },
+                clock = WallClock { 0L },
+                serverReachability = ServerReachability { false },
+            )
+        progress =
+            ProgressRepositoryImpl(
+                database = database,
+                bookProgressDao = database.bookProgressDao(),
+                pendingProgressDao = database.pendingProgressDao(),
                 serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
                 connectivityObserver = connectivity,
                 ioDispatcher = testDispatcher,
@@ -108,7 +119,12 @@ class AudiobookRepositoryLoggingTest {
             serverRule.server.shutdown()
             assertEquals(DomainResult.Failure(CatalogError.NETWORK), saveProgress(DEAD_URL))
             assertTrue(logged.entries.none { it.priority >= Log.WARN })
-            assertTrue(logged.entries.any { it.priority == Log.DEBUG && it.throwable is IOException })
+            assertTrue(
+                logged.entries.any {
+                    it.priority == Log.DEBUG && it.throwable == null &&
+                        it.message.matches(Regex("Saving the progress of li_1 failed: no connection \\(\\w+Exception.*\\)"))
+                },
+            )
         }
 
     @Test
@@ -154,7 +170,7 @@ class AudiobookRepositoryLoggingTest {
         )
 
     private suspend fun saveProgress(baseUrl: String) =
-        repository.saveProgress(
+        progress.saveProgress(
             baseUrl = baseUrl,
             accessToken = "token",
             audiobookId = "li_1",

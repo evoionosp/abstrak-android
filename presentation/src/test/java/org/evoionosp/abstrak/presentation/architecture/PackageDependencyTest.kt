@@ -36,8 +36,7 @@ class PackageDependencyTest {
         val violations =
             features.flatMap { feature ->
                 importsIn(feature).filter { (_, import) ->
-                    presentationPackageOf(import) !in setOf(null, feature, "designsystem", "ui") &&
-                        import !in ALLOWED_EXCEPTIONS[feature].orEmpty()
+                    presentationPackageOf(import) !in setOf(null, feature, "designsystem", "ui")
                 }
             }
         assertNoViolations(violations)
@@ -77,19 +76,5 @@ class PackageDependencyTest {
         const val RESOURCES = "$PRESENTATION_PREFIX.R"
         val sourceRoot = File("src/main/java/org/evoionosp/abstrak/presentation")
         val SHELL_AND_SHARED = setOf("designsystem", "ui", "navigation")
-        val ALLOWED_EXCEPTIONS =
-            mapOf(
-                "library" to
-                    setOf(
-                        "$PRESENTATION_PREFIX.home.CatalogEffects",
-                        "$PRESENTATION_PREFIX.home.HomeUiState",
-                        "$PRESENTATION_PREFIX.home.HomeViewModel",
-                    ),
-                "bookdetails" to
-                    setOf(
-                        "$PRESENTATION_PREFIX.navigation.BOOK_DETAILS_ARG_AUDIOBOOK_ID",
-                        "$PRESENTATION_PREFIX.navigation.BOOK_DETAILS_ARG_LIBRARY_ID",
-                    ),
-            )
     }
 }

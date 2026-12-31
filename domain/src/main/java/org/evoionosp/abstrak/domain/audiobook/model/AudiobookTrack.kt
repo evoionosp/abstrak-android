@@ -4,7 +4,8 @@ data class AudiobookTrack(
     val index: Int,
     val startOffsetInSeconds: Long,
     val durationInSeconds: Long,
-    val title: String,
+    /** Null when the server has none. */
+    val title: String?,
     val remoteUrl: String,
     val mimeType: String?,
 )

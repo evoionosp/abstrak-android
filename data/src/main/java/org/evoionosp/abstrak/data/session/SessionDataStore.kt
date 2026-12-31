@@ -1,11 +1,13 @@
 package org.evoionosp.abstrak.data.session
 import android.content.SharedPreferences
-import androidx.core.content.edit
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.evoionosp.abstrak.data.auth.JwtExpiry
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionStore
@@ -13,6 +15,7 @@ import timber.log.Timber
 
 class SessionDataStore(
     private val preferences: SharedPreferences,
+    private val ioDispatcher: CoroutineDispatcher,
 ) : SessionStore {
     private object Keys {
         const val ACCESS_TOKEN = "access_token"
@@ -38,21 +41,27 @@ class SessionDataStore(
             Keys.BASE_URL,
             Keys.SIGN_IN_ID,
         )
-    private val sessionState by lazy { MutableStateFlow(readSession()) }
-    private val lastServerUrlState by lazy { MutableStateFlow(readLastServerUrl()) }
+    private val sessionState = MutableStateFlow(readSession())
+    private val lastServerUrlState = MutableStateFlow(readLastServerUrl())
     override val session: Flow<LoginSession?> = sessionState.asStateFlow()
     override val lastServerUrl: Flow<String?> = lastServerUrlState.asStateFlow()
 
-    /** Every write takes this, so a compare-and-write ([replaceSessionIfCurrent]) is one step. */
     private val writeLock = Mutex()
+
+    /**
+     * Each write is one step, comparing first included ([replaceSessionIfCurrent]), off the caller's thread. A caller
+     * cancelled meanwhile doesn't cut it short: the server may have retired the tokens the new ones replace.
+     */
+    private suspend fun <T> writing(block: () -> T): T =
+        withContext(NonCancellable + ioDispatcher) { writeLock.withLock { block() } }
 
     // The breadcrumbs name each change by its one caller: signing in saves, a logout clears, and only
     // SessionRefreshCoordinator replaces the session or clears it when it compares first.
     override suspend fun saveSession(session: LoginSession): LoginSession =
-        writeLock.withLock { write(session) }.also { Timber.i("Signed in") }
+        writing { write(session) }.also { Timber.i("Signed in") }
 
     override suspend fun clearSession() {
-        writeLock.withLock { erase() }
+        writing { erase() }
         Timber.i("Signed out")
     }
 
@@ -60,38 +69,33 @@ class SessionDataStore(
         expected: LoginSession,
         session: LoginSession,
     ): Boolean =
-        writeLock
-            .withLock {
-                if (sessionState.value != expected) return@withLock false
-                write(session)
-                true
-            }.also { replaced -> if (replaced) Timber.i("Session refreshed") }
+        writing {
+            val isCurrent = sessionState.value == expected
+            if (isCurrent) write(session)
+            isCurrent
+        }.also { replaced -> if (replaced) Timber.i("Session refreshed") }
 
     // A session saved before the owner was recorded owns the data already there.
     override suspend fun dataOwner(): String? =
         preferences.getString(Keys.DATA_OWNER, null) ?: sessionState.value?.accountKey
 
     override suspend fun clearDataOwner() {
-        writeLock.withLock { preferences.edit(commit = true) { remove(Keys.DATA_OWNER) } }
+        writing { commit { remove(Keys.DATA_OWNER) } }
     }
 
     override suspend fun clearSessionIfCurrent(expected: LoginSession): Boolean =
-        writeLock
-            .withLock {
-                if (sessionState.value != expected) return@withLock false
-                erase()
-                true
-            }.also { cleared -> if (cleared) Timber.i("Session expired: it couldn't be refreshed") }
+        writing {
+            val isCurrent = sessionState.value == expected
+            if (isCurrent) erase()
+            isCurrent
+        }.also { cleared -> if (cleared) Timber.i("Session expired: it couldn't be refreshed") }
 
     private fun write(session: LoginSession): LoginSession {
         val stored =
             session.copy(
-                accessTokenExpiresAtEpochSeconds =
-                    JwtExpiry.expiresAtEpochSeconds(
-                        session.accessToken,
-                    ),
+                accessTokenExpiresAtEpochSeconds = JwtExpiry.expiresAtEpochSeconds(session.accessToken),
             )
-        preferences.edit(commit = true) {
+        commit {
             putString(Keys.ACCESS_TOKEN, stored.accessToken)
             putString(Keys.USERNAME, stored.username)
             putString(Keys.BASE_URL, stored.baseUrl)
@@ -108,10 +112,13 @@ class SessionDataStore(
     }
 
     private fun erase() {
-        preferences.edit(commit = true) {
-            sessionKeys.forEach(::remove)
-        }
+        commit { sessionKeys.forEach(::remove) }
         sessionState.value = null
+    }
+
+    private fun commit(change: SharedPreferences.Editor.() -> Unit) {
+        val isWritten = preferences.edit().apply(change).commit()
+        if (!isWritten) Timber.w("The session couldn't be written: its change is lost when the app ends")
     }
 
     private fun readSession(): LoginSession? {

@@ -1,6 +1,7 @@
 package org.evoionosp.abstrak.data.download.local.dao
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookDetailEntity
 import org.evoionosp.abstrak.data.download.local.entity.TrackDownloadEntity
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.test.TestDatabase
@@ -131,7 +132,7 @@ class TrackDownloadDaoTest {
     fun `markComplete sets the finished fields`() =
         runTest {
             dao.upsert(testTrackDownloadEntity(status = DownloadStatus.DOWNLOADING))
-            assertEquals(1, dao.markComplete("book-1", 0, 100L, 100L, "/root/track_0.mp3", 11L))
+            assertEquals(1, dao.markComplete("book-1", 0, null, 100L, 100L, "/root/track_0.mp3", 11L))
             val row = dao.getTrack("book-1", 0) as TrackDownloadEntity
             assertEquals(DownloadStatus.COMPLETED.name, row.status)
             assertEquals(100L, row.bytesDownloaded)
@@ -140,36 +141,20 @@ class TrackDownloadDaoTest {
         }
 
     @Test
-    fun `markComplete accepts a requeued row but not a failed one`() =
+    fun `markComplete accepts a requeued row but not a failed one, nor one queued anew after a cancel`() =
         runTest {
             dao.upsertAll(
                 listOf(
-                    testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.QUEUED),
-                    testTrackDownloadEntity(trackIndex = 1, status = DownloadStatus.FAILED),
+                    testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.QUEUED, trackIno = "ino-0"),
+                    testTrackDownloadEntity(trackIndex = 1, status = DownloadStatus.FAILED, trackIno = "ino-1"),
+                    testTrackDownloadEntity(trackIndex = 2, status = DownloadStatus.QUEUED),
                 ),
             )
-            assertEquals(1, dao.markComplete("book-1", 0, 100L, 100L, "/root/track_0.mp3", 11L))
-            assertEquals(0, dao.markComplete("book-1", 1, 100L, 100L, "/root/track_1.mp3", 11L))
+            assertEquals(1, dao.markComplete("book-1", 0, "ino-0", 100L, 100L, "/root/track_0.mp3", 11L))
+            assertEquals(0, dao.markComplete("book-1", 1, "ino-1", 100L, 100L, "/root/track_1.mp3", 11L))
+            assertEquals(0, dao.markComplete("book-1", 2, "ino-2", 100L, 100L, "/root/track_2.mp3", 11L))
             assertEquals(
-                listOf("COMPLETED", "FAILED"),
-                dao.getForBook("book-1").map { it.status },
-            )
-        }
-
-    @Test
-    fun `failActive fails only active rows`() =
-        runTest {
-            dao.upsertAll(
-                listOf(
-                    testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.QUEUED),
-                    testTrackDownloadEntity(trackIndex = 1, status = DownloadStatus.DOWNLOADING),
-                    testTrackDownloadEntity(trackIndex = 2, status = DownloadStatus.COMPLETED),
-                    testTrackDownloadEntity(trackIndex = 3, status = DownloadStatus.FAILED),
-                ),
-            )
-            dao.failActive("book-1", 13L)
-            assertEquals(
-                listOf("FAILED", "FAILED", "COMPLETED", "FAILED"),
+                listOf("COMPLETED", "FAILED", "QUEUED"),
                 dao.getForBook("book-1").map { it.status },
             )
         }
@@ -412,6 +397,28 @@ class TrackDownloadDaoTest {
             dao.deleteBook("book-1")
             assertEquals(emptyList<TrackDownloadEntity>(), dao.getForBook("book-1"))
             assertEquals(1, dao.getForBook("book-2").size)
+        }
+
+    @Test
+    fun `the books downloaded go by title, the ones without a title last`() =
+        runTest {
+            for ((id, title) in listOf("book-1" to "", "book-2" to "emma", "book-3" to "Dune")) {
+                database.audiobookDetailDao().upsertDetail(
+                    AudiobookDetailEntity(
+                        audiobookId = id,
+                        libraryId = "lib-1",
+                        title = title,
+                        author = "",
+                        coverUrl = "",
+                        series = null,
+                        durationInSeconds = null,
+                        description = null,
+                        refreshedAtMillis = 0L,
+                    ),
+                )
+                dao.upsertAll(listOf(testTrackDownloadEntity(audiobookId = id)))
+            }
+            assertEquals(listOf("Dune", "emma", ""), dao.observeDownloadedBooks().first().map { it.detail.title })
         }
 
     @Test

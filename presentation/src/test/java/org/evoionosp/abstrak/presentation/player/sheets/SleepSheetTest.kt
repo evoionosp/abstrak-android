@@ -24,15 +24,6 @@ class SleepSheetTest {
     }
 
     @Test
-    fun `sleep presets use compact minute labels`() {
-        assertEquals("15m", formatSleepPreset(15))
-        assertEquals("30m", formatSleepPreset(30))
-        assertEquals("45m", formatSleepPreset(45))
-        assertEquals("60m", formatSleepPreset(60))
-        assertEquals("90m", formatSleepPreset(90))
-    }
-
-    @Test
     fun `sleep slider snaps to nearby presets`() {
         assertEquals(15, snapSleepMinutes(15f))
         assertEquals(15, snapSleepMinutes(16.5f))

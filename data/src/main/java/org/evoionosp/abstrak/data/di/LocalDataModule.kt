@@ -23,6 +23,7 @@ import org.evoionosp.abstrak.data.library.local.dao.LibrarySyncStateDao
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.network.ServerReachabilityTracker
 import org.evoionosp.abstrak.data.network.SystemHostResolver
+import org.evoionosp.abstrak.data.stats.local.ListeningSessionDao
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
 import org.evoionosp.abstrak.domain.server.ServerReachability
 import org.evoionosp.abstrak.domain.server.localnetwork.DeviceNetworks
@@ -86,4 +87,7 @@ object LocalDataModule {
 
     @Provides
     fun provideBookmarkDao(database: AbstrakDatabase): BookmarkDao = database.bookmarkDao()
+
+    @Provides
+    fun provideListeningSessionDao(database: AbstrakDatabase): ListeningSessionDao = database.listeningSessionDao()
 }

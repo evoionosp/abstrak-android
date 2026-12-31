@@ -5,5 +5,4 @@ enum class DownloadStatus {
     DOWNLOADING,
     COMPLETED,
     FAILED,
-    REMOVING,
 }

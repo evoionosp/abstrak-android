@@ -3,8 +3,6 @@ import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -18,19 +16,17 @@ import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginData
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.auth.repository.AuthRepository
-import org.evoionosp.abstrak.domain.auth.usecase.LoginUseCase
+import org.evoionosp.abstrak.domain.auth.usecase.SignInUseCase
 import org.evoionosp.abstrak.domain.server.ServerUrlValidator
 import org.evoionosp.abstrak.domain.server.model.ServerCheckResult
 import org.evoionosp.abstrak.domain.server.model.ServerError
 import org.evoionosp.abstrak.domain.server.model.ServerStatus
 import org.evoionosp.abstrak.domain.server.repository.ServerRepository
-import org.evoionosp.abstrak.domain.server.usecase.ServerHealthCheckUseCase
-import org.evoionosp.abstrak.domain.server.usecase.ServerPingUseCase
+import org.evoionosp.abstrak.domain.server.usecase.CheckServerUseCase
 import org.evoionosp.abstrak.domain.session.LocalCatalogCleaner
-import org.evoionosp.abstrak.domain.session.LoginSession
-import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.session.usecase.ObserveLastServerUrlUseCase
 import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
+import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.evoionosp.abstrak.domain.testing.testSaveSessionUseCase
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
@@ -96,6 +92,76 @@ class AuthViewModelServerCheckTest {
                 messages,
             )
         }
+
+    @Test
+    fun `whatever the server check finds wrong is said in its own words, and leaves no server checked`() =
+        runTest(dispatcher) {
+            val texts =
+                mapOf(
+                    ServerError.INVALID_BASE_URL to R.string.error_invalid_base_url,
+                    ServerError.NETWORK to R.string.error_network,
+                    ServerError.HTTP to R.string.error_http,
+                    ServerError.PING_FAILED to R.string.error_ping_failed,
+                    ServerError.HEALTHCHECK_FAILED to R.string.error_healthcheck_failed,
+                    ServerError.HEALTHCHECK_UNEXPECTED to R.string.error_healthcheck_unexpected,
+                    ServerError.UNKNOWN to R.string.error_unknown,
+                )
+            for ((error, text) in texts) {
+                val viewModel = viewModel(pingResult = ServerCheckResult.Failure(error))
+                advanceUntilIdle()
+                viewModel.onBaseUrlChange(CHECKED_URL)
+                assertEquals(error.name, listOf(errorMessage(text)), messagesOf { viewModel.checkLoginSetup() })
+                assertEquals(ServerStep.NotChecked, viewModel.uiState.value.server)
+            }
+        }
+
+    @Test
+    fun `whatever turns a sign-in down is said in its own words, and the button comes back`() =
+        runTest(dispatcher) {
+            val texts =
+                mapOf(
+                    AuthError.INVALID_BASE_URL to R.string.error_invalid_base_url,
+                    AuthError.HTTP to R.string.error_login_failed,
+                    AuthError.UNEXPECTED to R.string.error_unknown,
+                )
+            for ((error, text) in texts) {
+                val viewModel = viewModel(pingResult = ServerCheckResult.Success(true), loginResult = LoginResult.Failure(error))
+                passServerCheck(viewModel)
+                viewModel.onUsernameChange("user")
+                viewModel.onPasswordChange("secret")
+                assertEquals(error.name, listOf(errorMessage(text)), messagesOf { viewModel.login() })
+                assertEquals(ServerStep.Checked(CHECKED_URL, TEST_STATUS), viewModel.uiState.value.server)
+            }
+        }
+
+    @Test
+    fun `a sign-in without a username or a password asks for it, and sends nothing`() =
+        runTest(dispatcher) {
+            val auth = RecordingAuthRepository()
+            val server = ServerCheckFakeServerRepository(ServerCheckResult.Success(true), ServerCheckResult.Success(true))
+            val viewModel = viewModel(server, authRepository = auth)
+            passServerCheck(viewModel)
+            viewModel.onUsernameChange(" ")
+            viewModel.onPasswordChange("secret")
+            assertEquals(listOf(errorMessage(R.string.error_username_required)), messagesOf { viewModel.login() })
+            viewModel.onUsernameChange("user")
+            viewModel.onPasswordChange("")
+            assertEquals(listOf(errorMessage(R.string.error_password_required)), messagesOf { viewModel.login() })
+            assertEquals(emptyList<String>(), auth.loginUrls)
+        }
+
+    private fun errorMessage(text: Int) = SnackbarMessage(UiText.Resource(text), SnackbarType.ERROR)
+
+    /** What the snackbar shows while [action] runs. */
+    private fun TestScope.messagesOf(action: () -> Unit): List<SnackbarMessage> {
+        val messages = mutableListOf<SnackbarMessage>()
+        val collection = launch { snackbar.messages.collect { messages.add(it) } }
+        action()
+        advanceUntilIdle()
+        collection.cancel()
+        advanceUntilIdle()
+        return messages
+    }
 
     @Test
     fun `connect stays disabled while the server url is empty`() =
@@ -226,7 +292,7 @@ class AuthViewModelServerCheckTest {
             collection.cancel()
             advanceUntilIdle()
             assertEquals(emptyList<SnackbarMessage>(), messages)
-            assertEquals(true, viewModel.uiState.value.isLoggingIn)
+            assertEquals(ServerStep.Checked(CHECKED_URL, TEST_STATUS, isSigningIn = true), viewModel.uiState.value.server)
         }
 
     @Test
@@ -251,8 +317,7 @@ class AuthViewModelServerCheckTest {
                 listOf(SnackbarMessage(UiText.Resource(R.string.error_previous_account_data_not_cleared), SnackbarType.ERROR)),
                 messages,
             )
-            assertEquals(false, viewModel.uiState.value.isLoggingIn)
-            assertEquals(true, viewModel.uiState.value.showLoginFields)
+            assertEquals(ServerStep.Checked(CHECKED_URL, TEST_STATUS), viewModel.uiState.value.server)
         }
 
     @Test
@@ -355,7 +420,7 @@ class AuthViewModelServerCheckTest {
                 listOf(SnackbarMessage(UiText.Resource(R.string.error_login_failed), SnackbarType.ERROR)),
                 messages,
             )
-            assertEquals(false, viewModel.uiState.value.isLoggingIn)
+            assertEquals(ServerStep.Checked(CHECKED_URL, TEST_STATUS), viewModel.uiState.value.server)
         }
 
     private fun viewModel(
@@ -374,7 +439,7 @@ class AuthViewModelServerCheckTest {
         viewModel.onBaseUrlChange(CHECKED_URL)
         viewModel.checkLoginSetup()
         advanceUntilIdle()
-        assertEquals(true, viewModel.uiState.value.showLoginFields)
+        assertEquals(true, viewModel.uiState.value.server is ServerStep.Checked)
     }
 
     @Test
@@ -383,8 +448,7 @@ class AuthViewModelServerCheckTest {
             val viewModel = viewModel(pingResult = ServerCheckResult.Success(true))
             passServerCheck(viewModel)
             viewModel.onBaseUrlChange("https://192.168.1.10:13378")
-            assertEquals(false, viewModel.uiState.value.showLoginFields)
-            assertEquals(null, viewModel.uiState.value.verifiedBaseUrl)
+            assertEquals(ServerStep.NotChecked, viewModel.uiState.value.server)
         }
 
     @Test
@@ -420,7 +484,7 @@ class AuthViewModelServerCheckTest {
             viewModel.login()
             viewModel.login()
             runCurrent()
-            assertEquals(true, viewModel.uiState.value.isLoggingIn)
+            assertEquals(ServerStep.Checked(CHECKED_URL, TEST_STATUS, isSigningIn = true), viewModel.uiState.value.server)
             viewModel.login()
             answer.complete(Unit)
             advanceUntilIdle()
@@ -443,14 +507,11 @@ class AuthViewModelServerCheckTest {
             viewModel.clearServerState()
             runCurrent()
             viewModel.clearServerState()
-            assertEquals(TEST_STATUS, viewModel.uiState.value.serverStatus)
-            assertEquals(CHECKED_URL, viewModel.uiState.value.verifiedBaseUrl)
-            assertEquals(true, viewModel.uiState.value.isLoggingIn)
+            assertEquals(ServerStep.Checked(CHECKED_URL, TEST_STATUS, isSigningIn = true), viewModel.uiState.value.server)
             answer.complete(Unit)
             advanceUntilIdle()
             viewModel.clearServerState()
-            assertEquals(null, viewModel.uiState.value.serverStatus)
-            assertEquals(null, viewModel.uiState.value.verifiedBaseUrl)
+            assertEquals(ServerStep.NotChecked, viewModel.uiState.value.server)
             assertEquals("https://", viewModel.uiState.value.protocol)
             assertEquals("audiobooks.evoionosp.com", viewModel.uiState.value.baseUrl)
         }
@@ -470,8 +531,7 @@ class AuthViewModelServerCheckTest {
             viewModel.onBaseUrlChange("https://192.168.1.10:13378")
             gate.complete(Unit)
             advanceUntilIdle()
-            assertEquals(false, viewModel.uiState.value.showLoginFields)
-            assertEquals(false, viewModel.uiState.value.isChecking)
+            assertEquals(ServerStep.NotChecked, viewModel.uiState.value.server)
         }
 
     private fun viewModel(
@@ -480,14 +540,11 @@ class AuthViewModelServerCheckTest {
         authRepository: AuthRepository = ServerCheckFakeAuthRepository(loginResult),
         catalogCleaner: LocalCatalogCleaner = LocalCatalogCleaner { },
     ): AuthViewModel {
-        val sessionStore = ServerCheckFakeSessionStore()
+        val sessionStore = FakeSessionStore(null)
         return AuthViewModel(
-            serverPingUseCase = ServerPingUseCase(serverRepository),
-            serverHealthCheckUseCase = ServerHealthCheckUseCase(serverRepository),
-            loginUseCase = LoginUseCase(authRepository),
-            saveSessionUseCase =
-                testSaveSessionUseCase(sessionStore, catalogCleaner),
-            observeLastServerUrlUseCase = ObserveLastServerUrlUseCase(sessionStore),
+            checkServer = CheckServerUseCase(serverRepository),
+            signIn = SignInUseCase(authRepository, testSaveSessionUseCase(sessionStore, catalogCleaner)),
+            observeLastServerUrl = ObserveLastServerUrlUseCase(sessionStore),
             serverUrlValidator = ServerUrlValidator { it in VALID_URLS },
             snackbar = snackbar,
             localNetworkAccess = FakeLocalNetworkAccess(),
@@ -503,23 +560,6 @@ private val VALID_URLS =
         "https://192.168.1.10:13378",
         "http://192.168.1.10:13378",
     )
-
-private class ServerCheckFakeSessionStore : SessionStore {
-    private val sessionFlow = MutableStateFlow<LoginSession?>(null)
-    private val lastServerFlow = MutableStateFlow<String?>(null)
-    override val session: Flow<LoginSession?> = sessionFlow
-    override val lastServerUrl: Flow<String?> = lastServerFlow
-
-    override suspend fun saveSession(session: LoginSession): LoginSession {
-        sessionFlow.value = session
-        lastServerFlow.value = session.baseUrl
-        return session
-    }
-
-    override suspend fun clearSession() {
-        sessionFlow.value = null
-    }
-}
 
 private class ServerCheckFakeServerRepository(
     private val pingResult: ServerCheckResult<Boolean>,
@@ -567,9 +607,7 @@ private val TEST_STATUS =
     ServerStatus(
         app = "audiobookshelf",
         serverVersion = "2.20.0",
-        isInit = true,
         language = "en-us",
-        authMethods = listOf("local"),
         authLoginCustomMessage = "",
     )
 

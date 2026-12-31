@@ -5,13 +5,14 @@ import javax.inject.Named
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.evoionosp.abstrak.data.audiobook.local.dao.AudiobookDetailDao
+import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookTrackEntity
+import org.evoionosp.abstrak.data.diagnostics.causeClasses
 import org.evoionosp.abstrak.data.download.file.DownloadFileStore
-import org.evoionosp.abstrak.data.download.file.isPlayableDownload
 import org.evoionosp.abstrak.data.download.local.dao.TrackDownloadDao
 import org.evoionosp.abstrak.data.download.local.entity.TrackDownloadEntity
 import org.evoionosp.abstrak.data.download.remote.DownloadError
@@ -19,13 +20,16 @@ import org.evoionosp.abstrak.data.download.remote.DownloadOutcome
 import org.evoionosp.abstrak.data.download.remote.RemoteFileDownloader
 import org.evoionosp.abstrak.data.download.remote.ResumeValidators
 import org.evoionosp.abstrak.domain.download.model.DownloadStatus
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import timber.log.Timber
 
 data class BatchResult(
     val retryNeeded: Boolean,
     val aborted: Boolean,
+    val deniedTrackIndexes: List<Int> = emptyList(),
 )
 
+/** Downloads a book's queued tracks one after another, a batch of the same book at a time. */
 class TrackBatchDownloader
     @Inject
     constructor(
@@ -34,6 +38,7 @@ class TrackBatchDownloader
         private val fileStore: DownloadFileStore,
         private val downloader: RemoteFileDownloader,
         private val bookLocks: DownloadBookLocks,
+        private val accountDataLock: AccountDataLock,
         @Named("io") private val ioDispatcher: CoroutineDispatcher,
     ) {
         suspend fun downloadBatch(
@@ -41,314 +46,321 @@ class TrackBatchDownloader
             trackIndexes: List<Int>,
             tokenProvider: suspend () -> String?,
             runAttemptCount: Int = 0,
+            wifiOnly: Boolean? = null,
+            ownsWork: suspend () -> Boolean = { true },
             onTrackStarted: suspend (doneCount: Int, totalCount: Int) -> Unit = { _, _ -> },
         ): BatchResult =
             withContext(ioDispatcher) {
                 bookLocks.lockFor(audiobookId).withLock {
-                    runBatch(audiobookId, trackIndexes, tokenProvider, runAttemptCount, onTrackStarted)
+                    Batch(audiobookId, trackIndexes, tokenProvider, runAttemptCount, wifiOnly, ownsWork)
+                        .run(onTrackStarted)
                 }
             }
 
-        private suspend fun runBatch(
-            audiobookId: String,
-            trackIndexes: List<Int>,
-            tokenProvider: suspend () -> String?,
-            runAttemptCount: Int,
-            onTrackStarted: suspend (doneCount: Int, totalCount: Int) -> Unit,
-        ): BatchResult =
-            coroutineScope {
-                val catalogTracks =
-                    audiobookDetailDao.getTracks(audiobookId).associateBy { it.trackIndex }
+        /** One run over a book's tracks. Once the work isn't its account's any more ([ownsWork]), it writes nothing. */
+        private inner class Batch(
+            private val audiobookId: String,
+            private val trackIndexes: List<Int>,
+            private val tokenProvider: suspend () -> String?,
+            private val runAttemptCount: Int,
+            private val wifiOnly: Boolean?,
+            private val ownsWork: suspend () -> Boolean,
+        ) {
+            private val hasAttemptsLeft = runAttemptCount < MAX_RUN_ATTEMPTS
+
+            suspend fun run(onTrackStarted: suspend (doneCount: Int, totalCount: Int) -> Unit): BatchResult {
+                if (!ownsWork()) return BatchResult(retryNeeded = false, aborted = true)
+                val catalog = audiobookDetailDao.getTracks(audiobookId).associateBy { it.trackIndex }
                 var retryNeeded = false
+                val denied = mutableListOf<Int>()
                 try {
                     trackIndexes.forEachIndexed { position, trackIndex ->
-                        ensureActive()
+                        currentCoroutineContext().ensureActive()
                         onTrackStarted(position, trackIndexes.size)
-                        val catalog = catalogTracks[trackIndex]
-                        if (catalog == null) {
+                        val track = claim(trackIndex, catalog[trackIndex]) ?: return@forEachIndexed
+                        when (download(track)) {
+                            TrackEnd.SETTLED -> Unit
+                            TrackEnd.REQUEUED -> retryNeeded = true
+                            TrackEnd.DENIED -> denied += trackIndex
+                            TrackEnd.ABORTED -> return BatchResult(retryNeeded, aborted = true)
+                        }
+                    }
+                    onTrackStarted(trackIndexes.size, trackIndexes.size)
+                    return BatchResult(retryNeeded, aborted = !ownsWork(), denied)
+                } catch (cancellation: CancellationException) {
+                    withContext(NonCancellable) {
+                        whileOwned { trackDownloadDao.requeueDownloading(audiobookId, now()) }
+                    }
+                    throw cancellation
+                }
+            }
+
+            /** Runs [block] under the account's lock; null, and nothing runs, once the work isn't the account's. */
+            private suspend fun <T> whileOwned(block: suspend () -> T): T? =
+                accountDataLock.withLock { if (ownsWork()) block() else null }
+
+            /** Takes the track's row for this batch; null when there is nothing of it for this batch to download. */
+            private suspend fun claim(
+                trackIndex: Int,
+                catalog: AudiobookTrackEntity?,
+            ): ClaimedTrack? =
+                whileOwned {
+                    val row = trackDownloadDao.getTrack(audiobookId, trackIndex)
+                    when {
+                        row == null || (wifiOnly != null && row.wifiOnly != wifiOnly) -> {
+                            null
+                        }
+
+                        catalog == null -> {
                             Timber.i(
                                 "Download dropped: track %d of %s is no longer in the book",
                                 trackIndex,
                                 audiobookId,
                             )
                             trackDownloadDao.deleteTrack(audiobookId, trackIndex)
-                            return@forEachIndexed
+                            null
                         }
-                        val ino = inoFromUrl(catalog.remoteUrl)
-                        val existing = trackDownloadDao.getTrack(audiobookId, trackIndex)
-                        if (isStaleFile(existing, ino)) {
-                            fileStore.deleteTrackFiles(audiobookId, trackIndex)
-                            trackDownloadDao.clearBytesDownloaded(audiobookId, trackIndex, now())
-                            when (existing?.status) {
-                                DownloadStatus.COMPLETED.name -> {
-                                    if (trackDownloadDao.requeueCompleted(audiobookId, trackIndex, now()) == 0) {
-                                        return@forEachIndexed
-                                    }
-                                }
 
-                                DownloadStatus.QUEUED.name, DownloadStatus.DOWNLOADING.name -> {
-                                    Unit
-                                }
-
-                                else -> {
-                                    return@forEachIndexed
-                                }
+                        else -> {
+                            if (row.isReplacedAt(catalog.remoteUrl)) {
+                                fileStore.deleteTrackFiles(audiobookId, trackIndex)
+                                trackDownloadDao.clearBytesDownloaded(audiobookId, trackIndex, now())
+                                trackDownloadDao.requeueCompleted(audiobookId, trackIndex, now())
                             }
-                        } else if (isAlreadyComplete(existing)) {
-                            return@forEachIndexed
+                            ClaimedTrack(
+                                row,
+                                catalog,
+                                fileStore.tempFile(audiobookId, trackIndex),
+                            ).takeIf { claimRow(it) }
                         }
-                        val claimed =
-                            trackDownloadDao.claimForDownload(
+                    }
+                }
+
+            /** Only a queued or interrupted row can be claimed, so a finished or failed one is left as it is. */
+            private suspend fun claimRow(track: ClaimedTrack): Boolean =
+                trackDownloadDao.claimForDownload(audiobookId, track.index, track.ino, now(), wifiOnly) != 0
+
+            private suspend fun download(track: ClaimedTrack): TrackEnd =
+                try {
+                    val accessToken = tokenProvider()
+                    when {
+                        accessToken == null -> {
+                            Timber.i("Downloads of %s stopped: no one is signed in", audiobookId)
+                            whileOwned { trackDownloadDao.releaseClaim(audiobookId, track.index, now()) }
+                            TrackEnd.ABORTED
+                        }
+
+                        !ownsWork() -> {
+                            TrackEnd.ABORTED
+                        }
+
+                        else -> {
+                            val outcome = fetch(track, accessToken)
+                            whileOwned { settle(track, outcome) } ?: TrackEnd.SETTLED
+                        }
+                    }
+                } catch (stale: StaleTrackException) {
+                    whileOwned { dropIfOrphaned(track, track.tempFile) }
+                    TrackEnd.SETTLED
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Exception) {
+                    Timber.e(
+                        "Track %d of %s failed unexpectedly (%s)",
+                        track.index,
+                        audiobookId,
+                        error.causeClasses(),
+                    )
+                    whileOwned { retryOrGiveUp(track, error.javaClass.simpleName) } ?: TrackEnd.SETTLED
+                }
+
+            private suspend fun fetch(
+                track: ClaimedTrack,
+                accessToken: String,
+            ): DownloadOutcome =
+                downloader.download(
+                    url = downloadUrl(track.catalog.remoteUrl),
+                    destFile = track.tempFile,
+                    accessToken = accessToken,
+                    resumeValidators = ResumeValidators(track.row.etag, track.row.lastModified),
+                    onProgress = { bytes, total ->
+                        record(track) {
+                            trackDownloadDao.updateProgress(
                                 audiobookId = audiobookId,
-                                trackIndex = trackIndex,
-                                trackIno = ino,
+                                trackIndex = track.index,
+                                bytesDownloaded = bytes,
+                                totalBytes = total,
                                 updatedAtMillis = now(),
                             )
-                        if (claimed == 0) return@forEachIndexed
-                        val tempFile = fileStore.tempFile(audiobookId, trackIndex)
-                        try {
-                            val accessToken =
-                                tokenProvider() ?: run {
-                                    Timber.i("Downloads of %s stopped: no one is signed in", audiobookId)
-                                    trackDownloadDao.failActive(audiobookId, now())
-                                    return@coroutineScope BatchResult(retryNeeded, aborted = true)
-                                }
-                            val extension = fileStore.extensionFor(catalog.mimeType, catalog.remoteUrl)
-                            val storedTotal = existing?.totalBytes
-                            val outcome =
-                                downloader.download(
-                                    url = downloadUrl(catalog.remoteUrl),
-                                    destFile = tempFile,
-                                    accessToken = accessToken,
-                                    resumeValidators =
-                                        ResumeValidators(
-                                            existing?.etag,
-                                            existing?.lastModified,
-                                        ),
-                                    onProgress = { bytes, total ->
-                                        val landed =
-                                            recordWhileMine(audiobookId, trackIndex) {
-                                                trackDownloadDao.updateProgress(
-                                                    audiobookId = audiobookId,
-                                                    trackIndex = trackIndex,
-                                                    bytesDownloaded = bytes,
-                                                    totalBytes = total,
-                                                    updatedAtMillis = now(),
-                                                )
-                                            }
-                                        if (!landed) throw StaleTrackException()
-                                    },
-                                    onHeaders = { etag, lastModified ->
-                                        val landed =
-                                            recordWhileMine(audiobookId, trackIndex) {
-                                                trackDownloadDao.updateValidators(
-                                                    audiobookId = audiobookId,
-                                                    trackIndex = trackIndex,
-                                                    etag = etag,
-                                                    lastModified = lastModified,
-                                                )
-                                            }
-                                        if (!landed) throw StaleTrackException()
-                                    },
-                                )
-                            when (outcome) {
-                                is DownloadOutcome.Success -> {
-                                    if (isCorruptResume(outcome, storedTotal)) {
-                                        Timber.w(
-                                            "Track %d of %s failed: the resumed file isn't the size it had",
-                                            trackIndex,
-                                            audiobookId,
-                                        )
-                                        fileStore.deleteTempFile(audiobookId, trackIndex)
-                                        trackDownloadDao.markFailedAndClearBytes(audiobookId, trackIndex, now())
-                                    } else {
-                                        publish(
-                                            audiobookId = audiobookId,
-                                            trackIndex = trackIndex,
-                                            tempFile = tempFile,
-                                            extension = extension,
-                                            bytesWritten = outcome.bytesWritten,
-                                            totalBytes = outcome.totalBytes,
-                                        )
-                                    }
-                                }
+                        }
+                    },
+                    onHeaders = { etag, lastModified ->
+                        record(track) {
+                            trackDownloadDao.updateValidators(
+                                audiobookId = audiobookId,
+                                trackIndex = track.index,
+                                etag = etag,
+                                lastModified = lastModified,
+                            )
+                        }
+                    },
+                )
 
-                                is DownloadOutcome.Failed -> {
-                                    // the network and a full disk can come back; the storage one logged itself
-                                    val transient =
-                                        outcome.error == DownloadError.Network || outcome.error == DownloadError.Storage
-                                    if (!transient) {
-                                        Timber.w("Track %d of %s failed: %s", trackIndex, audiobookId, outcome.error)
-                                    }
-                                    val retryable = transient && runAttemptCount < MAX_RUN_ATTEMPTS
-                                    if (transient &&
-                                        !retryable
-                                    ) {
-                                        logGaveUp(audiobookId, trackIndex, runAttemptCount, outcome.error)
-                                    }
-                                    if (settleFailure(audiobookId, trackIndex, tempFile, retryable)) {
-                                        retryNeeded = true
-                                    }
-                                }
+            /** Writes to the claimed row, taking it back if it was queued again meanwhile; throws once it's lost. */
+            private suspend fun record(
+                track: ClaimedTrack,
+                write: suspend () -> Int,
+            ) {
+                val landed = whileOwned { write() != 0 || (isQueuedAgain(track) && claimRow(track) && write() != 0) }
+                if (landed != true) throw StaleTrackException()
+            }
+
+            /** Back in the queue, a row keeps the file it was claimed for; one queued anew after a cancel has none. */
+            private suspend fun isQueuedAgain(track: ClaimedTrack): Boolean {
+                val row = trackDownloadDao.getTrack(audiobookId, track.index) ?: return false
+                return row.status == DownloadStatus.QUEUED.name && row.trackIno == track.ino
+            }
+
+            private suspend fun settle(
+                track: ClaimedTrack,
+                outcome: DownloadOutcome,
+            ): TrackEnd =
+                when (outcome) {
+                    is DownloadOutcome.Success -> {
+                        if (outcome.isCorruptResume(track.row.totalBytes)) {
+                            Timber.w(
+                                "Track %d of %s failed: the resumed file isn't the size it had",
+                                track.index,
+                                audiobookId,
+                            )
+                            fileStore.deleteTempFile(audiobookId, track.index)
+                            trackDownloadDao.markFailedAndClearBytes(audiobookId, track.index, now())
+                        } else {
+                            publish(track, outcome)
+                        }
+                        TrackEnd.SETTLED
+                    }
+
+                    is DownloadOutcome.Failed -> {
+                        when (outcome.error) {
+                            DownloadError.LocalNetworkBlocked -> {
+                                if (requeue(track)) TrackEnd.DENIED else TrackEnd.SETTLED
                             }
-                        } catch (stale: StaleTrackException) {
-                            dropIfOrphaned(audiobookId, trackIndex, tempFile)
-                            return@forEachIndexed
-                        } catch (cancellation: CancellationException) {
-                            throw cancellation
-                        } catch (error: Exception) {
-                            Timber.e(error, "Track %d of %s failed unexpectedly", trackIndex, audiobookId)
-                            val retryable = runAttemptCount < MAX_RUN_ATTEMPTS
-                            if (!retryable) {
-                                logGaveUp(
-                                    audiobookId,
-                                    trackIndex,
-                                    runAttemptCount,
-                                    error.javaClass.simpleName,
-                                )
+
+                            // the network and a full disk can come back; the storage one logged itself
+                            DownloadError.Network, DownloadError.Storage -> {
+                                retryOrGiveUp(track, outcome.error)
                             }
-                            if (settleFailure(audiobookId, trackIndex, tempFile, retryable)) {
-                                retryNeeded = true
+
+                            else -> {
+                                Timber.w("Track %d of %s failed: %s", track.index, audiobookId, outcome.error)
+                                markFailed(track)
+                                TrackEnd.SETTLED
                             }
                         }
                     }
-                    onTrackStarted(trackIndexes.size, trackIndexes.size)
-                    BatchResult(retryNeeded, aborted = false)
-                } catch (cancellation: CancellationException) {
-                    withContext(NonCancellable) {
-                        trackDownloadDao.requeueDownloading(audiobookId, now())
-                    }
-                    throw cancellation
                 }
-            }
 
-        private fun logGaveUp(
-            audiobookId: String,
-            trackIndex: Int,
-            runAttemptCount: Int,
-            lastError: Any,
-        ) {
-            Timber.w(
-                "Track %d of %s failed after %d attempts: %s",
-                trackIndex,
-                audiobookId,
-                runAttemptCount + 1,
-                lastError,
-            )
-        }
-
-        private fun isAlreadyComplete(row: TrackDownloadEntity?): Boolean {
-            if (row?.status != DownloadStatus.COMPLETED.name) return false
-            return isPlayableDownload(row.localPath)
-        }
-
-        private fun isStaleFile(
-            row: TrackDownloadEntity?,
-            ino: String?,
-        ): Boolean {
-            val stored = row?.trackIno ?: return false
-            return ino != null && stored != ino
-        }
-
-        private fun isCorruptResume(
-            outcome: DownloadOutcome.Success,
-            storedTotal: Long?,
-        ): Boolean =
-            outcome.resumed &&
-                outcome.totalBytes != null &&
-                storedTotal != null &&
-                outcome.totalBytes != storedTotal
-
-        private suspend fun publish(
-            audiobookId: String,
-            trackIndex: Int,
-            tempFile: File,
-            extension: String,
-            bytesWritten: Long,
-            totalBytes: Long?,
-        ) {
-            val finalFile = fileStore.trackFile(audiobookId, trackIndex, extension)
-            fileStore.publishTempFile(tempFile, finalFile)
-            val published =
-                trackDownloadDao.markComplete(
-                    audiobookId = audiobookId,
-                    trackIndex = trackIndex,
-                    bytesDownloaded = bytesWritten,
-                    totalBytes = totalBytes,
-                    localPath = finalFile.absolutePath,
-                    updatedAtMillis = now(),
+            private suspend fun retryOrGiveUp(
+                track: ClaimedTrack,
+                lastError: Any,
+            ): TrackEnd {
+                if (hasAttemptsLeft) return if (requeue(track)) TrackEnd.REQUEUED else TrackEnd.SETTLED
+                Timber.w(
+                    "Track %d of %s failed after %d attempts: %s",
+                    track.index,
+                    audiobookId,
+                    runAttemptCount + 1,
+                    lastError,
                 )
-            if (published == 0) {
-                dropIfOrphaned(audiobookId, trackIndex, finalFile)
-            } else {
-                Timber.i("Download finished: track %d of %s", trackIndex, audiobookId)
+                markFailed(track)
+                return TrackEnd.SETTLED
             }
-        }
 
-        private suspend fun recordWhileMine(
-            audiobookId: String,
-            trackIndex: Int,
-            write: suspend () -> Int,
-        ): Boolean {
-            if (write() != 0) return true
-            val row = trackDownloadDao.getTrack(audiobookId, trackIndex) ?: return false
-            if (row.status != DownloadStatus.QUEUED.name) return false
-            if (trackDownloadDao.claimForDownload(audiobookId, trackIndex, row.trackIno, now()) == 0) {
-                return false
+            private suspend fun publish(
+                track: ClaimedTrack,
+                outcome: DownloadOutcome.Success,
+            ) {
+                val extension = fileStore.extensionFor(track.catalog.mimeType, track.catalog.remoteUrl)
+                val file = fileStore.trackFile(audiobookId, track.index, extension)
+                fileStore.publishTempFile(track.tempFile, file)
+                val published =
+                    trackDownloadDao.markComplete(
+                        audiobookId = audiobookId,
+                        trackIndex = track.index,
+                        trackIno = track.ino,
+                        bytesDownloaded = outcome.bytesWritten,
+                        totalBytes = outcome.totalBytes,
+                        localPath = file.absolutePath,
+                        updatedAtMillis = now(),
+                    )
+                if (published == 0) {
+                    dropIfOrphaned(track, file)
+                } else {
+                    Timber.i("Download finished: track %d of %s", track.index, audiobookId)
+                }
             }
-            return write() != 0
-        }
 
-        private suspend fun settleFailure(
-            audiobookId: String,
-            trackIndex: Int,
-            tempFile: File,
-            retryable: Boolean,
-        ): Boolean {
-            val partGone = !tempFile.exists()
-            if (!retryable) {
-                settleTrack(audiobookId, trackIndex, tempFile) {
-                    if (partGone) {
-                        trackDownloadDao.markFailedAndClearBytes(audiobookId, trackIndex, now())
+            /** Puts the row back in the queue with what it has so far; false when it's no longer this download's. */
+            private suspend fun requeue(track: ClaimedTrack): Boolean {
+                if (trackDownloadDao.releaseClaim(audiobookId, track.index, now()) == 0) {
+                    dropIfOrphaned(track, track.tempFile)
+                    return false
+                }
+                if (!track.tempFile.exists()) trackDownloadDao.clearBytesDownloaded(audiobookId, track.index, now())
+                return true
+            }
+
+            private suspend fun markFailed(track: ClaimedTrack) {
+                val marked =
+                    if (track.tempFile.exists()) {
+                        trackDownloadDao.markFailed(audiobookId, track.index, now())
                     } else {
-                        trackDownloadDao.markFailed(audiobookId, trackIndex, now())
+                        trackDownloadDao.markFailedAndClearBytes(audiobookId, track.index, now())
                     }
-                }
-                return false
+                if (marked == 0) dropIfOrphaned(track, track.tempFile)
             }
-            val released =
-                settleTrack(audiobookId, trackIndex, tempFile) {
-                    trackDownloadDao.releaseClaim(audiobookId, trackIndex, now())
-                }
-            if (released && partGone) {
-                trackDownloadDao.clearBytesDownloaded(audiobookId, trackIndex, now())
+
+            private suspend fun dropIfOrphaned(
+                track: ClaimedTrack,
+                file: File,
+            ) {
+                if (trackDownloadDao.getTrack(audiobookId, track.index) == null) file.delete()
             }
-            return released
-        }
-
-        private suspend fun settleTrack(
-            audiobookId: String,
-            trackIndex: Int,
-            tempFile: File,
-            write: suspend () -> Int,
-        ): Boolean {
-            if (write() != 0) return true
-            dropIfOrphaned(audiobookId, trackIndex, tempFile)
-            return false
-        }
-
-        private suspend fun dropIfOrphaned(
-            audiobookId: String,
-            trackIndex: Int,
-            file: File,
-        ) {
-            if (trackDownloadDao.getTrack(audiobookId, trackIndex) == null) file.delete()
         }
 
         private fun now(): Long = System.currentTimeMillis()
+
+        /** A track the batch downloads: its [row] as it was before the claim, and the book's current file for it. */
+        private class ClaimedTrack(
+            val row: TrackDownloadEntity,
+            val catalog: AudiobookTrackEntity,
+            val tempFile: File,
+        ) {
+            val index: Int = row.trackIndex
+            val ino: String? = inoFromUrl(catalog.remoteUrl)
+        }
+
+        private enum class TrackEnd {
+            /** Downloaded, failed for good, or no longer wanted. */
+            SETTLED,
+
+            /** Back in the queue, for the work's next attempt. */
+            REQUEUED,
+
+            /** Back in the queue until local network access is granted. */
+            DENIED,
+
+            /** The batch can't go on: no one is signed in, or someone else is. */
+            ABORTED,
+        }
     }
 
+/** The row a download claimed is gone, or another download's: this one stops. */
 private class StaleTrackException : RuntimeException()
+
+private fun DownloadOutcome.Success.isCorruptResume(storedTotal: Long?): Boolean =
+    resumed && totalBytes != null && storedTotal != null && totalBytes != storedTotal
 
 internal fun downloadUrl(remoteUrl: String): String {
     val base = remoteUrl.substringBefore("?")
@@ -366,3 +378,10 @@ internal fun inoFromUrl(remoteUrl: String): String? =
         .substringAfterLast("/file/", "")
         .substringBefore("/")
         .takeIf { it.isNotEmpty() }
+
+/** Whether the server has since replaced the file this download is of: the ino in the track's URL changed. */
+internal fun TrackDownloadEntity.isReplacedAt(catalogRemoteUrl: String): Boolean {
+    val downloaded = trackIno ?: return false
+    val current = inoFromUrl(catalogRemoteUrl) ?: return false
+    return downloaded != current
+}

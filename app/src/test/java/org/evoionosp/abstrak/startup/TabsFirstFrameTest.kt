@@ -15,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
@@ -25,13 +27,15 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import org.evoionosp.abstrak.closeAfter
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookDetailEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
+import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookTrackEntity
 import org.evoionosp.abstrak.data.audiobook.repository.AudiobookRepositoryImpl
+import org.evoionosp.abstrak.data.audiobook.repository.ProgressRepositoryImpl
 import org.evoionosp.abstrak.data.download.file.DownloadFileStore
 import org.evoionosp.abstrak.data.download.local.entity.TrackDownloadEntity
 import org.evoionosp.abstrak.data.download.repository.DownloadRepositoryImpl
@@ -51,6 +55,7 @@ import org.evoionosp.abstrak.domain.download.usecase.ObserveDownloadedBooksUseCa
 import org.evoionosp.abstrak.domain.library.usecase.ObserveSelectedLibraryUseCase
 import org.evoionosp.abstrak.domain.search.usecase.SearchAudiobooksUseCase
 import org.evoionosp.abstrak.domain.server.ServerReachability
+import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
 import org.evoionosp.abstrak.domain.testing.FakeConnectivityObserver
@@ -72,7 +77,6 @@ import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.catalog.HomeShelvesSnapshot
 import org.evoionosp.abstrak.presentation.ui.catalog.LocalCatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.download.DownloadedBooksSnapshot
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.message.LocalSnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.settings.AppSettingsSnapshot
@@ -130,8 +134,19 @@ class TabsFirstFrameTest {
             audiobookDao = database.audiobookDao(),
             audiobookDetailDao = database.audiobookDetailDao(),
             bookProgressDao = database.bookProgressDao(),
-            pendingProgressDao = database.pendingProgressDao(),
             syncStateDao = database.librarySyncStateDao(),
+            serviceFactory = services,
+            connectivityObserver = connectivity,
+            ioDispatcher = Dispatchers.IO,
+            sessionOwnership = { true },
+            clock = { NOW },
+            serverReachability = ServerReachability { false },
+        )
+    private val progress =
+        ProgressRepositoryImpl(
+            database = database,
+            bookProgressDao = database.bookProgressDao(),
+            pendingProgressDao = database.pendingProgressDao(),
             serviceFactory = services,
             connectivityObserver = connectivity,
             ioDispatcher = Dispatchers.IO,
@@ -146,16 +161,19 @@ class TabsFirstFrameTest {
             fileStore = DownloadFileStore(downloadRoot),
             storageMeter = StorageMeter(cacheDir = files.newFolder("cache"), downloadRoot = downloadRoot),
             scheduler = mockk(relaxed = true),
+            recovery = mockk(),
+            sessionStore = sessions,
+            accountDataLock = AccountDataLock(),
             ioDispatcher = Dispatchers.IO,
             applicationScope = background,
         )
     }
     private val downloadRoot by lazy { files.newFolder("downloads") }
+    private val viewModels = mutableListOf<ViewModel>()
 
     @After
     fun tearDown() {
-        background.cancel()
-        database.close()
+        database.closeAfter(viewModels.map { it.viewModelScope } + background)
     }
 
     @Test
@@ -163,6 +181,7 @@ class TabsFirstFrameTest {
         seedDownload()
         val downloaded = downloadedBooks()
         val viewModel = DownloadsViewModel(downloaded, mockk(), Dispatchers.Default, SnackbarController())
+        viewModels += viewModel
         val firstFrames = mutableListOf<DownloadsUiState>()
         show({ firstFrames += viewModel.uiState.value }) {
             DownloadsRoute(onOpenStorageSettings = {}, onOpenAudiobook = {}, bottomBarPadding = 0.dp, viewModel = viewModel)
@@ -183,6 +202,7 @@ class TabsFirstFrameTest {
         val measured = CompletableDeferred<StorageUsage>()
         every { usage() } returns flow { emit(measured.await()) }
         val viewModel = StorageDownloadsViewModel(settings, mockk(), inMemory, downloaded, usage, SnackbarController())
+        viewModels += viewModel
         val firstFrames = mutableListOf<StorageDownloadsUiState>()
         show({ firstFrames += viewModel.uiState.value }) {
             StorageDownloadsRoute(onBackClick = {}, viewModel = viewModel)
@@ -223,6 +243,7 @@ class TabsFirstFrameTest {
                 refreshLibraryCatalogs = refresh,
                 defaultDispatcher = Dispatchers.Default,
             )
+        viewModels += viewModel
         val firstFrames = mutableListOf<SearchUiState>()
         show({ firstFrames += viewModel.uiState.value }) {
             SearchRoute(onOpenSettings = {}, onOpenAudiobook = {}, bottomBarPadding = 0.dp, viewModel = viewModel)
@@ -246,7 +267,6 @@ class TabsFirstFrameTest {
             AbstrakTheme(themePreference = ThemePreference.DARK, animateColors = false) {
                 CompositionLocalProvider(
                     LocalSnackbarController provides SnackbarController(),
-                    LocalAccessToken provides "",
                     LocalCatalogAvailability provides CatalogAvailability(isOnline = true),
                 ) {
                     content()
@@ -267,7 +287,16 @@ class TabsFirstFrameTest {
         AppSettingsSnapshot(settings, background).also { snapshot -> pumpUntil { snapshot.settings.value != null } }
 
     private fun observeHomeShelves() =
-        ObserveHomeShelvesUseCase(sessions, libraries, audiobooks, connectivity, CatalogRefreshTracker(), WallClock.System)
+        ObserveHomeShelvesUseCase(
+            sessions,
+            libraries,
+            audiobooks,
+            progress,
+            connectivity,
+            CatalogRefreshTracker(),
+            settings,
+            WallClock.System,
+        )
 
     private fun seedLibrary() =
         runBlocking {
@@ -284,6 +313,9 @@ class TabsFirstFrameTest {
             val file = File(downloadRoot, "dune-0.mp3").apply { writeBytes(ByteArray(5_000)) }
             database.audiobookDetailDao().upsertDetail(
                 AudiobookDetailEntity("dune", "lib-1", "Dune", "Frank Herbert", "", null, 36_000L, null, NOW),
+            )
+            database.audiobookDetailDao().upsertTracks(
+                listOf(AudiobookTrackEntity("dune", 0, 0L, 36_000L, "Track", "https://example.com/file/123", "audio/mpeg")),
             )
             database.trackDownloadDao().upsertAll(
                 listOf(

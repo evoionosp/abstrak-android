@@ -16,7 +16,7 @@ import org.evoionosp.abstrak.presentation.ui.cover.cachedCoverColorScheme
 import org.evoionosp.abstrak.presentation.ui.cover.coverColorScheme
 import org.evoionosp.abstrak.presentation.ui.cover.rememberArtColors
 import org.evoionosp.abstrak.presentation.ui.image.CoverArt
-import org.evoionosp.abstrak.presentation.ui.image.rememberAuthorizedImageRequest
+import org.evoionosp.abstrak.presentation.ui.image.rememberCoverImageRequest
 
 private const val PLAYER_TINT_BLEND = 0.38f
 
@@ -29,7 +29,7 @@ internal fun rememberPlayerColorScheme(
     val appScheme = colorMode.settledScheme
     val art =
         rememberArtColors(
-            rememberAuthorizedImageRequest(
+            rememberCoverImageRequest(
                 CoverArt(url = audiobook.coverUrl, title = audiobook.title, author = audiobook.author),
             ),
         )

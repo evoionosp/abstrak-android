@@ -2,11 +2,14 @@ package org.evoionosp.abstrak.presentation.navigation
 import android.content.Context
 import android.graphics.Typeface
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.font.AndroidFont
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontLoadingStrategy
@@ -14,6 +17,10 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -83,6 +90,35 @@ class RootNavigationBarTest {
             assertEquals("$label's lines", 1, layout.lineCount)
             assertFalse("$label ends in an ellipsis", layout.isLineEllipsized(0))
         }
+    }
+
+    @Test
+    fun `a tap on a different tab waits for the transition to end`() {
+        lateinit var controller: NavHostController
+        composeRule.setContent {
+            controller = rememberNavController()
+            val scope = rememberCoroutineScope()
+            val sheetDrag = remember { SheetDragState(scope = scope, onCollapsed = {}, onExpanded = {}) }
+            val entry = controller.currentBackStackEntryAsState().value
+            Column {
+                NavHost(controller, startDestination = AppRoute.Home.route, modifier = Modifier.weight(1f)) {
+                    rootNavItems.forEach { item -> composable(item.route.route) {} }
+                }
+                RootNavigationBottomBar(controller, entry?.destination?.route, sheetDrag)
+            }
+        }
+        composeRule.waitForIdle()
+        val library = composeRule.onNodeWithText(composeRule.activity.getString(R.string.root_library))
+        val search = composeRule.onNodeWithText(composeRule.activity.getString(R.string.root_search))
+        composeRule.mainClock.autoAdvance = false
+        library.performClick()
+        search.performClick()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals(AppRoute.Library.route, controller.currentDestination?.route)
+        search.performClick()
+        composeRule.waitForIdle()
+        assertEquals(AppRoute.Search.route, controller.currentDestination?.route)
     }
 
     /** A font that loads only once [loaded] completes, as a downloadable font does: monospace, wider than the default. */

@@ -4,9 +4,12 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.auth.repository.AuthRepository
+import org.evoionosp.abstrak.domain.server.AskedByUser
+import org.evoionosp.abstrak.domain.server.ServerReachability
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionOwnership
 import org.evoionosp.abstrak.domain.session.SessionStore
@@ -20,6 +23,8 @@ sealed interface TokenRefreshResult {
 
     data object Retryable : TokenRefreshResult
 
+    data object Unreachable : TokenRefreshResult
+
     /** Another sign-in, even to the same account, replaced the request's session: never retry it with the new one. */
     data object Superseded : TokenRefreshResult
 }
@@ -30,43 +35,59 @@ class SessionRefreshCoordinator
     constructor(
         private val sessionStore: SessionStore,
         private val authRepository: AuthRepository,
+        private val reachability: ServerReachability = ServerReachability { false },
     ) : SessionOwnership {
         private val mutex = Mutex()
 
         /** Access tokens this coordinator replaced, with the sign-in they belonged to (the latest few). */
         private val rotatedFrom = LinkedHashMap<String, String>()
 
-        suspend fun refresh(staleAccessToken: String? = null): TokenRefreshResult =
-            mutex.withLock {
-                val current =
-                    sessionStore.session.first()
-                        ?: return@withLock TokenRefreshResult.LoggedOut
-                if (staleAccessToken != null && current.accessToken != staleAccessToken) {
-                    // Another request already refreshed this sign-in's token: retry with the new one.
-                    // A token this sign-in never had is from a replaced session, whose request must not go out again.
-                    return@withLock if (signInOf(staleAccessToken) == current.signInKey) {
-                        TokenRefreshResult.Refreshed(current)
-                    } else {
-                        TokenRefreshResult.Superseded
-                    }
-                }
-                val refreshToken =
-                    current.refreshToken?.takeIf { it.isNotBlank() }
-                        ?: return@withLock logOut(current)
-                when (val result = authRepository.refreshSession(current.baseUrl, refreshToken)) {
-                    is LoginResult.Success -> {
-                        persistRotatedSession(current, result)
-                    }
+        suspend fun refresh(staleAccessToken: String? = null): TokenRefreshResult {
+            if (!AskedByUser.needsShortTry(reachability)) {
+                return mutex.withLock { rotate(staleAccessToken) }
+            }
+            if (!mutex.tryLock()) {
+                // Never race rotation of the same refresh token, or retry it after waiting on the rotation.
+                return withTimeoutOrNull(AskedByUser.SHORT_TRY_MILLIS) {
+                    mutex.withLock { rotate(staleAccessToken, reuseOnly = true) }
+                } ?: TokenRefreshResult.Unreachable
+            }
+            return try {
+                rotate(staleAccessToken)
+            } finally {
+                mutex.unlock()
+            }
+        }
 
-                    is LoginResult.Failure -> {
-                        if (isUnrecoverable(result)) {
-                            logOut(current)
-                        } else {
-                            TokenRefreshResult.Retryable
-                        }
+        private suspend fun rotate(
+            staleAccessToken: String?,
+            reuseOnly: Boolean = false,
+        ): TokenRefreshResult {
+            val current = sessionStore.session.first() ?: return TokenRefreshResult.LoggedOut
+            if (staleAccessToken != null && current.accessToken != staleAccessToken) {
+                // A token this sign-in never had is from a replaced session, whose request must not go out again.
+                return if (signInOf(staleAccessToken) == current.signInKey) {
+                    TokenRefreshResult.Refreshed(current)
+                } else {
+                    TokenRefreshResult.Superseded
+                }
+            }
+            if (reuseOnly) return TokenRefreshResult.Unreachable
+            val refreshToken = current.refreshToken?.takeIf { it.isNotBlank() } ?: return logOut(current)
+            return when (val result = authRepository.refreshSession(current.baseUrl, refreshToken)) {
+                is LoginResult.Success -> {
+                    persistRotatedSession(current, result)
+                }
+
+                is LoginResult.Failure -> {
+                    when {
+                        isUnrecoverable(result) -> logOut(current)
+                        result.error == AuthError.SERVER_UNREACHABLE -> TokenRefreshResult.Unreachable
+                        else -> TokenRefreshResult.Retryable
                     }
                 }
             }
+        }
 
         /** The signed-in session's token, or one this coordinator rotated away from during that sign-in. */
         override suspend fun isCurrent(accessToken: String): Boolean {

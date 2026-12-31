@@ -20,7 +20,7 @@ interface DownloadRepository {
     suspend fun enqueueTracks(
         audiobookId: String,
         trackIndexes: List<Int>,
-        wifiOnly: Boolean = false,
+        wifiOnly: Boolean,
     )
 
     suspend fun cancelBook(audiobookId: String)
@@ -40,9 +40,14 @@ interface DownloadRepository {
 
     suspend fun deleteBook(audiobookId: String)
 
-    suspend fun deleteTrack(
+    /**
+     * Deletes these tracks' downloads and resumes the book's others. With a [signInKey], the sign-in the delete was
+     * asked under, nothing goes once another took over.
+     */
+    suspend fun deleteTracks(
         audiobookId: String,
-        trackIndex: Int,
+        trackIndexes: List<Int>,
+        signInKey: String? = null,
     )
 
     suspend fun deleteAll()

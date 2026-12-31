@@ -9,18 +9,20 @@ class SheetMorphTest {
             maxHeightPx = 2_000f,
             miniHeightPx = 160f,
             bottomInsetPx = 240f,
-            miniSidePaddingPx = 20f,
+            miniStartPaddingPx = 440f,
+            miniEndPaddingPx = 20f,
             miniCornerRadiusPx = 40f,
             miniShadowElevationPx = 20f,
             parallaxDistancePx = 70f,
         )
 
     @Test
-    fun `collapsed card is the mini card above the bottom inset`() {
+    fun `collapsed card is the mini card above the bottom inset, between its own two sides`() {
         val geometry = sheetMorphGeometry(0f, metrics)
         assertEquals(1_600f, geometry.cardTopPx, 0.01f)
         assertEquals(160f, geometry.cardHeightPx, 0.01f)
-        assertEquals(20f, geometry.sidePaddingPx, 0.01f)
+        assertEquals(440f, geometry.startPaddingPx, 0.01f)
+        assertEquals(20f, geometry.endPaddingPx, 0.01f)
         assertEquals(40f, geometry.cornerRadiusPx, 0.01f)
         assertEquals(20f, geometry.shadowElevationPx, 0.01f)
         assertEquals(1f, geometry.outlineAlpha, 0.001f)
@@ -34,7 +36,8 @@ class SheetMorphTest {
         val geometry = sheetMorphGeometry(1f, metrics)
         assertEquals(0f, geometry.cardTopPx, 0.01f)
         assertEquals(2_000f, geometry.cardHeightPx, 0.01f)
-        assertEquals(0f, geometry.sidePaddingPx, 0.01f)
+        assertEquals(0f, geometry.startPaddingPx, 0.01f)
+        assertEquals(0f, geometry.endPaddingPx, 0.01f)
         assertEquals(0f, geometry.cornerRadiusPx, 0.01f)
         assertEquals(0f, geometry.shadowElevationPx, 0.01f)
         assertEquals(0f, geometry.outlineAlpha, 0.001f)
@@ -63,9 +66,13 @@ class SheetMorphTest {
     }
 
     @Test
-    fun `card grows steadily from mini to full`() {
-        val heights = (0..10).map { sheetMorphGeometry(it / 10f, metrics).cardHeightPx }
-        heights.zipWithNext().forEach { (smaller, larger) -> assertTrue(larger >= smaller) }
+    fun `card grows steadily from mini to full, in height and to both sides`() {
+        val cards = (0..10).map { sheetMorphGeometry(it / 10f, metrics) }
+        cards.zipWithNext().forEach { (smaller, larger) ->
+            assertTrue(larger.cardHeightPx >= smaller.cardHeightPx)
+            assertTrue(larger.startPaddingPx < smaller.startPaddingPx)
+            assertTrue(larger.endPaddingPx < smaller.endPaddingPx)
+        }
     }
 
     @Test

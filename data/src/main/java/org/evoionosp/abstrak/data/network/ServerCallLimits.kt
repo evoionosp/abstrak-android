@@ -4,6 +4,7 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.evoionosp.abstrak.domain.server.AskedByUser
 import retrofit2.Invocation
 
 /**
@@ -34,7 +35,8 @@ class ServerCallLimits(
     constructor() : this(
         small = CallLimit(connectMillis = 10_000L, readMillis = 10_000L, callMillis = 20_000L),
         librarySync = CallLimit(connectMillis = 10_000L, readMillis = 60_000L, callMillis = 300_000L),
-        askedWhileUnreachable = CallLimit(connectMillis = 5_000L, readMillis = 5_000L, callMillis = 5_000L),
+        askedWhileUnreachable =
+            CallLimit(AskedByUser.SHORT_TRY_MILLIS, AskedByUser.SHORT_TRY_MILLIS, AskedByUser.SHORT_TRY_MILLIS),
     )
 }
 

@@ -1,7 +1,9 @@
 package org.evoionosp.abstrak.presentation.ui.download
 
 import javax.inject.Inject
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookTrack
 import org.evoionosp.abstrak.domain.download.DownloadScopeCalculator
@@ -12,14 +14,16 @@ import org.evoionosp.abstrak.domain.download.usecase.DeleteChapterDownloadUseCas
 import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
 import org.evoionosp.abstrak.presentation.ui.action.InFlightActions
+import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 
 sealed interface DeleteDownloadTarget {
-    val name: String
+    /** Null when the server has none. */
+    val name: String?
     val bytes: Long
 
     data class Chapter(
         val index: Int,
-        override val name: String,
+        override val name: String?,
         override val bytes: Long,
         /** Other chapters in the same audio files, whose downloads go too. */
         val sharedWith: Int = 0,
@@ -27,7 +31,7 @@ sealed interface DeleteDownloadTarget {
     ) : DeleteDownloadTarget
 
     data class Book(
-        override val name: String,
+        override val name: String?,
         override val bytes: Long,
     ) : DeleteDownloadTarget
 }
@@ -48,6 +52,11 @@ class ChapterDownloads
         private val deleteChapterDownload: DeleteChapterDownloadUseCase,
         private val scopeCalculator: DownloadScopeCalculator,
     ) {
+        private val feedback = Channel<SnackbarMessage>(Channel.BUFFERED)
+
+        /** What couldn't be done, shown in the chapters sheet while it's open. */
+        val messages: Flow<SnackbarMessage> = feedback.receiveAsFlow()
+
         fun observe(audiobookId: String): Flow<List<TrackDownload>> = observeBookDownloads(audiobookId)
 
         fun states(
@@ -72,21 +81,17 @@ class ChapterDownloads
             when (action) {
                 is ChapterDownloadAction.Download -> {
                     actions.launch(key, InFlightActions.SETTLE_MILLIS) {
-                        downloadChapter(
-                            libraryId = libraryId,
-                            audiobookId = audiobookId,
-                            chapterIndex = action.index,
-                        )
+                        DownloadRequest.DOWNLOAD.run(audiobookId, feedback::trySend) {
+                            downloadChapter(libraryId, audiobookId, action.index)
+                        }
                     }
                 }
 
                 is ChapterDownloadAction.Cancel -> {
                     actions.launch(key, InFlightActions.SETTLE_MILLIS) {
-                        cancelChapterDownload(
-                            libraryId = libraryId,
-                            audiobookId = audiobookId,
-                            chapterIndex = action.index,
-                        )
+                        DownloadRequest.CANCEL.run(audiobookId, feedback::trySend) {
+                            cancelChapterDownload(libraryId, audiobookId, action.index)
+                        }
                     }
                 }
 
@@ -117,12 +122,16 @@ class ChapterDownloads
             book: ChapterDownloadBook,
         ): List<Int> = scopeCalculator.chapterTrackIndexes(chapterIndex, book.chapters, book.tracks, book.totalSeconds)
 
+        /** [signInKey]: the sign-in it was asked under, for a delete that a later sign-in must not lose data to. */
         suspend fun delete(
             libraryId: String,
             audiobookId: String,
             chapterIndex: Int,
+            signInKey: String? = null,
         ) {
-            deleteChapterDownload(libraryId = libraryId, audiobookId = audiobookId, chapterIndex = chapterIndex)
+            DownloadRequest.DELETE.run(audiobookId, feedback::trySend) {
+                deleteChapterDownload(libraryId, audiobookId, chapterIndex, signInKey)
+            }
         }
 
         private data class ChapterKey(

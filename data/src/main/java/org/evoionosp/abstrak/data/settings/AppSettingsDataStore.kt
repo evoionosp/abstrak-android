@@ -2,6 +2,7 @@ package org.evoionosp.abstrak.data.settings
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -14,6 +15,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import org.evoionosp.abstrak.data.diagnostics.causeClasses
+import org.evoionosp.abstrak.domain.catalog.model.LibrarySort
+import org.evoionosp.abstrak.domain.catalog.model.LibraryView
 import org.evoionosp.abstrak.domain.settings.AppIcon
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
@@ -57,6 +60,11 @@ class AppSettingsDataStore internal constructor(
         val skipBackwardSeconds = intPreferencesKey("skip_backward_seconds")
         val skipForwardSeconds = intPreferencesKey("skip_forward_seconds")
         val mediaButtonsSkipChapters = booleanPreferencesKey("media_buttons_skip_chapters")
+        val libraryAsList = booleanPreferencesKey("library_as_list")
+        val libraryFinishedHiddenIn = stringPreferencesKey("library_finished_hidden_in")
+        val libraryGroupBySeries = booleanPreferencesKey("library_group_by_series")
+        val librarySortBy = stringPreferencesKey("library_sort_by")
+        val librarySortDescending = booleanPreferencesKey("library_sort_descending")
     }
 
     override val settings: Flow<AppSettings> =
@@ -70,29 +78,13 @@ class AppSettingsDataStore internal constructor(
                 }
             }.map(::toAppSettings)
 
-    override suspend fun setThemePreference(themePreference: String) {
-        dataStore.edit { preferences ->
-            preferences[Keys.themePreference] = themePreference
-        }
-    }
+    override suspend fun setThemePreference(themePreference: String) = set(Keys.themePreference, themePreference)
 
-    override suspend fun setDynamicColor(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[Keys.useDynamicColor] = enabled
-        }
-    }
+    override suspend fun setDynamicColor(enabled: Boolean) = set(Keys.useDynamicColor, enabled)
 
-    override suspend fun setCoverTheme(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[Keys.useCoverTheme] = enabled
-        }
-    }
+    override suspend fun setCoverTheme(enabled: Boolean) = set(Keys.useCoverTheme, enabled)
 
-    override suspend fun setMoonlessNight(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[Keys.useMoonlessNight] = enabled
-        }
-    }
+    override suspend fun setMoonlessNight(enabled: Boolean) = set(Keys.useMoonlessNight, enabled)
 
     override suspend fun setSleepTimerMinutes(minutes: Int) {
         val coerced =
@@ -100,82 +92,77 @@ class AppSettingsDataStore internal constructor(
                 AppSettings.MIN_SLEEP_TIMER_MINUTES,
                 AppSettings.MAX_SLEEP_TIMER_MINUTES,
             )
-        dataStore.edit { preferences ->
-            preferences[Keys.sleepTimerMinutes] = coerced
+        set(Keys.sleepTimerMinutes, coerced)
+    }
+
+    override suspend fun setSearchAllLibraries(enabled: Boolean) = set(Keys.searchAllLibraries, enabled)
+
+    override suspend fun setDownloadWifiOnly(enabled: Boolean) = set(Keys.downloadWifiOnly, enabled)
+
+    override suspend fun setAutoDeleteFinishedDownloads(enabled: Boolean) =
+        set(Keys.autoDeleteFinishedDownloads, enabled)
+
+    override suspend fun setOfflineMode(enabled: Boolean) = set(Keys.useOfflineMode, enabled)
+
+    override suspend fun setAppIcon(icon: AppIcon) = set(Keys.appIcon, icon.name)
+
+    override suspend fun setColorPalette(palette: String) = set(Keys.colorPalette, palette)
+
+    override suspend fun setContrastLevel(level: String) = set(Keys.contrastLevel, level)
+
+    override suspend fun setShowNowPlayingBookProgress(enabled: Boolean) = set(Keys.showNowPlayingBookProgress, enabled)
+
+    override suspend fun setUseWavySeekBar(enabled: Boolean) = set(Keys.useWavySeekBar, enabled)
+
+    override suspend fun setSkipBackwardSeconds(seconds: Int) = set(Keys.skipBackwardSeconds, seconds)
+
+    override suspend fun setSkipForwardSeconds(seconds: Int) = set(Keys.skipForwardSeconds, seconds)
+
+    override suspend fun setMediaButtonsSkipChapters(enabled: Boolean) = set(Keys.mediaButtonsSkipChapters, enabled)
+
+    override suspend fun updateLibraryView(change: (LibraryView) -> LibraryView) {
+        edit { preferences ->
+            val view = change(toLibraryView(preferences))
+            preferences[Keys.libraryAsList] = view.asList
+            preferences[Keys.libraryGroupBySeries] = view.groupBySeries
+            preferences[Keys.librarySortBy] = view.sort.by.name
+            preferences[Keys.librarySortDescending] = view.sort.isDescending
+            val hiddenIn = view.finishedHiddenIn
+            if (hiddenIn == null) {
+                preferences.remove(Keys.libraryFinishedHiddenIn)
+            } else {
+                preferences[Keys.libraryFinishedHiddenIn] = hiddenIn
+            }
         }
     }
 
-    override suspend fun setSearchAllLibraries(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[Keys.searchAllLibraries] = enabled
+    private suspend fun <T> set(
+        key: Preferences.Key<T>,
+        value: T,
+    ) = edit { it[key] = value }
+
+    /** A change that can't be written, as on a full disk, leaves the settings as they were, and a warning. */
+    private suspend fun edit(change: (MutablePreferences) -> Unit) {
+        try {
+            dataStore.edit { change(it) }
+        } catch (exception: IOException) {
+            Timber.w(exception, "Saving an app setting failed")
         }
     }
 
-    override suspend fun setDownloadWifiOnly(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[Keys.downloadWifiOnly] = enabled
-        }
-    }
-
-    override suspend fun setAutoDeleteFinishedDownloads(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[Keys.autoDeleteFinishedDownloads] = enabled
-        }
-    }
-
-    override suspend fun setOfflineMode(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[Keys.useOfflineMode] = enabled
-        }
-    }
-
-    override suspend fun setAppIcon(icon: AppIcon) {
-        dataStore.edit { preferences ->
-            preferences[Keys.appIcon] = icon.name
-        }
-    }
-
-    override suspend fun setColorPalette(palette: String) {
-        dataStore.edit { preferences ->
-            preferences[Keys.colorPalette] = palette
-        }
-    }
-
-    override suspend fun setContrastLevel(level: String) {
-        dataStore.edit { preferences ->
-            preferences[Keys.contrastLevel] = level
-        }
-    }
-
-    override suspend fun setShowNowPlayingBookProgress(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[Keys.showNowPlayingBookProgress] = enabled
-        }
-    }
-
-    override suspend fun setUseWavySeekBar(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[Keys.useWavySeekBar] = enabled
-        }
-    }
-
-    override suspend fun setSkipBackwardSeconds(seconds: Int) {
-        dataStore.edit { preferences ->
-            preferences[Keys.skipBackwardSeconds] = seconds
-        }
-    }
-
-    override suspend fun setSkipForwardSeconds(seconds: Int) {
-        dataStore.edit { preferences ->
-            preferences[Keys.skipForwardSeconds] = seconds
-        }
-    }
-
-    override suspend fun setMediaButtonsSkipChapters(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[Keys.mediaButtonsSkipChapters] = enabled
-        }
-    }
+    private fun toLibraryView(preferences: Preferences): LibraryView =
+        LibraryView(
+            asList = preferences[Keys.libraryAsList] ?: false,
+            finishedHiddenIn = preferences[Keys.libraryFinishedHiddenIn],
+            groupBySeries = preferences[Keys.libraryGroupBySeries] ?: false,
+            sort =
+                LibrarySort(
+                    by =
+                        LibrarySort.By.entries.firstOrNull { it.name == preferences[Keys.librarySortBy] }
+                            ?: LibrarySort.By.TITLE,
+                    isDescending = preferences[Keys.librarySortDescending] ?: false,
+                ),
+        )
 
     private fun toAppSettings(preferences: Preferences): AppSettings =
         AppSettings(
@@ -211,5 +198,6 @@ class AppSettingsDataStore internal constructor(
                     AppSettings.DEFAULT_SKIP_FORWARD_SECONDS,
                 ),
             mediaButtonsSkipChapters = preferences[Keys.mediaButtonsSkipChapters] ?: false,
+            libraryView = toLibraryView(preferences),
         )
 }

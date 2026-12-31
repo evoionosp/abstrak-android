@@ -26,6 +26,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import coil.Coil
@@ -50,9 +51,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.evoionosp.abstrak.closeAfter
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.BookProgressEntity
 import org.evoionosp.abstrak.data.audiobook.repository.AudiobookRepositoryImpl
+import org.evoionosp.abstrak.data.audiobook.repository.ProgressRepositoryImpl
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryApiService
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
@@ -63,11 +66,12 @@ import org.evoionosp.abstrak.data.library.remote.dto.LibraryItemMediaDto
 import org.evoionosp.abstrak.data.library.remote.dto.LibraryItemMetadataDto
 import org.evoionosp.abstrak.data.library.remote.dto.MediaProgressDto
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
-import org.evoionosp.abstrak.domain.audiobook.usecase.FetchPlaybackProgressUseCase
+import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveBookProgressUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshAudiobookDetailUseCase
+import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshBookProgressUseCase
 import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.auth.repository.AuthRepository
@@ -81,7 +85,6 @@ import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeConnectivityObserver
 import org.evoionosp.abstrak.domain.testing.FakeDownloadRepository
-import org.evoionosp.abstrak.domain.testing.FakePendingProgressStore
 import org.evoionosp.abstrak.domain.testing.FakeServerReachability
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.evoionosp.abstrak.domain.time.WallClock
@@ -93,6 +96,7 @@ import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsRoute
 import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsSnapshot
 import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsUiState
 import org.evoionosp.abstrak.presentation.bookdetails.BookDetailsViewModel
+import org.evoionosp.abstrak.presentation.bookdetails.BookDownloads
 import org.evoionosp.abstrak.presentation.bookdetails.DetailsState
 import org.evoionosp.abstrak.presentation.bookdetails.Offline
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakTheme
@@ -102,7 +106,6 @@ import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarkInteractions
 import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailabilitySource
 import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloads
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.message.LocalSnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.junit.After
@@ -142,7 +145,6 @@ class BookDetailsFirstFrameTest {
             audiobookDao = database.audiobookDao(),
             audiobookDetailDao = database.audiobookDetailDao(),
             bookProgressDao = database.bookProgressDao(),
-            pendingProgressDao = database.pendingProgressDao(),
             syncStateDao = database.librarySyncStateDao(),
             serviceFactory = services,
             connectivityObserver = FakeConnectivityObserver(initiallyConnected = true),
@@ -151,6 +153,19 @@ class BookDetailsFirstFrameTest {
             clock = { NOW },
             serverReachability = FakeServerReachability(),
         )
+    private val progress =
+        ProgressRepositoryImpl(
+            database = database,
+            bookProgressDao = database.bookProgressDao(),
+            pendingProgressDao = database.pendingProgressDao(),
+            serviceFactory = services,
+            connectivityObserver = FakeConnectivityObserver(initiallyConnected = true),
+            ioDispatcher = Dispatchers.IO,
+            sessionOwnership = { true },
+            clock = { NOW },
+            serverReachability = FakeServerReachability(),
+        )
+    private val validSession = GetValidSessionUseCase(sessions, SessionRefreshCoordinator(sessions, NoAuth))
     private val bookmarks = FakeBookmarkRepository()
     private val downloads = FakeDownloadRepository()
 
@@ -159,7 +174,7 @@ class BookDetailsFirstFrameTest {
         BookDetailsSnapshot(
             ObserveAudiobookUseCase(audiobooks),
             ObserveAudiobookDetailUseCase(audiobooks),
-            ObserveBookProgressUseCase(audiobooks),
+            ObserveBookProgressUseCase(progress),
             ObserveBookmarksUseCase(bookmarks),
             ObserveBookDownloadsUseCase(downloads),
         )
@@ -170,6 +185,7 @@ class BookDetailsFirstFrameTest {
     private var themeFromCover by mutableStateOf(true)
     private var detailRequests = 0
     private var progressRequests = 0
+    private val pages = mutableListOf<BookDetailsViewModel>()
 
     @Before
     fun setUp() {
@@ -180,8 +196,7 @@ class BookDetailsFirstFrameTest {
     @After
     fun tearDown() {
         Coil.reset()
-        background.cancel()
-        database.close()
+        database.closeAfter(pages.map { it.viewModelScope } + background)
     }
 
     @Test
@@ -269,23 +284,41 @@ class BookDetailsFirstFrameTest {
     }
 
     @Test
-    fun `the book's details are asked of the server again only once the catalog's copy is newer than the device's`() {
+    fun `an open page follows the catalog's new edition and refreshes its details`() {
         val book = openedBefore(title = "The Same Edition")
-        var page by mutableStateOf(open(book))
-        show({ page }, mutableListOf())
+        val page = open(book)
+        show(page, mutableListOf())
         composeRule.mainClock.autoAdvance = true
-        // the page reads the book's progress, and would ask for its details alongside
         pumpUntil { progressRequests == 2 }
         settle()
         assertEquals(1, detailRequests)
-        // the library's next sync finds the book changed on the server since
+
+        val updatedAt = UPDATED_AT + 60_000L
+        val answer = CompletableDeferred<LibraryItemDto>()
+        coEvery { api.item(any(), BOOK_ID, any()) } coAnswers {
+            detailRequests++
+            answer.await()
+        }
         runBlocking {
             database.audiobookDao().upsertAudiobooks(
-                listOf(catalogEntity("The Same Edition").copy(updatedAtMillis = UPDATED_AT + 60_000L)),
+                listOf(catalogEntity("The New Edition").copy(author = "New Author", updatedAtMillis = updatedAt)),
             )
         }
-        page = open(book)
-        pumpUntil { detailRequests >= 2 }
+        pumpUntil {
+            page.uiState.value.audiobook
+                ?.title == "The New Edition" && detailRequests == 2
+        }
+        val refreshing = page.uiState.value
+        assertEquals("New Author", refreshing.audiobook?.author)
+        assertEquals(DetailsState.LOADED, refreshing.details)
+        assertEquals(3, refreshing.chapters.size)
+
+        val item = itemDto("The New Edition")
+        answer.complete(item.copy(updatedAt = updatedAt, media = item.media?.copy(chapters = emptyList())))
+        pumpUntil {
+            page.uiState.value.chapters
+                .isEmpty()
+        }
         settle()
         assertEquals(2, detailRequests)
     }
@@ -371,7 +404,7 @@ class BookDetailsFirstFrameTest {
         }
         runBlocking {
             audiobooks.refreshAudiobookDetail(SESSION.baseUrl, SESSION.accessToken, LIBRARY_ID, BOOK_ID)
-            audiobooks.fetchProgress(SESSION.baseUrl, SESSION.accessToken, BOOK_ID)
+            progress.fetchProgress(SESSION.baseUrl, SESSION.accessToken, BOOK_ID)
         }
         // the card's copy: the catalog's, with its place
         return runBlocking { audiobooks.observeAudiobook(LIBRARY_ID, BOOK_ID).first() }!!
@@ -405,7 +438,6 @@ class BookDetailsFirstFrameTest {
             AbstrakTheme(themePreference = ThemePreference.LIGHT, animateColors = false) {
                 CompositionLocalProvider(
                     LocalSnackbarController provides SnackbarController(),
-                    LocalAccessToken provides "",
                 ) {
                     val page = viewModel()
                     key(page) {
@@ -425,24 +457,28 @@ class BookDetailsFirstFrameTest {
             playbackConnection = playback,
             observeAudiobookDetail = ObserveAudiobookDetailUseCase(audiobooks),
             observeAudiobook = ObserveAudiobookUseCase(audiobooks),
-            refreshAudiobookDetail = RefreshAudiobookDetailUseCase(audiobooks),
-            fetchPlaybackProgress = FetchPlaybackProgressUseCase(audiobooks, FakePendingProgressStore()),
-            observeBookProgress = ObserveBookProgressUseCase(audiobooks),
-            getValidSessionUseCase = GetValidSessionUseCase(sessions, SessionRefreshCoordinator(sessions, NoAuth)),
+            refreshAudiobookDetail = RefreshAudiobookDetailUseCase(audiobooks, validSession),
+            refreshBookProgress = RefreshBookProgressUseCase(progress, validSession),
+            observeBookProgress = ObserveBookProgressUseCase(progress),
             serverReachability = FakeServerReachability(),
             catalogAvailability =
                 mockk<CatalogAvailabilitySource> {
                     every { availability } returns this@BookDetailsFirstFrameTest.availability
                 },
-            chapterDownloads =
-                ChapterDownloads(ObserveBookDownloadsUseCase(downloads), mockk(), mockk(), mockk(), DownloadScopeCalculator()),
-            downloadBook = mockk(),
-            cancelBookDownload = mockk(),
-            deleteBookDownload = mockk(),
-            scopeCalculator = DownloadScopeCalculator(),
+            downloads =
+                BookDownloads(
+                    byChapter =
+                        ChapterDownloads(ObserveBookDownloadsUseCase(downloads), mockk(), mockk(), mockk(), DownloadScopeCalculator()),
+                    downloadBook = mockk(),
+                    cancelBookDownload = mockk(),
+                    deleteBookDownload = mockk(),
+                    scopeCalculator = DownloadScopeCalculator(),
+                    snackbar = SnackbarController(),
+                    appScope = background,
+                    mainDispatcher = Dispatchers.Main,
+                ),
             placeEditor = BookPlaceEditor(playback, mockk(), GetCurrentSessionUseCase(sessions), background, Dispatchers.Main),
             appScope = background,
-            mainDispatcher = Dispatchers.Main,
             bookmarkInteractions =
                 BookmarkInteractions(
                     observe = ObserveBookmarksUseCase(bookmarks),
@@ -455,7 +491,8 @@ class BookDetailsFirstFrameTest {
             snackbar = SnackbarController(),
             clock = WallClock { NOW },
             snapshot = snapshot,
-        )
+            positionCalculator = PlaybackPositionCalculator(),
+        ).also { pages += it }
 
     /** The chips' row: the page's first row that scrolls sideways. */
     private fun chipsRow() =

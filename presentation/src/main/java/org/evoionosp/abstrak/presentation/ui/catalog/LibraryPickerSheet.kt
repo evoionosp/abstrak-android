@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.designsystem.component.sheet.AbstrakBottomSheet
 import org.evoionosp.abstrak.presentation.ui.model.LibraryUiModel
+import org.evoionosp.abstrak.presentation.ui.names.shownLibraryName
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -51,7 +52,7 @@ internal fun LibraryPickerSheet(
                         } else {
                             null
                         },
-                    content = { Text(library.name) },
+                    content = { Text(shownLibraryName(library.name)) },
                 )
             }
         }

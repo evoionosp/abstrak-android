@@ -12,8 +12,8 @@ internal fun AudiobookEntity.toDomain(): Audiobook =
     Audiobook(
         id = id,
         libraryId = libraryId,
-        title = title,
-        author = author,
+        title = title.ifEmpty { null },
+        author = savedAuthor(author),
         coverUrl = coverUrl,
         series = series,
         durationInSeconds = durationInSeconds,
@@ -26,8 +26,8 @@ internal fun AudiobookDetailEntity.toAudiobook(): Audiobook =
     Audiobook(
         id = audiobookId,
         libraryId = libraryId,
-        title = title,
-        author = author,
+        title = title.ifEmpty { null },
+        author = savedAuthor(author),
         coverUrl = coverUrl,
         series = series,
         durationInSeconds = durationInSeconds,
@@ -36,7 +36,7 @@ internal fun AudiobookDetailEntity.toAudiobook(): Audiobook =
 
 internal fun AudiobookChapterEntity.toDomain(): AudiobookChapter =
     AudiobookChapter(
-        title = title,
+        title = title.ifEmpty { null },
         startInSeconds = startInSeconds,
         endInSeconds = endInSeconds,
     )
@@ -46,7 +46,7 @@ internal fun AudiobookTrackEntity.toDomain(): AudiobookTrack =
         index = trackIndex,
         startOffsetInSeconds = startOffsetInSeconds,
         durationInSeconds = durationInSeconds,
-        title = title,
+        title = title.ifEmpty { null },
         remoteUrl = remoteUrl,
         mimeType = mimeType,
     )
@@ -71,3 +71,8 @@ internal fun AudiobookDetailEntity.toDomain(
         sizeBytes = sizeBytes,
         updatedAtMillis = updatedAtMillis,
     )
+
+/** Earlier versions saved these words for a book without an author: they stay until it's read from the server again. */
+private const val SAVED_UNKNOWN_AUTHOR = "Unknown Author"
+
+private fun savedAuthor(author: String): String? = author.takeUnless { it.isEmpty() || it == SAVED_UNKNOWN_AUTHOR }

@@ -118,8 +118,8 @@ Gradle enforces these edges. Never add another.
   events, messages). May import only `ui` and `designsystem`.
 - Features (every other top-level package: `auth`, `home`, `library`, `search`, `downloads`,
   `bookdetails`, `player`, `settings`, `splash`, `launcher`, `permissions`, and any new one): may import
-  their own package, `ui` and `designsystem`. Features never import each other. The test lists the few
-  known exceptions; never add to that list without approval.
+  their own package, `ui` and `designsystem`. Features never import each other. There are no exceptions;
+  adding one needs the maintainer's approval.
 - `navigation`: the app shell that wires features together.
 - Rule of two: a component moves to a shared layer only when a second feature needs it. Until then it
   stays in its feature.
@@ -169,11 +169,13 @@ Gradle enforces these edges. Never add another.
 - Never swallow `CancellationException`: rethrow it before a broad `catch (e: Exception)`.
 - Use structured concurrency for parallel work.
 - Launch ViewModel work in `viewModelScope`. Don't expose suspend functions from ViewModels to UI code.
-- Work that must outlive the screen that started it (an Undo, a progress change, a delete) runs on
-  the application scope, `@Named("application_scope")`, never only in `viewModelScope`. When the
-  screen hears back from that work, launch it on the main dispatcher (`@Named("main")`), as
-  `BookPlaceEditor` does, so screen state is only touched on the main thread. The scope logs a failed
-  job instead of crashing the app.
+- Work that must outlive the screen that started it (an Undo, a progress change, a delete, a logout) runs on
+  the application scope, `@Named("application_scope")`, never only in `viewModelScope`. When the screen hears back,
+  use the main dispatcher (`@Named("main")`), as `BookPlaceEditor` does. Logout from the profile or the startup error,
+  a chapter download delete in Now Playing and a save of the diagnostics report use `InFlightActions.track` on the
+  application scope, with feedback on the main dispatcher. The chapter delete carries its sign-in, which
+  `DownloadRepository` checks under `AccountDataLock` before acting. The scope logs a failed job instead of
+  crashing the app.
 - Use the application scope only for work that lives as long as the app. Work that must survive
   process death goes to WorkManager.
 
@@ -186,7 +188,8 @@ Gradle enforces these edges. Never add another.
   matter. Never let one boolean stand for several states.
 - Startup is the `StartupState` machine in `SplashViewModel`, and the system splash stays up while it
   is `Starting`. The splash waits only for what is on the device, for at most `STARTUP_BUDGET_MILLIS`
-  (3 s): the session, read and never refreshed, the theme, Home's shelves (`HomeShelvesSnapshot`), what
+  (3 s): the session, read and never refreshed, the theme, Home's shelves (`HomeShelvesSnapshot`) and listening
+  stats (`ListeningSnapshot`), what
   can play offline (`CatalogAvailabilitySource`, with the downloads from `DownloadedBooksSnapshot`), and the sign-in's
   last book coming back (`LastBookRestore`) with what the mini player draws of it (`NowPlayingReadiness`): Now Playing's
   state, the cover and the cover's colors. Nothing on its path touches the network: token refreshes and syncs run in the
@@ -200,7 +203,8 @@ Gradle enforces these edges. Never add another.
 - The mini player and Now Playing draw a book only once what they show of it is read
   (`NowPlayingUiState.isLoaded`: its chapters, its bookmarks and the settings they draw), and
   `NowPlayingViewModel` tells `NowPlayingReadiness`. They never come in with defaults in its place; a
-  book that takes over from one they show comes in at once. `NowPlayingReadiness` decodes the device's
+  book that takes over from one they show comes in at once, without the other book's chapters, bookmarks, downloads
+  or dialogs. Actions on a bookmark from the previous book do nothing. `NowPlayingReadiness` decodes the device's
   copy of the cover as the mini player asks for it and, when the player takes its colors from the
   cover, generates the cover's schemes, so its first frame draws both.
 - The app shell draws the bottom bar and the mini player on the first frame too: until the back stack is
@@ -222,33 +226,40 @@ Gradle enforces these edges. Never add another.
   (`DownloadedBooksSnapshot`), Search from the settings and Home's shelves (with nothing typed it's idle at once; a
   query a restore brings back, kept in its `SavedStateHandle`, draws nothing until its results), and Home's offline
   note from the settings. A figure measured on the disk (the storage page's) is a placeholder in its final layout
-  until it's in.
+  until it's in. Book Details keeps its bookmarks and downloads current from the moment it opens, even off screen;
+  the opening read supplies the first frame and isn't replayed when the screen collects again. The Downloads tab
+  also keeps its state current from the start (`SharingStarted.Eagerly`).
 - A tap on a book opens Book Details through `BookDetailsOpener`: it reads the book, decodes the device's copy of the
   cover and works out the cover's colors (`BookDetailsReadiness`, never the network), then opens the page, waiting at
   most `BOOK_OPEN_BUDGET_MILLIS` (300 ms) for a slow device. A tap while a book opens does nothing. A book never opened
   opens on the catalog's copy, with placeholders only for the details still to come, in their final layout, and says so
   when they can't come, at once while the server is out of reach. Catalog availability is `Unknown` until read: nothing
-  grays out and no cloud draws meanwhile.
+  grays out and no cloud draws meanwhile. An open page follows the catalog's title, author and cover. A different
+  version there prompts a detail read while the cached details stay on screen.
 - Offline, any book opens (`rememberCatalogBookClick`), with its place and Finished from the device. What needs the
   server waits for it: Play and playing from a chapter or a bookmark unless some of the book is downloaded, and
   downloads; cancelling or deleting one, Mark finished, Reset and the bookmarks' edits still work. A short line where the
-  user acts says why (`offlineNotice`, under Play and over the sheets' lists). Details not on the device say they'll
-  load once back online, with no Retry, and load by themselves when the device comes back online or offline mode turns
-  off (by `ServerReachability`, as a first load); Retry is only for a failure while online. A tap on Continue
-  Listening plays the book, and offline, with nothing of it downloaded, opens its page instead
-  (`rememberCatalogBookPlay`).
+  user acts says why (`offlineNotice`, under Play and over the sheets' lists). Missing details say they'll load once
+  back online, with no Retry. Missing or stale details load by themselves when the server comes back in reach
+  (`ServerReachability.backInReach`) or the device comes online (offline mode turned off included). A recovery during
+  a load waits; it tries again only if the load fails and the details still need a read. Signals during a load bring
+  one follow-up at most, so a stalled answer can't keep a load going; the network coming back allows another. Retry
+  is only for a failure while online. A tap on Continue Listening plays the book, and offline, with nothing of it
+  downloaded, opens its page instead (`rememberCatalogBookPlay`).
 - Book Details' main button pauses the book playing there, and the page stays open; otherwise it plays the book and
   opens Now Playing. The Continue that Pause turns into ignores a tap for `SETTLE_MILLIS`, so a double tap doesn't
-  play it again.
-- The cloud icon (`SyncIndicator`) is the only sign of a catalog sync. It draws nothing while
-  `Unknown`, so it never flashes "Not synced yet".
+  play it again. Mark finished uses the length from the details if it has one, otherwise the catalog's length, then
+  the progress record's.
+- The cloud on the profile button's corner (`SyncIndicator`), on Home and the Library tab, is the only sign of a catalog
+  sync. It draws nothing while `Unknown`, so it never flashes "Not synced yet". The button is one target, cloud
+  included, and its sheet (`ProfileSheet`) has the account, the preferences, the last sync and offline mode's switch.
 - Choose the delivery of one-off events (navigation, snackbars, transient UI actions) on purpose:
   - a `Channel` exposed with `receiveAsFlow()` when the event must wait for its collector (app
     snackbars, download and storage results);
   - a `SharedFlow` without replay when the event means nothing once nobody shows it (bookmark
     messages, which would otherwise appear later out of context).
-  Collect either lifecycle-aware (`ObserveAsEvents`, `repeatOnLifecycle`), outside
-  recomposition-sensitive code.
+  `ObserveAsEvents` uses `repeatOnLifecycle` to collect on `Dispatchers.Main.immediate` while the screen is at least
+  `STARTED`, outside recomposition-sensitive code. A queued `Channel` event waits while the app is in the background.
 - Show every snackbar through the injected `SnackbarController` (`ui.message`; composables use
   `LocalSnackbarController`) with a type: `error` for failures, `warning` for things the user should
   know that didn't fail, `success` for completed actions, `info` otherwise. Its text is a `UiText`, so
@@ -259,7 +270,7 @@ Gradle enforces these edges. Never add another.
 - Layers below `:presentation` report events (for example `PlaybackConnection.notices`); a ViewModel
   maps them to messages.
 - Something done inside a modal bottom sheet reports in that sheet's own `SnackbarHost` (see
-  `BookmarksSheet` and `ShowBookmarkMessages`): the app's snackbar host sits behind the sheet.
+  `BookmarksSheet` and `ShowSheetMessages`): the app's snackbar host sits behind the sheet.
 
 ## 7. UI rules
 
@@ -277,11 +288,20 @@ Gradle enforces these edges. Never add another.
 - Don't make phone-only assumptions that would block tablets, foldables, Android Auto or Wear OS.
 - Book grids take their column count from their own width, never from the window size or the
   orientation.
+- In landscape, Book Details' cover, title and progress have a pane that never scrolls. They sit in the middle of the
+  screen, or of what a mini player across it leaves, and the back button over them takes no room. Where they don't all
+  fit, the cover shrinks first, then the subtitle and the title's last lines go. The play buttons lead the other, larger
+  pane, which scrolls.
+- In landscape the mini player is as wide as that larger pane, at the end of the screen (`END_PANE_FRACTION`), over
+  every page, whether it has panes or not. Where the pane is narrower than a phone, as in half of a split screen, it
+  spans the window, as it does in portrait (`miniPlayerKeepsToEndPane`). A snackbar over it keeps to the same pane
+  (`miniPlayerPanePadding`). Opening, its card grows to the whole screen and uncovers the full player, which is laid
+  out at the screen's size and never moves with the card.
 - A horizontally scrolling row keeps one height as it scrolls. A shelf of book cards measures all its titles,
   those out of view included, in the cards' title style and current font (`rememberReservedTitleLines`), and
   its cards hold two title lines when any title wraps, else one (never with `minLines`, which leaves an empty
   line under a short title). A card's second line sits right under its title, with any spare space below it.
-  Other text that could wrap stays on one line in a card that grows wider for it (`LibraryStats`). Grids and
+  Other text that could wrap stays on one line in a chip that grows wider for it (`InfoChip`). Grids and
   lists reserve nothing: their items are top-aligned, and rows can differ in height.
 
 ### Repeated taps
@@ -293,7 +313,8 @@ Gradle enforces these edges. Never add another.
   `SETTLE_MILLIS` longer. A dialog that closes at once clears its pending target before acting instead.
 - A tap's navigate or back callback goes through `dropUnlessResumed` (`.dropUnlessResumed()` for one that
   takes a value), so a tap during a page transition does nothing, and back is `navigateBack()`, which never
-  pops the start destination. The profile sheet, outside the destinations, uses `navigateIfResumed`.
+  pops the start destination. The profile sheet and root tab taps use `navigateIfResumed`, which requires the
+  destination on top to be `RESUMED`.
   Navigation that answers an event (an expired session, a logout) isn't guarded, so it's never dropped.
 
 ### Forms and the keyboard
@@ -333,6 +354,8 @@ Gradle enforces these edges. Never add another.
   TalkBack as one "Loading your library", so the books land where the placeholders were.
 - A setting that picks one of a few values is a `DropdownListItem`, with an `optionDescription` when
   its label is an abbreviation ("15s" reads "15 seconds").
+- Totals are `StatFigures` (`ui.stats`), on Your Stats and under the Library's books alike: cards side by side that share
+  one number size, or one under the other where their labels don't fit.
 - Progress bars are Material's `LinearProgressIndicator` with its default gap and stop indicator, as
   `BookProgressBar` draws it.
 - Scrolling text uses `MarqueeText`. Lines shown together share one `rememberMarqueeGroup()`, as the
@@ -344,10 +367,10 @@ Gradle enforces these edges. Never add another.
 - Read values that change every frame (drag offsets, animations) in layout or draw lambdas
   (`Modifier.layout {}`, `offset {}`, `graphicsLayer {}`), and turn thresholds into booleans with
   `derivedStateOf`, so a gesture doesn't recompose the subtree.
-- Give lazy list items a `contentType`, and a `key` only when they have a stable identity. A keyed list whose order
-  can change (the shelves, Downloads, Search, the bookmarks) takes `KeepFirstItemInView`: a keyed list keeps showing
-  the item it showed first, which would leave a new first item out of view. At its start, the list shows the new
-  first item; scrolled along, it keeps its place.
+- Give lazy list items a `contentType` (`ComposeRulesTest`), and a `key` only when they have a stable identity. A keyed
+  list whose order can change (the shelves, Downloads, Search, the bookmarks) takes `KeepFirstItemInView`: a keyed list
+  keeps showing the item it showed first, which would leave a new first item out of view. At its start, the list shows
+  the new first item; scrolled along, it keeps its place.
 - A book card or row shows the same thing under every title of a shelf, grid or list (`CardSubtitle`): the
   time left on Continue Listening, the author everywhere else. Its text with a line limit ends in an ellipsis.
 - A title over several lines (a card's, Book Details', a bookmark's, a drawn cover's) breaks between words, and a
@@ -355,7 +378,8 @@ Gradle enforces these edges. Never add another.
   `LineBreak.Simple`, which hyphenates nothing that fits), or the same settings on a `StaticLayout`.
 - Labels side by side that must stay on one line (the bottom bar's, the player's footer's, the choice buttons')
   share one size, the largest that fits (`rememberSharedLabelSize`), down to a floor, and end in an ellipsis below
-  it. The bars' labels never go below their size at 100 % text (`sizeAtDefaultScale`).
+  it. The bars' labels never go below their size at 100 % text (`sizeAtDefaultScale`). `ConnectedChoiceButtons`
+  reads animated button widths in layout, so their motion doesn't recompose the row.
 - Text measured ahead of drawing (`rememberReservedTitleLines`, `rememberSharedLabelSize`) reads the font's state
   (`LocalFontFamilyResolver`), so it measures again once the app's downloaded fonts have loaded, never only in the
   font standing in for them.
@@ -363,7 +387,7 @@ Gradle enforces these edges. Never add another.
   every text size, as icons do (`ProvideDefaultFontScale`); TalkBack still reads it. Labels and text to read always
   follow the text size.
 - Keep the math behind gestures and morphs in pure functions with unit tests (for example
-  `sheetMorphGeometry`, `toNowPlayingUiState`).
+  `sheetMorphGeometry`, `nowPlayingUiState`).
 
 ### Strings, formatting and accessibility
 
@@ -372,9 +396,15 @@ Gradle enforces these edges. Never add another.
 - Add or change strings only in the English `values/strings.xml` of the module that uses them. Never
   create or edit translated strings files (`values-de/`, `values-fr/`, ...): translations will come
   from Weblate.
+- A name the server doesn't have (a book's title or author, a chapter's, an audio file's, a library's) is stored
+  empty and is `null` in the models, never words of the app's. What shows in its place comes from `ShownNames`
+  (`shownNames()` and `shownLibraryName()` in composables, `LocalizedNames` in `:playback`), so it's in the phone's
+  language and is never searched, counted or sent to the server. A bookmark's own name is the exception: it's made
+  once, and kept.
 - Format numbers, percentages and lists for the user's locale. Use the shared formatters in `ui.format`.
-- Every actionable icon has a content description, and custom clickables declare a `Role`. An image
-  next to a visible title gets a `null` content description, so TalkBack doesn't read the title twice.
+- Every actionable icon has a content description, and custom clickables declare a `Role`
+  (`ComposeRulesTest`). An image next to a visible title gets a `null` content description, so TalkBack
+  doesn't read the title twice.
 - An icon that stands in for a label (the Book Details credits' quill and speaking head) carries that
   label as its content description.
 - A row TalkBack must read in full uses `Row` + `horizontalScroll`, not `LazyRow`: only composed items
@@ -441,38 +471,43 @@ Audiobookshelf issues short-lived access tokens with a longer-lived refresh toke
 (`TokenAuthenticator`) and by `GetValidSessionUseCase`, which rotates an expired token before a request.
 These invariants must hold:
 
-- Only `SessionRefreshCoordinator` clears a session, and only when the server definitively rejects the
-  refresh token. A transient failure never logs the user out.
-- Session writes compare and set. Anything that saves or clears the session after awaiting work
-  compares first (`replaceSessionIfCurrent`, `clearSessionIfCurrent`), so a slow refresh can't bring
-  back a session the user logged out of or replaced (`TokenRefreshResult.Superseded`). Requests that
-  get a 401 together share one refresh.
+- Outside logout, `SessionRefreshCoordinator` clears only the session it tried to refresh, when the refresh is
+  definitively refused or the tokens needed to continue are missing. A transient failure never logs the user out.
+- Token refreshes compare and set. Before saving or clearing the session, compare it with the one the request
+  started under (`replaceSessionIfCurrent`, `clearSessionIfCurrent`), so a slow refresh can't bring back a session
+  the user logged out of or replaced (`TokenRefreshResult.Superseded`). Requests that get a 401 together share
+  a successful renewal.
 - Every sign-in has its own id (`LoginSession.signInId`, kept through refreshes; `signInKey` falls
-  back to the account for older sessions).
-- Work that outlives the moment it was asked for (a delayed action, a worker, a queued send, an Undo)
-  carries the sign-in it was made for (`signInKey`) or its access token, and checks it where it acts
-  (`SessionOwnership.isCurrent`, `SetBookPositionUseCase(expectedSignInKey)`). Read queued work only
-  after the session that will send it is in hand.
+  back to the account for older sessions). A sign-in publishes its session under `AccountDataLock`. The progress and
+  bookmark queues check ownership and settle their rows under that same lock, so a late reply from another sign-in
+  can't settle them. Never hold `AccountDataLock` across a network request.
+- Work that outlives the moment it was asked for (a delayed action, a queued send, an Undo) carries the sign-in
+  it was made for (`signInKey`) or its access token, and checks it where it acts
+  (`SessionOwnership.isCurrent`, `SetBookPositionUseCase(expectedSignInKey)`). Read queued sync work only after the
+  session that will send it is in hand. Media downloads carry the account they were queued for (Downloads).
 - Write data that a server request brought back through `withTransactionIfOwned`, with that request's
   access token, so an answer that arrives after a sign-out or another sign-in, even to the same
   account, writes nothing.
 - Local data belongs to one account (`SessionStore.dataOwner`). Account cleanup fails closed: signing
   in as another account clears the data first (`ClearAccountDataUseCase`) and doesn't sign in if that
-  fails. An expired session never clears data. A logout keeps the owner until its wipe succeeds.
+  fails. An expired session never clears data. A logout keeps the owner until its wipe succeeds. `SessionChangeLock`
+  holds the whole logout and each session save, including their cleanup, so a sign-in to the same or another account
+  waits to save until logout finishes. `AccountDataLock` covers only the catalog and last-book writes in that cleanup.
 - An expired session shows only when the session is actually gone (`GetValidSessionUseCase` returns
   null after a 401 or 403). It never logs out or clears data.
 - A 401 that survives the authenticator isn't the session's end while a session remains: keep the
   change queued and retry. Only a reply no retry can change (a 404, or a 403 for one item) settles it.
 - Cache fallbacks must not absorb `CatalogError.AUTH`: a 401 or 403 reports AUTH even when a cache
-  exists. Progress is the exception: a 403 there means the book is no longer the user's, so it reads
-  as not found.
+  exists. A 403 on a single book's progress means the book isn't the user's, so it reads as not found.
 - The authenticated OkHttp client and the auth client (login, server check, token refresh) are
   separate on purpose (`ManagedOkHttpClients`). Services get a `Call.Factory` that reads the current
   client on every call (`apiCallFactory`, `authCallFactory`). Nothing may invalidate a cached service
   or take a second lock while the clients' monitor is held.
-- Keep auth header handling in one place. Never format `Bearer` headers in feature code.
+- Keep auth header handling in one place (`AccessTokenHeader.kt` in `:data`). Never format `Bearer` headers in
+  feature code. Covers and streams get the session's token from their own clients (`SessionTokenInterceptor`), for
+  the session's server only: no screen and no player handles it.
 - Logout is one ordered, fail-open flow, `LogoutUserUseCase`: stop playback (after an awaited progress
-  flush), send queued bookmarks (for up to 5 s), clear the session, delete downloads, clear the cover
+  flush), send queued bookmarks (for up to 5 s), send the listening kept (the same), clear the session, delete downloads, clear the cover
   cache, wipe the catalog, forget the last book, then forget the data owner. Every step runs even when one fails. The server
   address and app settings survive, except offline mode, which turns off. Never add a session-only
   clear that skips this flow.
@@ -487,10 +522,13 @@ These invariants must hold:
   time is only the save's `lastUpdate`.
 - Progress reaches the server one book at a time, under the delivery lock that a fresh save and the
   background sync share (`SyncPendingProgressUseCase`).
-- Local writes of where books are (the progress table and the queue) run under `AccountDataLock`, with
-  the ownership check inside it. Never hold that lock across a network request.
+- Local saves and queue acknowledgements run under `AccountDataLock`, with the ownership check inside it. A save
+  also records the last book's place there if it's the same book. When a queue check takes the server's place, it
+  updates the last book only if it removes the unchanged queued row for that book.
 - Never drop a server write that failed offline: it stays queued and `ProgressSyncWorker` (WorkManager)
-  delivers it once the device is online, even after the app was killed.
+  delivers it once the device is online, even after the app is killed. Scheduling from a save keeps the run on its
+  way (`KEEP`). `ProgressSyncHandoff` shares the final empty-queue check with scheduling: a save at that handoff
+  gets one successor, without replacing a run still sending.
 - While the server is out of reach, progress waits in the queue, but for one try a minute from a save or the
   queue (`ProgressSendGate`), the try whose failure put it out of reach counting as one, and that try can be what
   ends it; delivery resumes once the server answers again (`ResumeProgressDeliveryUseCase`), the network comes back
@@ -498,8 +536,9 @@ These invariants must hold:
 - When the device and the server disagree, merge with `ProgressMerge`: the most recently updated record
   wins, by each record's own `lastUpdate`; a tie keeps the server's.
 - Un-finishing is two steps on purpose. Audiobookshelf drops the position sent with an un-finish, so a
-  queued save for a book finished on the server is sent twice, and so is a fresh save that takes a
-  finished book back (`unfinishFirst`). Don't merge them into one request.
+  queued save that moves a finished book to a nonzero place is sent twice (`unfinishFirst`). The un-finish is dated
+  1 ms before the queued save and the second send carries the save's own `lastUpdateMillis`. If only the first lands,
+  the server's record stays older than the queued save, which Play can resume from and the queue sends again.
 - The save cadence comes from `ProgressSyncPolicy`: nothing is saved until a book has played for one
   interval (15 s), then once per interval while playing and on pause, seek, chapter jump, book switch,
   stop and the end of the book.
@@ -507,7 +546,7 @@ These invariants must hold:
 ### Progress on the device
 
 - Where the user is in each book is kept on the device, one row per book of the signed-in account
-  (`book_progress`, read through `AudiobookRepository.observeProgress`): the position, the length, the
+  (`book_progress`, read through `ProgressRepository.observeProgress`): the position, the length, the
   fraction done, whether it's finished, and the record's own `lastUpdate`. Book Details, every library's
   Continue Listening and the time left on its cards, `ResolveResumePositionUseCase.onDevice` and
   `RestoreLastBookUseCase` read it, so they show at once and offline, for any book.
@@ -516,14 +555,41 @@ These invariants must hold:
   read order. The server's record of every book, from `GET /api/me` at each catalog refresh
   (`refreshProgress`), and each record the app reads (`fetchProgress`) go through `withTransactionIfOwned`
   and merge by `ProgressMerge`. A book the server has no record of loses its row, unless the answer
-  can't know of it: a save of it is queued, the server took one after the request went out, or the row
-  is newer than the request. A save is queued before it's recorded, for that reason.
+  can't know of it: a save of it is queued, the server took one after the request went out, or the row is
+  newer than the request. A save is queued before it's recorded, for that reason. A removal (a book's 404, or the
+  bulk read without the book) fences the answers to requests from before it, even when the device had no row, for as
+  long as such requests are on their way. A single-book answer from before a removal, from another sign-in, or older
+  than a record the device holds that is newer than the book's queued save returns `SUPERSEDED`: it supplies no place
+  to Play and settles neither the queued save nor the last book's place.
 - Continue Listening is no list of its own: it's a library's books in progress there (started, not
   finished, with audio), the latest first, 50 at most. A book taken off it on the server
   (`hideFromContinueListening`) stays off until its place moves, as Audiobookshelf keeps it: a save
   that moves it puts it back on the device too.
 - The logout flow and a switch to another account clear it with the rest of the catalog
   (`LocalCatalogCleaner`).
+
+### Listening stats
+
+- The server counts the listening (`GET /api/me/listening-stats`) and the device keeps its last answer in a DataStore
+  file of its own (`ListeningStatsStore`), out of backups. `LocalCatalogCleaner` clears it with the account's data,
+  even when the database can't be cleared. An answer is written under `AccountDataLock` while the access token it was
+  asked with still speaks for the account.
+- The books finished are counted from the device's own records (`book_progress`), never from the answer.
+- Audiobookshelf counts listening only from sessions, so the app sends its own. `RecordListeningUseCase` keeps them
+  (`listening_sessions`), by the account whose data is on the device, in the day it was where the device is. A session
+  is sent once, after it ended: the server dates one it gets again anew, by its own clock. Under 15 s of listening
+  isn't kept.
+- A session must never move its book. Audiobookshelf takes a session's place for the book, and un-finishes it, unless
+  its own record is newer, so `SyncListeningUseCase` waits while the book has a save queued, reads the server's record,
+  and dates the session before it. Without a record there, the book's place was removed, so its sessions go without one
+  (0), or it would be back in progress. A session the server turns down (a book gone, or no longer the user's) is dropped.
+- What the server doesn't have yet is added to its answer on the device. Reading the stats and sending sessions never
+  overlap, so nothing counts twice.
+- The server adds up every session for each answer, so a copy under 15 minutes old is read again only when the user
+  asks: a pull to refresh, or opening Your Stats (`RefreshListeningStatsUseCase`). A failed read is silent.
+- The charts mark today, and the week's best day, in the theme's accent (`StatsDefaults.accent`): the tertiary
+  container, or the inverse surface where that looks too much like the chart. `StatsDefaultsTest` checks every palette,
+  contrast and dark look. The charts mirror in right-to-left layouts, and each reads out its days or months to TalkBack.
 
 ### Bookmarks and other server-backed user data
 
@@ -582,13 +648,16 @@ These invariants must hold:
   a grant taken back in the settings while the app was away), so after a restart the card and the prompt offer Open
   settings at once. An ask that Android
   turns down on its own, without its dialog, opens the app's settings on that same tap.
-- An action the user asked for and waits on runs in `AskedByUser`: a pull to refresh, Play of a book
-  whose details aren't on the device, a retry in Book Details. While the server is out of reach, each
-  request it makes tries once, with 5 s for the whole call (`ServerCallLimits.askedWhileUnreachable`),
-  and sends its own rather than wait for the same one on its way; an answer ends out-of-reach as usual.
-  Background work keeps the normal limits, so a slow but working server still ends it from there. A
-  refresh whose library list can't reach the server stops there, without trying the books, libraries on the
-  device or not, and so does one whose list failed while the server is out of reach.
+- An action the user asked for and waits on runs in `AskedByUser`: a pull to refresh, the startup error's Retry or
+  Turn off offline mode, Play of a book whose details aren't on the device, or a retry in Book Details. Catalog
+  refresh enters it before reading the session, so token renewal gets the short limit too. While the server is out
+  of reach, each request tries once, with 5 s for the whole call (`ServerCallLimits.askedWhileUnreachable`), and
+  sends its own rather than wait for the same one on its way. A catalog refresh started out of reach keeps the
+  short limit even if a request brings the server back in reach. A short try waiting for a renewal already on its
+  way waits up to 5 s and can reuse the result but never starts a second renewal. On a 401, a short request waits
+  for renewal only for the time left on that request. Background work keeps the normal limits, so a slow but working
+  server can still end the wait. A refresh whose library list can't reach the server stops there, without trying the
+  books, libraries on the device or not, and so does one whose list failed while the server is out of reach.
 - What the user waits on says why it failed. Offline (`CatalogError.CONNECTIVITY_UNAVAILABLE`, `ServerError.NETWORK`),
   it says the phone has no connection; online, with the server refusing or not answering (`CatalogError.NETWORK`,
   `ServerError.SERVER_UNREACHABLE`, `AuthError.SERVER_UNREACHABLE`), "Couldn't reach the server.": the sign-in's server
@@ -599,25 +668,32 @@ These invariants must hold:
   Audiobookshelf's covers carry no cache headers, and a cover's address carries its book's `updatedAt` (`ts`, as
   the server's own web client keys it), so a book changed on the server gets its cover anew. While the server is out
   of reach, covers stay on the device (`CoverGate`). A cover that can't load is drawn instead, and one that couldn't
-  for want of the server loads again, with no scroll (`CoverReloads`, `CoverReloadCoordinator`): on any answer from the
-  server after it failed (`ServerReachability.answers`), a refresh's included, when the network comes back or local
-  network access is granted, and, while the app is on screen, when a minute out of reach runs out with no answer
-  (`outOfReachLapsed`). A burst of them reloads it once.
+  for want of the server loads again, with no scroll (`CoverReloads`, `CoverReloadCoordinator`): on a non-cover
+  answer from the server (`ServerReachability.answers`), when the network comes back or local network access is
+  granted, or when its minute out of reach runs out with no answer (`outOfReachLapsed`). A lapse while the app is
+  away waits until it's on screen, unless the server is out of reach again. Cover headers end the wait for the
+  server but don't reload covers, and the minute's reload stays due until a cover loads in full or a non-cover answer
+  arrives. A cover that loads in full after an outage reloads the failed covers once; a body that keeps failing can't
+  trigger a loop. A burst of signals reloads them once.
 
 ### Catalog sync
 
 - Automatic catalog syncs go through `SyncLibraryBooksUseCase`, gated by `LibrarySyncPolicy`: due when
-  the last sync is 24 hours old, checked on app triggers, one sync at a time. There is no scheduled job.
-  Only an explicit user refresh forces a sync.
-- Refreshes are single-flight (`SingleFlight`): one asked for while the same one is on its way gets its
-  answer instead of sending it again, except what the user waits on while the server is out of reach. A library's sync joins the one on its way, forced or not, so a
-  pull to refresh during an automatic sync, or triggers firing together, sync it once, its first sync
-  included; a forced one that joins a check finding the library not due syncs it after. The same holds
-  for a Home refresh (per sign-in, library and kind), the library list, every book's progress, and a
-  book's progress or details. Every book's progress is read alongside the library's books, not after.
-- A book's details come from the server only when the device has none, or the catalog's copy says the book changed
-  since (`RefreshAudiobookDetailUseCase`): the library's sync and the details both keep when the server last changed
-  the book (`updatedAtMillis`, the item's `updatedAt`), so details of the version the catalog has bring nothing new.
+  the last sync is at least 24 hours old, checked on app triggers. There is no scheduled job. Only an explicit user
+  refresh forces a sync.
+- Refreshes are single-flight (`SingleFlight`): one asked for while the same one is on its way gets its answer instead
+  of sending it again. A library's sync joins the one on its way, forced or not; a forced one that joins a check
+  finding the library not due syncs it after. A short try for the user bypasses both the library sync on its way and
+  the sync slot. A successful answer lands unless a later-started sync already saves a snapshot; a failure never
+  discards one. Home refreshes (per sign-in, library and kind), the library list and reads of progress or book details
+  also share requests except on a short try. Library lists apply in request order: once a newer one is saved, an
+  older reply, an empty one included, changes nothing, starts no book syncs and leaves the refresh's result alone.
+  Every book's progress is read alongside the library's books, not after.
+  If `/api/me` reports `AUTH` while the session stays, the refresh fails and the cached progress stays. Discover
+  reads the local date at midnight and on each shelf update, so a clock or time zone change shows on the next update.
+- A book's details come from the server unless the device has details of the same version as the catalog's copy
+  (`RefreshAudiobookDetailUseCase`): the library sync and the details both keep the item's server timestamp
+  (`updatedAtMillis`, the item's `updatedAt`).
 - A library that never synced shows as loading while its first sync runs in the background
   (`ObserveAndSyncCatalogUseCase`, at each sign-in and each time the device comes online). Offline, it
   says it hasn't synced yet, with the library switcher.
@@ -628,26 +704,51 @@ These invariants must hold:
   background (to send queued progress, for a download or a headset's Play) comes to the foreground later, as a return.
   Home's and the Library tab's own foreground refresh joins it, and is what takes an expired session to the sign-in.
 - Keep catalog sync separate from media downloads.
+- The Library tab's options (`LibraryView`, in the app settings) arrange the books on the device in `:domain`
+  (`LibraryView.arrange`), never on the server or in a composable. Hidden finished books are hidden in one library:
+  `SelectLibraryUseCase` shows them again on a switch. Grouped by series, the sort is off: series go by name, their
+  books by number, a book in two series under both, and the books outside any come last. The button that opens them is
+  off until there are books to show.
 
 ### Downloads
 
-- Downloads are durable WorkManager work, tracked per track in Room, never tied to a screen.
-- Whether a download can play has one definition, in `DownloadRepositoryImpl` (`isUsable`): finished,
-  still on disk and readable, and still the server's version of the file. Every reader (screens,
-  enqueueing, playback) uses that answer; never work it out again elsewhere.
+- Downloads are durable WorkManager work, tracked per track in Room, never tied to a screen. A track held back
+  for local network access stays queued with its partial file and validators and spends no retry. With offline mode
+  off, a grant, a sign-in or the app's start schedules queued tracks with their own network setting unless unfinished
+  work covers them. Each book has separate chains for Wi-Fi-only and any-network work, so neither waits on the
+  other's constraint; a track whose Wi-Fi-only setting is turned off moves to the any-network chain, those a running
+  Wi-Fi batch hasn't reached included.
+  Download work carries the account it was queued for and runs only while that account is signed in and owns the
+  data, so a sign-in to the same account carries on with it; another account's sign-in deletes the downloads before
+  it saves its session. Without a session, a batch leaves its tracks queued and spends no retry. Recovery checks the
+  data owner before it schedules, and a batch takes only the tracks whose Wi-Fi-only setting matches its chain. Each
+  chain shows its own notification, and Cancel on either cancels the book.
+- A download in flight writes only to the row it claimed. A row put back in the queue keeps the file it was claimed for
+  (`trackIno`), so the download takes it back; one queued anew after a cancel has none, and downloads anew.
+- Record validators only after accepting the response and discarding any incompatible partial. An accepted range
+  keeps the partial's validators. A 416 completes a partial only when the file length agrees and the response
+  confirms the validator sent in `If-Range` without contradicting the stored validators. Otherwise fetch the whole
+  file.
+- Whether a download can play has one definition, in `DownloadRepositoryImpl` (`isUsable`): finished, still on
+  disk and readable, in the book's current track list, and still the server's version of the file. Every reader
+  (screens, enqueueing, playback) uses that answer; never work it out again elsewhere.
 
 ## 9. Playback rules
 
 - Playback lives in `:playback`, never in a screen ViewModel. `PlaybackConnection` owns the
   `MediaController` and delegates position math, chapter navigation, resume and save policy to
   `:domain`. Android Auto and Wear OS must reuse this core; never add a second playback stack.
+- Each job of `PlaybackConnection` that keeps state is a class of its own in `playback.connection`, over the
+  `BookPlayer` they share. What belongs to one loaded book lives in its `LoadedBook` and `ServerPlace`, and work
+  about it runs in the book's own scope, so it all goes when another book loads or the player stops.
 - A playback command for a particular book names it (`seekToBookSeconds(expectedAudiobookId)`). The
   player ignores seeks while a book prepares, because the book shown then isn't the one loaded. A
   place picked in the preparing book itself is where it starts.
 - `PlaybackConnection` saves progress for the pauses and seeks it makes itself; its listener saves the
   ones from outside the app (notification, headset, car). A `MediaController` reports an app seek
   twice (while seeking, and when the session confirms it), so mark both as the app's, never only the
-  first.
+  first. Every save carries the sign-in key of the session its book loaded under, and is dropped if the sign-in has
+  changed since; a token refresh keeps the key.
 - Moving a book from outside the player (Mark finished, Reset progress, their Undo) stops the player
   first without its last save (`PlaybackConnection.stopWithoutSaving`), then saves.
 - Every chapter skip goes through `ChapterNavigator`, from `PlaybackConnection` for the app and from
@@ -670,7 +771,7 @@ These invariants must hold:
   pause asks without waiting. An answer after the wait counts as a late place.
 - A seek skip after a long pause, the app's or one from outside it (`SessionPlayer`'s, which
   `ChapterNavigator.isSkipLanding` tells from a place picked there), lands at once, but its save waits for the server
-  (`skipFromStalePlace`); one made before the server answered a play after the pause, Play's or one from outside the
+  (`ServerPlace`); one made before the server answered a play after the pause, Play's or one from outside the
   app, waits for that same answer, from where the book was when the play asked. When another device moved the book on
   since the pause, by the rule of a late place, the skip is made again from that newer place, as if pressed there, and
   says so as a late place does, and that's the place saved; otherwise the place it landed on is. Meanwhile no save goes
@@ -703,10 +804,11 @@ These invariants must hold:
 - The last book (`LastBookStore`, in `session_store`) belongs to the account it was played under, as
   the account's other data on the device does, so a new sign-in to the same account keeps it.
   `RestoreLastBookUseCase` checks the account before it brings the book back, and switching accounts
-  clears it. A load records it, a progress save moves its place, and the logout flow forgets it; an
-  expired session stops the player but keeps it. A stop by the listener, a book gone from the catalog or
-  the server, and a finished book don't come back, finished on another device included when its
-  progress record says so.
+  clears it. An app load records the book with its place's own `lastUpdateMillis`; a place the listener picks or a
+  progress save takes the time it is read. Logout forgets the book; an expired session stops the player but keeps it.
+  The app's Stop saves and forgets it. A stop from a car, a Bluetooth device or another outside controller keeps the
+  last book and saves the place under the usual save rules, once even if it also pauses. A book gone from the catalog
+  or the server, or finished on this or another device, doesn't come back when its record says so.
 - The last book comes back at each sign-in, the app's start included, unless a book is in the player
   by then: it never takes over from one playing. The restored book shows paused
   (`PlaybackState.isRestored`) with nothing loaded: restoring it reads only the device, never the
@@ -721,9 +823,12 @@ These invariants must hold:
   (`isForPlayback` false), with its cover only from the device's own copy (`CoverArtCache.cachedCover`,
   Coil's disk cache), and an empty playlist when there's nothing to resume. A service a media
   button starts must play at once, so `PlaybackButtonReceiver` starts it only when there's a last book
-  with its tracks on the device. When the system starts it directly (after Android stopped the app, on
-  Android 8 to 11) and the key leaves nothing to play, `MediaButtonStart` shows a notification for a moment
-  and stops the service, as Media3 does, so Android doesn't stop the app.
+  with its tracks on the device. Resumption has 3 s (`MediaButtonStart.RESUMPTION_BUDGET_MILLIS`); a late answer
+  installs nothing. A service started for a media button stops with a brief notification if it has nothing to play,
+  including when Android 8 to 11 starts it directly. Resumption checks the sign-in it began under and a stop,
+  disconnect or sign-in change cancels it. After its waits it reads the book's details before rereading progress,
+  so a book finished meanwhile doesn't resume, and it keeps the shown book's place, its Finished state included, when
+  that's newer, so a seek on the restored mini player still waiting to be written isn't lost.
 - The session's artwork (the notification's, the lock screen's, a car's) comes from the device's copy of the cover
   (`SessionArtwork`, `CoverArtCache.cachedCover`), and from the server, on the covers' client, only while the device
   is online and the server in reach.
@@ -740,7 +845,8 @@ These invariants must hold:
 - Never log tokens, credentials, or authenticated request or response bodies.
 - Session secrets stay in app-private storage (`session_store`) and out of backups. The app relies on
   the sandbox, not on encryption of its own; encrypt anything the sandbox shouldn't be trusted with.
-- Backups leave out the session, connection settings, Android's local network answers, downloads and the database;
+- Backups leave out the session, connection settings, Android's local network answers, downloads, the listening stats
+  and the database;
   keep it that way.
 - Validate and normalize server URLs through `ServerUrlValidator`.
 - Servers on plain HTTP work: `:app`'s manifest allows cleartext traffic (`usesCleartextTraffic`),
@@ -751,31 +857,32 @@ These invariants must hold:
   it.
 - Keep Retrofit services declarative (`@Path`, `@Query`, `@Body`), not hand-built URLs. Handle HTTP and
   connectivity failures in repositories so UI state stays simple; use `Response<T>` when status codes
-  matter.
+  matter. Clean custom headers before saving them and leave out any whose name or value HTTP still can't carry.
+  Check stored headers on read and check again before adding them to a request. Never log the rejected value.
 
 ### Logging
 
 - Log through Timber only, never `android.util.Log`. Timber's lint check, `LogNotTimber`, is an error
   in every module that uses Timber, so a `Log` call fails CI. `AbstrakApplication` plants the trees
   once: every build keeps app events, warnings and errors in the diagnostics file, and debug builds log
-  to logcat too. Media3's own log goes through Timber as well (`Media3Logging`, tag `Media3`): its
-  warnings and errors reach the file, a warning it repeats held back to one a minute of its kind
-  (`LogThrottle`), and release builds don't make its debug and info lines.
+  to logcat through a tree that sanitizes both tags and messages. Media3's own log is sanitized before it reaches
+  Timber (`Media3Logging`, tag `Media3`): its warnings and errors reach the file, a warning it repeats held back
+  to one a minute of its kind (`LogThrottle`), and release builds don't make its debug and info lines.
 - Never log tokens, passwords, Authorization or refresh-token headers, cookies, server addresses or
   hostnames, usernames, email addresses, or book titles and authors. Item, library and chapter ids and
   HTTP status codes are fine. Never put a URL in a message.
 - A failure nothing expects is a warning or an error, with its throwable: a broad
   `catch (e: Exception)`, an invalid server address, a playback error (with its
-  `errorCodeName`), a secure connection that fails. An HTTP status the code doesn't handle is a
+  `errorCodeName`), unless the throwable could expose private data. An HTTP status the code doesn't handle is a
   warning that names the status code.
 - An expected, handled outcome is logged at debug: a network failure (offline, offline mode, or the
-  server out of reach), a 401 the authenticator handles, a 404 or 403 that settles queued work, a
-  token whose expiry can't be read. Release builds drop debug lines, so a phone that stays offline
-  doesn't fill the log with retries.
-- An app event is an info line, a breadcrumb of what led up to a failure: the app starting, coming to
-  the foreground or going to the background, a screen opened (its route's name), a book loaded, play
-  and pause, a seek, a chapter jump, the speed, the sleep timer, the end of a book, a download queued,
-  finished, failed or cancelled, a catalog, progress or bookmark sync with its counts, a sign-in, a
+  server out of reach), a 401 the authenticator handles, a 404 or 403 that settles queued work, a 404
+  for a book without a cover, a token whose expiry can't be read. Release builds drop debug lines, so a
+  phone that stays offline doesn't fill the log with retries.
+- An app event is an info line, a breadcrumb of what led up to a failure: the app starting (with the version name
+  and code from the build), coming to the foreground or going to the background, a screen opened (its route's name),
+  a book loaded, play and pause, a seek, a chapter jump, the speed, the sleep timer, the end of a book, a download
+  queued, finished, failed or cancelled, a catalog, progress or bookmark sync with its counts, a sign-in, a
   sign-out, a session refreshed or expired, the network, offline mode, the server going out of reach
   and answering again. One line per event, by ids, positions and counts; never one per progress save
   or per frame.
@@ -790,9 +897,9 @@ These invariants must hold:
 - Every worker runs its work through `loggingUnexpectedFailures`, so what it throws is a warning with
   its attempt, as WorkManager would only log it to logcat, and a worker that gives up after repeated
   attempts says so in a warning.
-- When an exception's message could quote a secret (a token's claims, custom header values) or name the
-  server (a certificate's names, an address), log only its classes (`causeClasses()`), not the
-  exception.
+- When an exception's message could quote a secret or name the server, log its classes (`causeClasses()`), not the
+  exception. That includes network failures, failed secure connections and failures reading a client certificate.
+  Don't log certificate aliases. A secure connection failure can name the TLS alert and the settings in play.
 - `:domain` has no logger. It reports failures through its results, and an exception it catches that
   nothing else logged goes back in the result (`LogoutStepFailure`, `AddBookmarkResult.Failed`,
   `CatalogRefreshEvent.LibraryFailed`) for the caller to log as a warning.
@@ -801,7 +908,7 @@ These invariants must hold:
 
 ### Diagnostics
 
-Nothing leaves the device unless the user shares it: no crash upload, no analytics.
+Nothing leaves the device unless the user shares or saves it elsewhere: no crash upload, no analytics.
 
 - The diagnostics file (`DiagnosticsLog` in `:data`) holds app events, warnings and errors, written by
   `DiagnosticsFileTree` off the main thread in two rotating files of 256 KB in no-backup storage. A
@@ -817,14 +924,24 @@ Nothing leaves the device unless the user shares it: no crash upload, no analyti
   idle app and Java crashes, which the crash records hold, are left out. It keeps the last 5 and reads
   each exit once.
 - Everything written to the diagnostics file, a crash record or an exit record, stack traces included,
-  passes through `LogSanitizer`, which takes out secrets, email addresses, URLs, hostnames, IP
-  addresses and ports. A new kind of private data gets a rule there, with a test.
+  passes through `LogSanitizer`. The file, crash records and the debug logcat tree sanitize a throwable as a whole,
+  walking its causes and suppressed exceptions to a bound. A secure connection or certificate failure keeps only
+  failure classes; an I/O failure or a walk cut short leaves out exception messages. The text rules take out secrets,
+  email addresses, URLs, certificate subjects and organization fields (with or without spaces around `=`), alternate
+  names and fingerprints, and hostnames, IP addresses and ports. That includes mixed-case `.local` and `.lan` names,
+  trailing dots, one-word hosts where a message names a host, IPv4-mapped IPv6 and bracketed addresses with ports.
+  Every redaction rule has a test. Keep class, package and frame names and ordinary counters readable.
 - Settings > Report a bug builds the report on demand (`DiagnosticsRepository`): the build, the
-  device and the installer, then the crashes and the earlier app exits, then the recent log. It is
-  shared from the cache through `DiagnosticsFileProvider` (authority `<applicationId>.diagnostics`),
-  readable only by the app it is shared with. The page's GitHub link prefills the bug report form
+  device and the installer, then the crashes and the earlier app exits, then the recent log. It is a
+  `.log` file in the cache, which keeps the last two. The user saves a copy to a file they pick, or
+  shares it through `DiagnosticsFileProvider` (authority `<applicationId>.diagnostics`), readable only
+  by the app it is opened or shared with. The page's GitHub link prefills the bug report form
   (`.github/ISSUE_TEMPLATE/bug_report.yml`) with the app version, Android version and device; log
   content never goes in a URL.
+- Android has no type for `.log` files and takes one for binary, which text viewers don't show. So
+  `DiagnosticsFileProvider` calls a report `text/plain` itself, and the Open offered after a save opens
+  the app's copy, never the saved file. A save asks for `text/x-log`: with `text/plain`, Android ends
+  the file's name in `.log.txt`.
 - Release builds are shrunk and optimized but not obfuscated (`-dontobfuscate` in
   `app/proguard-rules.pro`), so a trace from any build, F-Droid's own included, keeps its class,
   method and file names. Its line numbers can point into code R8 inlined: retrace it exactly with

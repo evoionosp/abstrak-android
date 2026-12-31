@@ -16,6 +16,7 @@ enum class BookSheet {
 internal fun BookDetailsSheets(
     openSheet: BookSheet,
     state: BookDetailsUiState,
+    chapterSnackbar: SnackbarHostState,
     bookmarkSnackbar: SnackbarHostState,
     onAction: (BookDetailsAction) -> Unit,
 ) {
@@ -38,6 +39,7 @@ internal fun BookDetailsSheets(
                 onChapterClick = { onAction(BookDetailsAction.PlayChapter(it)) },
                 onDownloadAction = { onAction(BookDetailsAction.ChapterDownload(it)) },
                 onDismiss = dismiss,
+                snackbarHostState = chapterSnackbar,
                 notice = offlineNotice(state),
                 canPlay = state.canPlay,
                 canDownload = state.canDownload,

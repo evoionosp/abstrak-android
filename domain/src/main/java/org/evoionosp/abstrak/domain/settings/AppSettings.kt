@@ -1,5 +1,7 @@
 package org.evoionosp.abstrak.domain.settings
 
+import org.evoionosp.abstrak.domain.catalog.model.LibraryView
+
 data class AppSettings(
     val themePreference: String = DEFAULT_THEME_PREFERENCE,
     /** Take the colors from the wallpaper (Android 12+) in place of [colorPalette]. */
@@ -30,6 +32,7 @@ data class AppSettings(
      * next chapter instead of jumping [skipBackwardSeconds] and [skipForwardSeconds].
      */
     val mediaButtonsSkipChapters: Boolean = false,
+    val libraryView: LibraryView = LibraryView(),
 ) {
     companion object {
         const val DEFAULT_THEME_PREFERENCE = "SYSTEM"

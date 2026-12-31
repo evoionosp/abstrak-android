@@ -5,7 +5,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -39,25 +38,19 @@ class ConnectionSettingsViewModel
 
         fun saveHeader(header: ServerRequestHeader) {
             viewModelScope.launch {
-                val current = store.settings.first().customHeaders
-                val updated =
-                    if (current.any { it.id == header.id }) {
-                        current.map { if (it.id == header.id) header else it }
+                store.updateCustomHeaders { headers ->
+                    if (headers.any { it.id == header.id }) {
+                        headers.map { if (it.id == header.id) header else it }
                     } else {
-                        current + header
+                        headers + header
                     }
-                store.setCustomHeaders(updated)
+                }
             }
         }
 
         fun removeHeader(id: String) {
             viewModelScope.launch {
-                val updated =
-                    store.settings
-                        .first()
-                        .customHeaders
-                        .filterNot { it.id == id }
-                store.setCustomHeaders(updated)
+                store.updateCustomHeaders { headers -> headers.filterNot { it.id == id } }
             }
         }
 

@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import org.evoionosp.abstrak.domain.audiobook.ShownNames
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
@@ -16,7 +17,9 @@ import org.evoionosp.abstrak.domain.audiobook.playback.ProgressMerge
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.audiobook.repository.LastBookStore
 import org.evoionosp.abstrak.domain.audiobook.repository.PendingProgressStore
+import org.evoionosp.abstrak.domain.audiobook.repository.ProgressRepository
 import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSyncScheduler
+import org.evoionosp.abstrak.domain.catalog.model.LibraryView
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
 import org.evoionosp.abstrak.domain.download.model.BookDownloadSummary
 import org.evoionosp.abstrak.domain.download.model.DownloadStatus
@@ -26,20 +29,39 @@ import org.evoionosp.abstrak.domain.download.model.TrackDownload
 import org.evoionosp.abstrak.domain.download.repository.DownloadRepository
 import org.evoionosp.abstrak.domain.library.model.AudiobookLibrary
 import org.evoionosp.abstrak.domain.library.model.DomainResult
+import org.evoionosp.abstrak.domain.library.model.LibraryListRefresh
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.domain.library.repository.LibraryRepository
 import org.evoionosp.abstrak.domain.server.ServerReachability
 import org.evoionosp.abstrak.domain.server.model.ServerCheckResult
 import org.evoionosp.abstrak.domain.server.model.ServerStatus
 import org.evoionosp.abstrak.domain.server.repository.ServerRepository
+import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.settings.AppIcon
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 
+/** What stands in for names the server doesn't have, in English. */
+object EnglishNames : ShownNames {
+    override fun title(title: String?): String = title ?: "Untitled"
+
+    override fun author(author: String?): String = author ?: "Unknown Author"
+
+    override fun chapter(
+        title: String?,
+        index: Int,
+    ): String = title ?: "Chapter ${index + 1}"
+
+    override fun track(
+        title: String?,
+        index: Int,
+    ): String = title ?: "Track ${index + 1}"
+}
+
 class FakeLibraryRepository(
     libraries: List<AudiobookLibrary> = emptyList(),
     selectedLibrary: AudiobookLibrary? = null,
-    var refreshResult: DomainResult<Unit> = DomainResult.Success(Unit),
+    var refreshResult: DomainResult<LibraryListRefresh> = DomainResult.Success(LibraryListRefresh.Ready),
     var selectResultOverride: DomainResult<Unit>? = null,
 ) : LibraryRepository {
     val librariesFlow = MutableStateFlow(libraries)
@@ -58,7 +80,7 @@ class FakeLibraryRepository(
     override suspend fun refreshLibraries(
         baseUrl: String,
         accessToken: String,
-    ): DomainResult<Unit> {
+    ): DomainResult<LibraryListRefresh> {
         refreshCallCount++
         onRefresh?.invoke()
         return refreshResult
@@ -86,7 +108,8 @@ class FakeAudiobookRepository(
     var saveProgressByBook: Map<String, DomainResult<Unit>> = emptyMap(),
     var onRefreshDetail: (suspend (libraryId: String, audiobookId: String) -> Unit)? = null,
     var onRefreshBooks: (suspend (libraryId: String) -> Unit)? = null,
-) : AudiobookRepository {
+) : AudiobookRepository,
+    ProgressRepository {
     private val booksFlows = mutableMapOf<String, MutableStateFlow<List<Audiobook>>>()
     private val detailFlows = mutableMapOf<Pair<String, String>, MutableStateFlow<AudiobookDetail?>>()
     val allBooksFlow = MutableStateFlow<List<Audiobook>>(emptyList())
@@ -157,6 +180,9 @@ class FakeAudiobookRepository(
         deviceProgress
             .map { records -> records.filterValues { it.isFinished || it.currentTimeSeconds > 0.0 }.keys }
             .distinctUntilChanged()
+
+    override fun observeFinishedBooks(): Flow<Set<String>> =
+        deviceProgress.map { records -> records.filterValues { it.isFinished }.keys }.distinctUntilChanged()
 
     override suspend fun refreshAudiobookDetail(
         baseUrl: String,
@@ -330,7 +356,10 @@ data class RecordedProgress(
     val isFinished: Boolean,
 )
 
-class FakeDownloadRepository : DownloadRepository {
+class FakeDownloadRepository(
+    /** Who is signed in, for a delete that names the sign-in it was asked under. */
+    private val sessions: SessionStore? = null,
+) : DownloadRepository {
     private val trackFlows = mutableMapOf<String, MutableStateFlow<List<TrackDownload>>>()
     val downloadedBooksFlow = MutableStateFlow<List<DownloadedBook>>(emptyList())
     val storageFlow = MutableStateFlow(StorageUsage(downloadsBytes = 0L, cacheBytes = 0L, deviceFreeBytes = 0L))
@@ -391,11 +420,13 @@ class FakeDownloadRepository : DownloadRepository {
         deletedBooks += audiobookId
     }
 
-    override suspend fun deleteTrack(
+    override suspend fun deleteTracks(
         audiobookId: String,
-        trackIndex: Int,
+        trackIndexes: List<Int>,
+        signInKey: String?,
     ) {
-        deletedTracks += audiobookId to trackIndex
+        if (signInKey != null && sessions?.session?.first()?.signInKey != signInKey) return
+        trackIndexes.forEach { deletedTracks += audiobookId to it }
     }
 
     override suspend fun deleteAll() {
@@ -498,6 +529,10 @@ class FakeAppSettingsStore(
     override suspend fun setMediaButtonsSkipChapters(enabled: Boolean) {
         state.value = state.value.copy(mediaButtonsSkipChapters = enabled)
     }
+
+    override suspend fun updateLibraryView(change: (LibraryView) -> LibraryView) {
+        state.update { it.copy(libraryView = change(it.libraryView)) }
+    }
 }
 
 class FakeServerRepository(
@@ -507,9 +542,7 @@ class FakeServerRepository(
             ServerStatus(
                 app = "audiobookshelf",
                 serverVersion = "2.0.0",
-                isInit = true,
                 language = "en-US",
-                authMethods = listOf("local"),
                 authLoginCustomMessage = "",
             ),
         ),
