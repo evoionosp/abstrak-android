@@ -1,6 +1,5 @@
 package org.evoionosp.abstrak.presentation.downloads
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,7 +12,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.R
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -65,9 +63,7 @@ class DownloadsScreenTest {
 
     private fun show() {
         composeRule.setContent {
-            CompositionLocalProvider(LocalAccessToken provides "") {
-                DownloadsScreen(state = state, bottomBarPadding = 0.dp, onAction = {})
-            }
+            DownloadsScreen(state = state, bottomBarPadding = 0.dp, onAction = {})
         }
         composeRule.waitForIdle()
     }

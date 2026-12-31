@@ -10,6 +10,7 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import java.util.UUID
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.flowOf
@@ -17,6 +18,7 @@ import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.data.test.downloadTestSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -99,6 +101,26 @@ class WorkManagerDownloadSchedulerTest {
                     .second.tags
                     .filter { it.startsWith("download-track-") },
             )
+        }
+
+    @Test
+    fun `cancelling a book ends both its chains, and one an older version of the app queued`() {
+        val cancelled = mutableListOf<String>()
+        every { workManager.cancelUniqueWork(capture(cancelled)) } returns mockk()
+        scheduler.cancelBook("book")
+        assertEquals(setOf("downloads:connected:book", "downloads:wifi:book", "download-book"), cancelled.toSet())
+    }
+
+    @Test
+    fun `cancelling them all goes by a tag every batch has`() =
+        runTest {
+            val tag = slot<String>()
+            every { workManager.cancelAllWorkByTag(capture(tag)) } returns mockk()
+            scheduler.scheduleBook("book-1", listOf(0), wifiOnly = true, account)
+            scheduler.scheduleBook("book-2", listOf(0), wifiOnly = false, account)
+            scheduler.cancelAll()
+            assertEquals(2, enqueued.size)
+            assertTrue(enqueued.all { (_, request) -> tag.captured in request.tags })
         }
 
     private fun workInfo(

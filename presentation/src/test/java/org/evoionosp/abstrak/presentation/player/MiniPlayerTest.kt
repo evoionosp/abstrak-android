@@ -4,7 +4,6 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
@@ -15,7 +14,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextLayoutResult
 import org.evoionosp.abstrak.domain.testing.testAudiobook
 import org.evoionosp.abstrak.presentation.R
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -132,19 +130,17 @@ class MiniPlayerTest {
     private fun show(chapterTitle: String) {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
-            CompositionLocalProvider(LocalAccessToken provides "") {
-                MaterialTheme(colorScheme = lightColorScheme()) {
-                    Surface(color = Color.White) {
-                        MiniPlayer(
-                            audiobook = audiobook,
-                            chapterTitle = chapterTitle,
-                            isPlaying = false,
-                            isLoading = false,
-                            skipBackwardSeconds = 15,
-                            skipForwardSeconds = 30,
-                            onAction = {},
-                        )
-                    }
+            MaterialTheme(colorScheme = lightColorScheme()) {
+                Surface(color = Color.White) {
+                    MiniPlayer(
+                        audiobook = audiobook,
+                        chapterTitle = chapterTitle,
+                        isPlaying = false,
+                        isLoading = false,
+                        skipBackwardSeconds = 15,
+                        skipForwardSeconds = 30,
+                        onAction = {},
+                    )
                 }
             }
         }

@@ -23,9 +23,6 @@ interface LibraryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertLibraries(libraries: List<LibraryEntity>)
 
-    @Query("UPDATE libraries SET isSelected = 0")
-    suspend fun clearSelectedLibrary()
-
     @Query("UPDATE libraries SET isSelected = CASE WHEN id = :libraryId THEN 1 ELSE 0 END")
     suspend fun selectLibrary(libraryId: String)
 

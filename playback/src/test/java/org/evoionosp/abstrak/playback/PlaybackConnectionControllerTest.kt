@@ -68,6 +68,7 @@ import org.evoionosp.abstrak.domain.testing.FakeListeningSessionStore
 import org.evoionosp.abstrak.domain.testing.FakeListeningSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
+import org.evoionosp.abstrak.domain.time.WallClock
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1226,7 +1227,7 @@ class PlaybackConnectionControllerTest {
                 },
             connectionScope = scope,
             observeSessionUseCase = observeSession,
-            clock = PlaybackClock { nowMs },
+            clock = WallClock { nowMs },
             appSettingsStore = settings,
             deleteFinishedChapterDownloads = deleteFinished,
             resolveLocalTracks = resolveLocalTracks,
@@ -1234,7 +1235,7 @@ class PlaybackConnectionControllerTest {
             observeBookProgress = ObserveBookProgressUseCase(catalog),
             connectivityObserver = connectivity,
             progressReadOrder = ProgressReadOrder(),
-            restoreLastBook = RestoreLastBookUseCase(lastBook, FakeSessionStore(signedIn), catalog),
+            restoreLastBook = RestoreLastBookUseCase(lastBook, FakeSessionStore(signedIn), catalog, catalog),
             lastBookStore = lastBook,
             chapterNavigator = navigator,
             coverArtCache = CoverArtCache { },

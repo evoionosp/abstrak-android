@@ -11,7 +11,7 @@ import org.evoionosp.abstrak.domain.audiobook.model.LastBook
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
 import org.evoionosp.abstrak.domain.audiobook.playback.ProgressMerge
-import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
+import org.evoionosp.abstrak.domain.audiobook.repository.ProgressRepository
 import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSendGate
 import org.evoionosp.abstrak.domain.audiobook.sync.SignOutFlush
 import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
@@ -109,7 +109,7 @@ class SavePlaybackProgressUseCaseTest {
         runTest(UnconfinedTestDispatcher()) {
             val gate = CompletableDeferred<Unit>()
             val slow =
-                object : AudiobookRepository by repository {
+                object : ProgressRepository by repository {
                     override suspend fun saveProgress(
                         baseUrl: String,
                         accessToken: String,
@@ -133,7 +133,7 @@ class SavePlaybackProgressUseCaseTest {
     fun `a save cancelled while it's being sent stays queued, to go out later`() =
         runTest(UnconfinedTestDispatcher()) {
             val slow =
-                object : AudiobookRepository by repository {
+                object : ProgressRepository by repository {
                     override suspend fun saveProgress(
                         baseUrl: String,
                         accessToken: String,
@@ -251,7 +251,7 @@ class SavePlaybackProgressUseCaseTest {
     fun `putting a finished book back at a place in it sends twice, so the server keeps the place`() =
         runTest {
             val server = AudiobookshelfProgressServer(currentTimeSeconds = TOTAL, isFinished = true)
-            val save = useCase(audiobookRepository = server.over(repository))
+            val save = useCase(progressRepository = server.over(repository))
             save(BASE_URL, TOKEN, "lib-1", "book-1", 150.0, TOTAL, SAVED_AT, readOrder = 1, unfinishFirst = true)
             assertEquals(2, repository.savedProgress.size)
             assertEquals(150.0, server.currentTimeSeconds, 0.0)
@@ -266,7 +266,7 @@ class SavePlaybackProgressUseCaseTest {
             val server = AudiobookshelfProgressServer(currentTimeSeconds = TOTAL, isFinished = true)
             val secondSend = CompletableDeferred<Unit>()
             val network =
-                object : AudiobookRepository by server.over(repository) {
+                object : ProgressRepository by server.over(repository) {
                     override suspend fun saveProgress(
                         baseUrl: String,
                         accessToken: String,
@@ -297,7 +297,7 @@ class SavePlaybackProgressUseCaseTest {
         runTest {
             val server = AudiobookshelfProgressServer(currentTimeSeconds = TOTAL, isFinished = true)
             val network =
-                object : AudiobookRepository by server.over(repository) {
+                object : ProgressRepository by server.over(repository) {
                     override suspend fun saveProgress(
                         baseUrl: String,
                         accessToken: String,
@@ -332,7 +332,7 @@ class SavePlaybackProgressUseCaseTest {
         runTest {
             val server = AudiobookshelfProgressServer(currentTimeSeconds = TOTAL, isFinished = true)
             useCase(
-                audiobookRepository = server.over(repository),
+                progressRepository = server.over(repository),
             )(BASE_URL, TOKEN, "lib-1", "book-1", 150.0, TOTAL, SAVED_AT, readOrder = 1)
             assertEquals(0.0, server.currentTimeSeconds, 0.0)
         }
@@ -345,7 +345,7 @@ class SavePlaybackProgressUseCaseTest {
             val answer = CompletableDeferred<Unit>()
             val newerSent = CompletableDeferred<Unit>()
             val network =
-                object : AudiobookRepository by server.over(repository) {
+                object : ProgressRepository by server.over(repository) {
                     override suspend fun saveProgress(
                         baseUrl: String,
                         accessToken: String,
@@ -449,7 +449,7 @@ class SavePlaybackProgressUseCaseTest {
         val requested = CompletableDeferred<Unit>()
         val reply = CompletableDeferred<Unit>()
         val network =
-            object : AudiobookRepository by repository {
+            object : ProgressRepository by repository {
                 override suspend fun saveProgress(
                     baseUrl: String,
                     accessToken: String,
@@ -490,7 +490,7 @@ class SavePlaybackProgressUseCaseTest {
         runTest {
             var sends = 0
             val network =
-                object : AudiobookRepository by repository {
+                object : ProgressRepository by repository {
                     override suspend fun saveProgress(
                         baseUrl: String,
                         accessToken: String,
@@ -647,7 +647,7 @@ class SavePlaybackProgressUseCaseTest {
         override fun isUnreachable(): Boolean = now < unreachableUntil
 
         val repository =
-            object : AudiobookRepository by this@SavePlaybackProgressUseCaseTest.repository {
+            object : ProgressRepository by this@SavePlaybackProgressUseCaseTest.repository {
                 override suspend fun saveProgress(
                     baseUrl: String,
                     accessToken: String,
@@ -694,11 +694,11 @@ class SavePlaybackProgressUseCaseTest {
     }
 
     private fun syncUseCase(
-        audiobookRepository: AudiobookRepository = repository,
+        progressRepository: ProgressRepository = repository,
         sendGate: ProgressSendGate = gate,
     ) = SyncPendingProgressUseCase(
         pendingProgressStore = store,
-        audiobookRepository = audiobookRepository,
+        progressRepository = progressRepository,
         getValidSessionUseCase = GetValidSessionUseCase(sessionStore, coordinator),
         sessionOwnership = coordinator,
         accountDataLock = lock,
@@ -707,12 +707,12 @@ class SavePlaybackProgressUseCaseTest {
     )
 
     private fun useCase(
-        audiobookRepository: AudiobookRepository = repository,
-        sync: SyncPendingProgressUseCase = syncUseCase(),
+        progressRepository: ProgressRepository = repository,
+        sync: SyncPendingProgressUseCase = syncUseCase(progressRepository),
         sendGate: ProgressSendGate = gate,
     ): SavePlaybackProgressUseCase =
         SavePlaybackProgressUseCase(
-            audiobookRepository = audiobookRepository,
+            progressRepository = progressRepository,
             pendingProgressStore = store,
             syncPendingProgress = sync,
             progressSyncScheduler = scheduler,

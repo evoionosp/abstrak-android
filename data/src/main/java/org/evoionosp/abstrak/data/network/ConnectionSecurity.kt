@@ -94,10 +94,8 @@ internal fun <T> readClientCertificate(
     read: () -> T?,
 ): T? =
     try {
-        read().also {
-            if (it ==
-                null
-            ) {
+        read().also { found ->
+            if (found == null) {
                 Timber.w("The client certificate's %s isn't there: removed, or the app's access taken back", part)
             }
         }

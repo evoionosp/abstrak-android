@@ -86,8 +86,8 @@ class HandoffScenarios {
                     "After the work phone listened up to ${Phone.fmt(lunch)}, the main phone came back on Book Details and read " +
                         "the server's progress $refreshes time(s): its mini player still holds ${shown ?: "nothing"} and Book " +
                         "Details reads \"${details.mainButton}\" (the morning's ${Phone.fmt(morning)}). The refresh on coming " +
-                        "back lives only in Home's ForegroundRefreshEffect (CatalogEffects), so no other screen triggers it; any " +
-                        "seek, chapter or bookmark tap from here saves the stale place (see the lock-screen rewind scenario).",
+                        "back (CatalogSyncCoordinator) brought nothing, whatever the screen; any seek, chapter or bookmark tap " +
+                        "from here saves the stale place (see the lock-screen rewind scenario).",
                 )
             }
 

@@ -78,7 +78,7 @@ class CoverArtInterceptorTest {
     fun `the backdrop's blur of a cover drawn instead keeps none of its title, and the cover itself stays whole`() =
         runTest {
             val interceptor = CoverArtInterceptor(CoverReloads())
-            val backdrop = bookCoverBackdropRequest(context, accessToken = "", cover)
+            val backdrop = bookCoverBackdropRequest(context, cover)
             val blurred = interceptor.intercept(chain(backdrop) { throw notLoaded(404) }).drawable!!
             assertEquals(listOf(12, 12), listOf(blurred.intrinsicWidth, blurred.intrinsicHeight))
             val whole = interceptor.intercept(chain { throw notLoaded(404) }).drawable!!

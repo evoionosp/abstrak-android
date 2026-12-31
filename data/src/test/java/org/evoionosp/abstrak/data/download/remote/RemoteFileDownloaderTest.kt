@@ -449,6 +449,36 @@ class RemoteFileDownloaderTest {
         }
 
     @Test
+    fun `a file dated but without a tag is complete when a 416 confirms its date`() =
+        runBlocking {
+            destFile.writeText("DONE!")
+            val date = "Tue, 01 Dec 2026 10:00:00 GMT"
+            server.server.enqueue(
+                MockResponse()
+                    .setResponseCode(416)
+                    .addHeader("Content-Range", "bytes */5")
+                    .addHeader("Last-Modified", date),
+            )
+            val outcome =
+                downloader.download(
+                    url = server.baseUrl() + "file",
+                    destFile = destFile,
+                    accessToken = "tok",
+                    resumeValidators = ResumeValidators(null, date),
+                    onProgress = { _, _ -> },
+                )
+            assertEquals(DownloadOutcome.Success(5L, 5L, resumed = true), outcome)
+            assertEquals(date, server.takeRequest().getHeader("If-Range"))
+        }
+
+    @Test
+    fun `an address that can't be asked for fails the download`() =
+        runBlocking {
+            val outcome = downloader.download(url = "no address", destFile = destFile, accessToken = "tok", onProgress = { _, _ -> })
+            assertEquals(DownloadOutcome.Failed(DownloadError.Network), outcome)
+        }
+
+    @Test
     fun `restarts once on 416 size mismatch`() =
         runBlocking {
             destFile.writeText("TOOLONGDATA")

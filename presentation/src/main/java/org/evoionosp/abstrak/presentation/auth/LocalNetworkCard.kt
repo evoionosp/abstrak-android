@@ -23,7 +23,7 @@ import org.evoionosp.abstrak.presentation.designsystem.component.card.TonalCard
  */
 @Composable
 fun LocalNetworkCard(
-    denial: LocalNetworkDenial,
+    androidWillAsk: Boolean,
     onAction: (AuthAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -44,17 +44,20 @@ fun LocalNetworkCard(
                 style = MaterialTheme.typography.bodyLarge,
             )
         }
-        if (!denial.androidWillAsk) {
+        if (!androidWillAsk) {
             Text(
                 text = stringResource(R.string.local_network_settings_hint),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        val askAgain = denial.androidWillAsk
-        val label = if (askAgain) R.string.local_network_ask_again else R.string.local_network_open_settings
+        val label = if (androidWillAsk) R.string.local_network_ask_again else R.string.local_network_open_settings
         FilledTonalButton(
-            onClick = { onAction(if (askAgain) AuthAction.AskForLocalNetworkAccess else AuthAction.OpenAppSettings) },
+            onClick = {
+                onAction(
+                    if (androidWillAsk) AuthAction.AskForLocalNetworkAccess else AuthAction.OpenAppSettings,
+                )
+            },
             modifier = Modifier.align(Alignment.End),
         ) {
             Text(text = stringResource(label))

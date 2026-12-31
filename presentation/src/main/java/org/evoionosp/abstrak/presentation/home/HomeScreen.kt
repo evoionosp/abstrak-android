@@ -45,6 +45,8 @@ import org.evoionosp.abstrak.presentation.ui.catalog.LocalCatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.catalog.RootHeader
 import org.evoionosp.abstrak.presentation.ui.catalog.rememberCatalogBookClick
 import org.evoionosp.abstrak.presentation.ui.catalog.rememberCatalogBookPlay
+import org.evoionosp.abstrak.presentation.ui.event.ForegroundRefreshEffect
+import org.evoionosp.abstrak.presentation.ui.event.ObserveAsEvents
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 import org.evoionosp.abstrak.presentation.ui.state.ScreenState
 import org.evoionosp.abstrak.presentation.ui.stats.rememberListeningStats
@@ -63,7 +65,8 @@ fun HomeRoute(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    CatalogEffects(viewModel = viewModel, onSessionExpired = onSessionExpired)
+    ForegroundRefreshEffect(onForeground = viewModel::refreshSilently)
+    ObserveAsEvents(viewModel.sessionExpired) { onSessionExpired() }
     HomeScreen(
         state = state,
         bottomBarPadding = bottomBarPadding,

@@ -111,15 +111,6 @@ class DownloadBookUseCaseTest {
         }
 
     @Test
-    fun `passes wifiOnly through to the repository`() =
-        runTest {
-            val (catalog, downloads) = setup()
-            val useCase = DownloadBookUseCase(catalog, downloads, DownloadScopeCalculator(), FakeAppSettingsStore())
-            useCase(libraryId = "lib-1", audiobookId = "book-1", positionSeconds = null, wifiOnly = true)
-            assertEquals(listOf(Triple("book-1", listOf(0, 1, 2, 3, 4), true)), downloads.enqueued)
-        }
-
-    @Test
     fun `wifi-only preference makes new downloads wifi-only`() =
         runTest {
             val (catalog, downloads) = setup()

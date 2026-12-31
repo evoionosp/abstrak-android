@@ -3,7 +3,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.Looper
 import androidx.compose.material3.ColorScheme
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -37,7 +36,6 @@ import org.evoionosp.abstrak.presentation.designsystem.theme.ColorPalette
 import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
 import org.evoionosp.abstrak.presentation.designsystem.theme.ThemePreference
 import org.evoionosp.abstrak.presentation.player.theme.rememberPlayerColorScheme
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.image.newCoverArtInterceptor
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -190,10 +188,8 @@ class NowPlayingReadinessTest {
         val frames = mutableListOf<ColorScheme>()
         composeRule.setContent {
             AbstrakTheme(themePreference = ThemePreference.DARK, animateColors = false) {
-                CompositionLocalProvider(LocalAccessToken provides "") {
-                    val scheme = rememberPlayerColorScheme(book, themeFromCover = true)
-                    SideEffect { frames += scheme }
-                }
+                val scheme = rememberPlayerColorScheme(book, themeFromCover = true)
+                SideEffect { frames += scheme }
             }
         }
         composeRule.waitForIdle()

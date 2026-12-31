@@ -153,25 +153,27 @@ fun AuthScreen(
             verticalArrangement = Arrangement.spacedBy(AbstrakSpacing.item),
         ) {
             WelcomeHeader()
-            if (state.serverStatus == null) {
-                ConnectToServerCard(state = state, onAction = onAction)
-            } else {
-                ServerStatusCard(state = state, onClick = { onAction(AuthAction.EditServer) })
-            }
-            val localNetworkDenial = state.localNetworkDenial
-            if (state.showLoginFields) {
-                CredentialsCard(state = state, onAction = onAction)
-            } else if (localNetworkDenial != null) {
-                LocalNetworkCard(denial = localNetworkDenial, onAction = onAction)
-            } else {
-                Text(
-                    text = stringResource(R.string.auth_server_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+            val server = state.server
+            if (server is ServerStep.Checked) {
+                ServerStatusCard(server = server, onClick = { onAction(AuthAction.EditServer) })
+                CredentialsCard(
+                    username = state.username,
+                    password = state.password,
+                    isSigningIn = server.isSigningIn,
+                    onAction = onAction,
                 )
-            }
-            if (state.serverStatus == null) {
+            } else {
+                ConnectToServerCard(state = state, onAction = onAction)
+                if (server is ServerStep.LocalNetworkDenied) {
+                    LocalNetworkCard(androidWillAsk = server.androidWillAsk, onAction = onAction)
+                } else {
+                    Text(
+                        text = stringResource(R.string.auth_server_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
                 TextButton(
                     onClick = onOpenServerConnection,
                     contentPadding = PaddingValues(horizontal = 4.dp),

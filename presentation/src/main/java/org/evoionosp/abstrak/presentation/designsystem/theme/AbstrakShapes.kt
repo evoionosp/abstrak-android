@@ -7,5 +7,4 @@ object AbstrakShapes {
     val card = RoundedCornerShape(28.dp)
     val field = RoundedCornerShape(22.dp)
     val cover = RoundedCornerShape(12.dp)
-    val pill = RoundedCornerShape(50)
 }

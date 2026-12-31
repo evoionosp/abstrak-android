@@ -118,8 +118,8 @@ Gradle enforces these edges. Never add another.
   events, messages). May import only `ui` and `designsystem`.
 - Features (every other top-level package: `auth`, `home`, `library`, `search`, `downloads`,
   `bookdetails`, `player`, `settings`, `splash`, `launcher`, `permissions`, and any new one): may import
-  their own package, `ui` and `designsystem`. Features never import each other. The test lists the few
-  known exceptions; never add to that list without approval.
+  their own package, `ui` and `designsystem`. Features never import each other. There are no exceptions;
+  adding one needs the maintainer's approval.
 - `navigation`: the app shell that wires features together.
 - Rule of two: a component moves to a shared layer only when a second feature needs it. Until then it
   stays in its feature.
@@ -173,8 +173,9 @@ Gradle enforces these edges. Never add another.
   the application scope, `@Named("application_scope")`, never only in `viewModelScope`. When the screen hears back,
   use the main dispatcher (`@Named("main")`), as `BookPlaceEditor` does. Logout from the profile or the startup error,
   a chapter download delete in Now Playing and a save of the diagnostics report use `InFlightActions.track` on the
-  application scope, with feedback on the main dispatcher. The chapter delete checks its sign-in under
-  `AccountDataLock` before acting. The scope logs a failed job instead of crashing the app.
+  application scope, with feedback on the main dispatcher. The chapter delete carries its sign-in, which
+  `DownloadRepository` checks under `AccountDataLock` before acting. The scope logs a failed job instead of
+  crashing the app.
 - Use the application scope only for work that lives as long as the app. Work that must survive
   process death goes to WorkManager.
 
@@ -269,7 +270,7 @@ Gradle enforces these edges. Never add another.
 - Layers below `:presentation` report events (for example `PlaybackConnection.notices`); a ViewModel
   maps them to messages.
 - Something done inside a modal bottom sheet reports in that sheet's own `SnackbarHost` (see
-  `BookmarksSheet` and `ShowBookmarkMessages`): the app's snackbar host sits behind the sheet.
+  `BookmarksSheet` and `ShowSheetMessages`): the app's snackbar host sits behind the sheet.
 
 ## 7. UI rules
 
@@ -366,10 +367,10 @@ Gradle enforces these edges. Never add another.
 - Read values that change every frame (drag offsets, animations) in layout or draw lambdas
   (`Modifier.layout {}`, `offset {}`, `graphicsLayer {}`), and turn thresholds into booleans with
   `derivedStateOf`, so a gesture doesn't recompose the subtree.
-- Give lazy list items a `contentType`, and a `key` only when they have a stable identity. A keyed list whose order
-  can change (the shelves, Downloads, Search, the bookmarks) takes `KeepFirstItemInView`: a keyed list keeps showing
-  the item it showed first, which would leave a new first item out of view. At its start, the list shows the new
-  first item; scrolled along, it keeps its place.
+- Give lazy list items a `contentType` (`ComposeRulesTest`), and a `key` only when they have a stable identity. A keyed
+  list whose order can change (the shelves, Downloads, Search, the bookmarks) takes `KeepFirstItemInView`: a keyed list
+  keeps showing the item it showed first, which would leave a new first item out of view. At its start, the list shows
+  the new first item; scrolled along, it keeps its place.
 - A book card or row shows the same thing under every title of a shelf, grid or list (`CardSubtitle`): the
   time left on Continue Listening, the author everywhere else. Its text with a line limit ends in an ellipsis.
 - A title over several lines (a card's, Book Details', a bookmark's, a drawn cover's) breaks between words, and a
@@ -396,8 +397,9 @@ Gradle enforces these edges. Never add another.
   create or edit translated strings files (`values-de/`, `values-fr/`, ...): translations will come
   from Weblate.
 - Format numbers, percentages and lists for the user's locale. Use the shared formatters in `ui.format`.
-- Every actionable icon has a content description, and custom clickables declare a `Role`. An image
-  next to a visible title gets a `null` content description, so TalkBack doesn't read the title twice.
+- Every actionable icon has a content description, and custom clickables declare a `Role`
+  (`ComposeRulesTest`). An image next to a visible title gets a `null` content description, so TalkBack
+  doesn't read the title twice.
 - An icon that stands in for a label (the Book Details credits' quill and speaking head) carries that
   label as its content description.
 - A row TalkBack must read in full uses `Row` + `horizontalScroll`, not `LazyRow`: only composed items
@@ -496,7 +498,9 @@ These invariants must hold:
   separate on purpose (`ManagedOkHttpClients`). Services get a `Call.Factory` that reads the current
   client on every call (`apiCallFactory`, `authCallFactory`). Nothing may invalidate a cached service
   or take a second lock while the clients' monitor is held.
-- Keep auth header handling in one place. Never format `Bearer` headers in feature code.
+- Keep auth header handling in one place (`AccessTokenHeader.kt` in `:data`). Never format `Bearer` headers in
+  feature code. Covers and streams get the session's token from their own clients (`SessionTokenInterceptor`), for
+  the session's server only: no screen and no player handles it.
 - Logout is one ordered, fail-open flow, `LogoutUserUseCase`: stop playback (after an awaited progress
   flush), send queued bookmarks (for up to 5 s), send the listening kept (the same), clear the session, delete downloads, clear the cover
   cache, wipe the catalog, forget the last book, then forget the data owner. Every step runs even when one fails. The server
@@ -537,7 +541,7 @@ These invariants must hold:
 ### Progress on the device
 
 - Where the user is in each book is kept on the device, one row per book of the signed-in account
-  (`book_progress`, read through `AudiobookRepository.observeProgress`): the position, the length, the
+  (`book_progress`, read through `ProgressRepository.observeProgress`): the position, the length, the
   fraction done, whether it's finished, and the record's own `lastUpdate`. Book Details, every library's
   Continue Listening and the time left on its cards, `ResolveResumePositionUseCase.onDevice` and
   `RestoreLastBookUseCase` read it, so they show at once and offline, for any book.
@@ -729,6 +733,9 @@ These invariants must hold:
 - Playback lives in `:playback`, never in a screen ViewModel. `PlaybackConnection` owns the
   `MediaController` and delegates position math, chapter navigation, resume and save policy to
   `:domain`. Android Auto and Wear OS must reuse this core; never add a second playback stack.
+- Each job of `PlaybackConnection` that keeps state is a class of its own in `playback.connection`, over the
+  `BookPlayer` they share. What belongs to one loaded book lives in its `LoadedBook` and `ServerPlace`, and work
+  about it runs in the book's own scope, so it all goes when another book loads or the player stops.
 - A playback command for a particular book names it (`seekToBookSeconds(expectedAudiobookId)`). The
   player ignores seeks while a book prepares, because the book shown then isn't the one loaded. A
   place picked in the preparing book itself is where it starts.
@@ -759,7 +766,7 @@ These invariants must hold:
   pause asks without waiting. An answer after the wait counts as a late place.
 - A seek skip after a long pause, the app's or one from outside it (`SessionPlayer`'s, which
   `ChapterNavigator.isSkipLanding` tells from a place picked there), lands at once, but its save waits for the server
-  (`skipFromStalePlace`); one made before the server answered a play after the pause, Play's or one from outside the
+  (`ServerPlace`); one made before the server answered a play after the pause, Play's or one from outside the
   app, waits for that same answer, from where the book was when the play asked. When another device moved the book on
   since the pause, by the rule of a late place, the skip is made again from that newer place, as if pressed there, and
   says so as a late place does, and that's the place saved; otherwise the place it landed on is. Meanwhile no save goes

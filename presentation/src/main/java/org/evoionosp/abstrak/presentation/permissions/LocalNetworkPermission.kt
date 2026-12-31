@@ -6,8 +6,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,7 +14,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import org.evoionosp.abstrak.domain.server.localnetwork.LocalNetworkAccess
 import org.evoionosp.abstrak.domain.server.localnetwork.LocalNetworkLaunchAsk
@@ -24,9 +21,9 @@ import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.presentation.ui.action.InFlightActions
 import org.evoionosp.abstrak.presentation.ui.event.ObserveAsEvents
 import org.evoionosp.abstrak.presentation.ui.localnetwork.LocalNetworkAnswer
+import org.evoionosp.abstrak.presentation.ui.localnetwork.LocalNetworkAsk
 import org.evoionosp.abstrak.presentation.ui.localnetwork.LocalNetworkPrompt
 import org.evoionosp.abstrak.presentation.ui.localnetwork.LocalNetworkRequest
-import org.evoionosp.abstrak.presentation.ui.localnetwork.forgetStaleWontAsk
 import org.evoionosp.abstrak.presentation.ui.localnetwork.openAppSettings
 import org.evoionosp.abstrak.presentation.ui.localnetwork.rememberAndroidWouldAsk
 import org.evoionosp.abstrak.presentation.ui.localnetwork.rememberLocalNetworkAccessRequest
@@ -63,26 +60,20 @@ class LocalNetworkPermissionViewModel
 
         /** Whether this launch's own ask is over, or wasn't due: Android shows one permission dialog at a time. */
         val launchAskSettled: StateFlow<Boolean> = _launchAskSettled.asStateFlow()
-
-        private val _dialogs = Channel<Unit>(Channel.BUFFERED)
+        private val ask = LocalNetworkAsk(access, viewModelScope)
 
         /** Each ask for Android's dialog, for the app shell to show. */
-        val dialogs: Flow<Unit> = _dialogs.receiveAsFlow()
-
-        private val _settingsRequests = Channel<Unit>(Channel.CONFLATED)
+        val dialogs: Flow<Unit> = ask.dialogs
 
         /** Each time the prompt sends the user to the app's settings, as Android won't ask again. */
-        val settingsRequests: Flow<Unit> = _settingsRequests.receiveAsFlow()
-
-        private val actions = InFlightActions<Work>(viewModelScope)
-        private var pendingAnswer: CompletableDeferred<LocalNetworkAnswer>? = null
-        private var askedFromPrompt = false
+        val settingsRequests: Flow<Unit> = ask.settingsRequests
+        private val actions = InFlightActions<LocalNetworkRequest>(viewModelScope)
 
         init {
             viewModelScope.launch {
                 if (launchAsk.isDue()) {
                     launchAsk.onAsked()
-                    ask(fromPrompt = false)
+                    ask.ask()
                 }
                 _launchAskSettled.value = true
             }
@@ -100,55 +91,32 @@ class LocalNetworkPermissionViewModel
             viewModelScope.launch {
                 prompt.requests.collect { request ->
                     when (request) {
-                        LocalNetworkRequest.DIALOG -> launch { ask(fromPrompt = true) }
-                        LocalNetworkRequest.SETTINGS -> _settingsRequests.send(Unit)
+                        LocalNetworkRequest.DIALOG -> askFromPrompt()
+                        LocalNetworkRequest.SETTINGS -> ask.openSettings()
                     }
                 }
             }
         }
 
-        fun onAnswer(answer: LocalNetworkAnswer) {
-            access.recheck()
-            val fromPrompt = askedFromPrompt
-            val pending = pendingAnswer
-            pendingAnswer = null
-            viewModelScope.launch {
-                if (!answer.granted) {
-                    access.setAndroidWontAsk(!answer.willAskAgain)
-                    when {
-                        // Android turned the prompt's Allow down itself: its settings, on that same tap
-                        fromPrompt && answer.answeredWithoutDialog -> _settingsRequests.send(Unit)
+        private fun askFromPrompt() {
+            actions.launch(LocalNetworkRequest.DIALOG) {
+                val answer = ask.ask()
+                when {
+                    answer.granted -> Unit
 
-                        // the dialog put away twice: the prompt now leads to the settings
-                        fromPrompt && !answer.wouldAskBefore && !answer.willAskAgain -> prompt.show(REFUSED)
-                    }
+                    // Android turned the prompt's Allow down itself: its settings, on that same tap
+                    answer.answeredWithoutDialog -> ask.openSettings()
+
+                    // the dialog put away twice: the prompt now leads to the settings
+                    !answer.wouldAskBefore && !answer.willAskAgain -> prompt.show(REFUSED)
                 }
-                pending?.complete(answer)
             }
         }
+
+        fun onAnswer(answer: LocalNetworkAnswer) = ask.onAnswer(answer)
 
         /** The app is on screen again: the user may have changed access in its settings. */
-        fun onResumed(androidWouldAsk: Boolean = false) {
-            access.recheck()
-            if (androidWouldAsk) viewModelScope.launch { access.forgetStaleWontAsk() }
-        }
-
-        /** Asks Android, one dialog at a time, and waits for its answer. */
-        private suspend fun ask(fromPrompt: Boolean) {
-            val answer = CompletableDeferred<LocalNetworkAnswer>()
-            val asked =
-                actions.launch(Work.ASK) {
-                    pendingAnswer = answer
-                    askedFromPrompt = fromPrompt
-                    _dialogs.send(Unit)
-                    answer.await()
-                }
-            if (asked) answer.await()
-        }
-
-        private enum class Work {
-            ASK,
-        }
+        fun onResumed(androidWouldAsk: Boolean = false) = ask.onResumed(androidWouldAsk)
 
         private companion object {
             const val REFUSED = "Server request"

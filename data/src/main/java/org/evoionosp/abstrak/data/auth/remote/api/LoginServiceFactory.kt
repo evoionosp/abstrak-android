@@ -2,29 +2,15 @@ package org.evoionosp.abstrak.data.auth.remote.api
 import javax.inject.Inject
 import javax.inject.Singleton
 import org.evoionosp.abstrak.data.network.ManagedOkHttpClients
-import org.evoionosp.abstrak.data.network.UrlUtils
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
+import org.evoionosp.abstrak.data.network.RetrofitServices
 
 @Singleton
 class LoginServiceFactory
     @Inject
     constructor(
-        private val httpClients: ManagedOkHttpClients,
+        httpClients: ManagedOkHttpClients,
     ) {
-        private val serviceCache = mutableMapOf<String, LoginApiService>()
+        private val services = RetrofitServices(LoginApiService::class.java, httpClients.authCallFactory)
 
-        @Synchronized
-        fun create(baseUrl: String): LoginApiService {
-            val normalizedBaseUrl = UrlUtils.normalizeBaseUrl(baseUrl)
-            return serviceCache.getOrPut(normalizedBaseUrl) {
-                Retrofit
-                    .Builder()
-                    .baseUrl(normalizedBaseUrl)
-                    .callFactory(httpClients.authCallFactory)
-                    .addConverterFactory(GsonConverterFactory.create())
-                    .build()
-                    .create(LoginApiService::class.java)
-            }
-        }
+        fun create(baseUrl: String): LoginApiService = services.forServer(baseUrl)
     }

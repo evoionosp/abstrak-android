@@ -16,6 +16,7 @@ import org.evoionosp.abstrak.domain.audiobook.playback.ProgressMerge
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.audiobook.repository.LastBookStore
 import org.evoionosp.abstrak.domain.audiobook.repository.PendingProgressStore
+import org.evoionosp.abstrak.domain.audiobook.repository.ProgressRepository
 import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSyncScheduler
 import org.evoionosp.abstrak.domain.catalog.model.LibraryView
 import org.evoionosp.abstrak.domain.connectivity.ConnectivityObserver
@@ -34,6 +35,7 @@ import org.evoionosp.abstrak.domain.server.ServerReachability
 import org.evoionosp.abstrak.domain.server.model.ServerCheckResult
 import org.evoionosp.abstrak.domain.server.model.ServerStatus
 import org.evoionosp.abstrak.domain.server.repository.ServerRepository
+import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.settings.AppIcon
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
@@ -88,7 +90,8 @@ class FakeAudiobookRepository(
     var saveProgressByBook: Map<String, DomainResult<Unit>> = emptyMap(),
     var onRefreshDetail: (suspend (libraryId: String, audiobookId: String) -> Unit)? = null,
     var onRefreshBooks: (suspend (libraryId: String) -> Unit)? = null,
-) : AudiobookRepository {
+) : AudiobookRepository,
+    ProgressRepository {
     private val booksFlows = mutableMapOf<String, MutableStateFlow<List<Audiobook>>>()
     private val detailFlows = mutableMapOf<Pair<String, String>, MutableStateFlow<AudiobookDetail?>>()
     val allBooksFlow = MutableStateFlow<List<Audiobook>>(emptyList())
@@ -335,7 +338,10 @@ data class RecordedProgress(
     val isFinished: Boolean,
 )
 
-class FakeDownloadRepository : DownloadRepository {
+class FakeDownloadRepository(
+    /** Who is signed in, for a delete that names the sign-in it was asked under. */
+    private val sessions: SessionStore? = null,
+) : DownloadRepository {
     private val trackFlows = mutableMapOf<String, MutableStateFlow<List<TrackDownload>>>()
     val downloadedBooksFlow = MutableStateFlow<List<DownloadedBook>>(emptyList())
     val storageFlow = MutableStateFlow(StorageUsage(downloadsBytes = 0L, cacheBytes = 0L, deviceFreeBytes = 0L))
@@ -396,11 +402,13 @@ class FakeDownloadRepository : DownloadRepository {
         deletedBooks += audiobookId
     }
 
-    override suspend fun deleteTrack(
+    override suspend fun deleteTracks(
         audiobookId: String,
-        trackIndex: Int,
+        trackIndexes: List<Int>,
+        signInKey: String?,
     ) {
-        deletedTracks += audiobookId to trackIndex
+        if (signInKey != null && sessions?.session?.first()?.signInKey != signInKey) return
+        trackIndexes.forEach { deletedTracks += audiobookId to it }
     }
 
     override suspend fun deleteAll() {
@@ -516,9 +524,7 @@ class FakeServerRepository(
             ServerStatus(
                 app = "audiobookshelf",
                 serverVersion = "2.0.0",
-                isInit = true,
                 language = "en-US",
-                authMethods = listOf("local"),
                 authLoginCustomMessage = "",
             ),
         ),

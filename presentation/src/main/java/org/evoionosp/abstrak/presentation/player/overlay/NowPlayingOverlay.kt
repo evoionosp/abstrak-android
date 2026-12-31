@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
@@ -201,6 +202,7 @@ internal fun NowPlayingOverlay(
                                     .graphicsLayer { alpha = geometry().miniAlpha }
                                     .clickable(
                                         enabled = miniTappable,
+                                        role = Role.Button,
                                         onClick = { currentOnExpandMini() },
                                     ).semantics {
                                         customActions =

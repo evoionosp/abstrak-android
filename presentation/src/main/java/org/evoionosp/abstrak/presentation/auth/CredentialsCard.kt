@@ -31,13 +31,14 @@ import org.evoionosp.abstrak.presentation.ui.form.formInView
 
 @Composable
 fun CredentialsCard(
-    state: AuthUiState,
+    username: String,
+    password: String,
+    isSigningIn: Boolean,
     onAction: (AuthAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    val canLogin = !state.isChecking && !state.isLoggingIn
     TonalCard(
         modifier = modifier.fillMaxWidth().formInView(keyboard = WindowInsets.ime),
         shadowElevation = 3.dp,
@@ -50,7 +51,7 @@ fun CredentialsCard(
             fontWeight = FontWeight.SemiBold,
         )
         OutlinedTextField(
-            value = state.username,
+            value = username,
             onValueChange = { onAction(AuthAction.UsernameChange(it)) },
             modifier = Modifier.fillMaxWidth().formField(),
             label = { Text(stringResource(R.string.username_label)) },
@@ -60,7 +61,7 @@ fun CredentialsCard(
             shape = AbstrakShapes.field,
         )
         OutlinedTextField(
-            value = state.password,
+            value = password,
             onValueChange = { onAction(AuthAction.PasswordChange(it)) },
             modifier = Modifier.fillMaxWidth().formField(),
             label = { Text(stringResource(R.string.password_label)) },
@@ -75,7 +76,7 @@ fun CredentialsCard(
                 KeyboardActions(
                     onDone = {
                         keyboardController?.hide()
-                        if (canLogin) onAction(AuthAction.Login)
+                        if (!isSigningIn) onAction(AuthAction.Login)
                     },
                 ),
             shape = AbstrakShapes.field,
@@ -83,12 +84,12 @@ fun CredentialsCard(
         LoadingButton(
             text = stringResource(R.string.login_button),
             loadingText = stringResource(R.string.logging_in),
-            isLoading = state.isLoggingIn,
+            isLoading = isSigningIn,
             onClick = {
                 keyboardController?.hide()
                 onAction(AuthAction.Login)
             },
-            enabled = canLogin,
+            enabled = !isSigningIn,
             modifier = Modifier.fillMaxWidth().formButtons(),
         )
     }

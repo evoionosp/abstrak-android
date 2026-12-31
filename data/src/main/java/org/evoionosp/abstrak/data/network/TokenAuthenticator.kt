@@ -28,12 +28,7 @@ class TokenAuthenticator
             response: Response,
         ): Request? {
             if (priorResponseCount(response) >= MAX_ATTEMPTS) return null
-            val staleToken =
-                response.request
-                    .header(AUTHORIZATION_HEADER)
-                    ?.removePrefix(BEARER_PREFIX)
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
+            val staleToken = response.request.accessToken
             Timber.d("A request got HTTP 401: refreshing the session")
             val refreshed =
                 runBlocking {
@@ -65,7 +60,7 @@ class TokenAuthenticator
             if (newToken.isBlank() || newToken == staleToken) return null
             return response.request
                 .newBuilder()
-                .header(AUTHORIZATION_HEADER, "$BEARER_PREFIX$newToken")
+                .header(AUTHORIZATION_HEADER, bearer(newToken))
                 .build()
         }
 
@@ -80,8 +75,6 @@ class TokenAuthenticator
         }
 
         private companion object {
-            const val AUTHORIZATION_HEADER = "Authorization"
-            const val BEARER_PREFIX = "Bearer "
             const val MAX_ATTEMPTS = 2
         }
     }

@@ -8,7 +8,9 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.Call
@@ -20,8 +22,10 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.evoionosp.abstrak.data.connectivity.OfflineModeState
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryApiService
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
+import org.evoionosp.abstrak.data.test.DownloadTestSessions
 import org.evoionosp.abstrak.data.test.FakeConnectionSettingsStore
 import org.evoionosp.abstrak.data.test.FakeConnectivityObserver
+import org.evoionosp.abstrak.data.test.downloadTestSession
 import org.evoionosp.abstrak.data.test.openLocalNetworkGate
 import org.evoionosp.abstrak.domain.connection.model.ConnectionSettings
 import org.evoionosp.abstrak.domain.connection.model.ServerRequestHeader
@@ -29,6 +33,7 @@ import org.evoionosp.abstrak.domain.server.AskedByUser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -37,16 +42,19 @@ import retrofit2.Invocation
 
 class ManagedOkHttpClientsTest {
     private val store = FakeConnectionSettingsStore()
+    private val sessions = DownloadTestSessions()
     private var isOffline = false
     private val offlineMode = mockk<OfflineModeState> { every { awaitIsEnabled() } answers { isOffline } }
-    private val reachability = ServerReachabilityTracker(FakeConnectivityObserver(), Dispatchers.Unconfined) { 0L }
+    private val reachability = ServerReachabilityTracker(FakeConnectivityObserver(), CoroutineScope(Dispatchers.Unconfined)) { 0L }
 
     private fun newHolder(limits: ServerCallLimits = ServerCallLimits()): ManagedOkHttpClients =
         ManagedOkHttpClients(
             context = mockk<Context>(),
             connectionSettingsStore = store,
             tokenAuthenticator = Lazy { mockk<TokenAuthenticator>() },
+            sessionStore = sessions,
             offlineModeState = offlineMode,
+            applicationScope = CoroutineScope(SupervisorJob()),
             ioDispatcher = Dispatchers.Unconfined,
             reachability = reachability,
             limits = limits,
@@ -208,6 +216,30 @@ class ManagedOkHttpClientsTest {
                 }
             }
         }
+
+    @Test
+    fun `covers and streams go out with the session's current token, and other requests only with their own`() {
+        val server = MockWebServer().apply { start() }
+        try {
+            val holder = newHolder()
+            val request = Request.Builder().url(server.url("/api/items/book-1/cover")).build()
+
+            fun tokenSentBy(calls: Call.Factory): String? {
+                server.enqueue(MockResponse())
+                calls.newCall(request).execute().close()
+                return server.takeRequest().getHeader("Authorization")
+            }
+            val signedIn = downloadTestSession.copy(baseUrl = server.url("/").toString())
+            runBlocking { sessions.saveSession(signedIn) }
+            assertEquals("Bearer tok", tokenSentBy(holder.coverCallFactory))
+            runBlocking { sessions.saveSession(signedIn.copy(accessToken = "refreshed")) }
+            assertEquals("Bearer refreshed", tokenSentBy(holder.streamCallFactory))
+            assertNull(tokenSentBy(holder.apiCallFactory))
+            assertNull(tokenSentBy(holder.authCallFactory))
+        } finally {
+            server.shutdown()
+        }
+    }
 
     @Test
     fun `clients carry the headers interceptor`() {

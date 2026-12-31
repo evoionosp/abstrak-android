@@ -5,7 +5,9 @@ import io.mockk.every
 import io.mockk.mockk
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -16,6 +18,7 @@ import org.evoionosp.abstrak.data.connectivity.OfflineModeState
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
 import org.evoionosp.abstrak.data.library.repository.LibraryRepositoryImpl
+import org.evoionosp.abstrak.data.test.DownloadTestSessions
 import org.evoionosp.abstrak.data.test.FakeConnectionSettingsStore
 import org.evoionosp.abstrak.data.test.FakeConnectivityObserver
 import org.evoionosp.abstrak.data.test.MockWebServerRule
@@ -49,7 +52,7 @@ class AskedWhileUnreachableTest {
     val serverRule = MockWebServerRule()
 
     private val connectivity = FakeConnectivityObserver()
-    private val reachability = ServerReachabilityTracker(connectivity, Dispatchers.Unconfined) { 0L }
+    private val reachability = ServerReachabilityTracker(connectivity, CoroutineScope(Dispatchers.Unconfined)) { 0L }
     private lateinit var database: AbstrakDatabase
     private lateinit var libraries: LibraryRepositoryImpl
     private lateinit var audiobooks: AudiobookRepositoryImpl
@@ -62,7 +65,9 @@ class AskedWhileUnreachableTest {
                 context = mockk<Context>(),
                 connectionSettingsStore = FakeConnectionSettingsStore(),
                 tokenAuthenticator = Lazy { mockk<TokenAuthenticator>() },
+                sessionStore = DownloadTestSessions(),
                 offlineModeState = mockk<OfflineModeState> { every { awaitIsEnabled() } returns false },
+                applicationScope = CoroutineScope(SupervisorJob()),
                 ioDispatcher = Dispatchers.Unconfined,
                 reachability = reachability,
                 limits =
@@ -92,7 +97,6 @@ class AskedWhileUnreachableTest {
                 audiobookDao = database.audiobookDao(),
                 audiobookDetailDao = database.audiobookDetailDao(),
                 bookProgressDao = database.bookProgressDao(),
-                pendingProgressDao = database.pendingProgressDao(),
                 syncStateDao = database.librarySyncStateDao(),
                 serviceFactory = services,
                 connectivityObserver = connectivity,

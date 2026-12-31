@@ -7,13 +7,11 @@ import org.evoionosp.abstrak.domain.audiobook.model.PendingProgress
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
 import org.evoionosp.abstrak.domain.audiobook.playback.ProgressReadOrder
-import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.audiobook.repository.LastBookStore
 import org.evoionosp.abstrak.domain.audiobook.repository.PendingProgressStore
+import org.evoionosp.abstrak.domain.audiobook.repository.ProgressRepository
 import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSendGate
 import org.evoionosp.abstrak.domain.audiobook.sync.ProgressSyncScheduler
-import org.evoionosp.abstrak.domain.library.model.CatalogError
-import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.SessionOwnership
 
@@ -25,7 +23,7 @@ import org.evoionosp.abstrak.domain.session.SessionOwnership
 class SavePlaybackProgressUseCase
     @Inject
     constructor(
-        private val audiobookRepository: AudiobookRepository,
+        private val progressRepository: ProgressRepository,
         private val pendingProgressStore: PendingProgressStore,
         private val syncPendingProgress: SyncPendingProgressUseCase,
         private val progressSyncScheduler: ProgressSyncScheduler,
@@ -58,11 +56,8 @@ class SavePlaybackProgressUseCase
         ): ProgressSaveResult =
             mutex.withLock {
                 // a newer save of the book already went: this older place must not follow it
-                if (readOrder <
-                    (newestRead[audiobookId] ?: Long.MIN_VALUE)
-                ) {
-                    return@withLock ProgressSaveResult.NOT_SAVED
-                }
+                val newest = newestRead[audiobookId]
+                if (newest != null && readOrder < newest) return@withLock ProgressSaveResult.NOT_SAVED
                 newestRead[audiobookId] = readOrder
                 save(
                     baseUrl,
@@ -108,7 +103,7 @@ class SavePlaybackProgressUseCase
                             // Device first: queued before it's sent, so an interrupted send still goes out later.
                             // Queued before it's recorded, so a read of the server's records can't drop the record.
                             pendingProgressStore.put(libraryId, audiobookId, progress)
-                            audiobookRepository.recordProgress(audiobookId, progress)
+                            progressRepository.recordProgress(audiobookId, progress)
                             lastBookStore.recordPlace(audiobookId, progress)
                             queuedBefore
                         } ?: return@delivering ProgressSaveResult.NOT_SAVED
@@ -124,12 +119,21 @@ class SavePlaybackProgressUseCase
                         }
 
                         else -> {
-                            send(
-                                baseUrl,
-                                accessToken,
-                                queued,
-                                unfinishFirst = unfinishFirst && !isFinished && absoluteSeconds > 0.0,
-                            )
+                            when (syncPendingProgress.deliver(baseUrl, accessToken, queued, unfinishFirst)) {
+                                ProgressDelivery.Sent -> {
+                                    ProgressSaveResult.SAVED
+                                }
+
+                                ProgressDelivery.TurnedDown -> {
+                                    ProgressSaveResult.NOT_SAVED
+                                }
+
+                                // kept for later: a failing server, or an answer that no longer owns this queue
+                                is ProgressDelivery.Failed, ProgressDelivery.NotOwned -> {
+                                    progressSyncScheduler.schedule()
+                                    ProgressSaveResult.QUEUED
+                                }
+                            }
                         }
                     }
                 }
@@ -141,51 +145,5 @@ class SavePlaybackProgressUseCase
                 // kept, for when the server can be reached, or the session comes back
                 ProgressSyncResult.RETRY, ProgressSyncResult.SIGNED_OUT -> ProgressSaveResult.QUEUED
             }
-        }
-
-        /** Sends [queued], twice when it [unfinishFirst], and settles its row by the answer. */
-        private suspend fun send(
-            baseUrl: String,
-            accessToken: String,
-            queued: PendingProgress,
-            unfinishFirst: Boolean,
-        ): ProgressSaveResult {
-            suspend fun send(progress: PlaybackProgress): DomainResult<Unit> =
-                if (sessionOwnership.isCurrent(accessToken)) {
-                    audiobookRepository.saveProgress(baseUrl, accessToken, queued.audiobookId, progress)
-                } else {
-                    DomainResult.Failure(CatalogError.AUTH)
-                }
-            // The first step must not acknowledge the place that only the second step sends.
-            val first =
-                send(
-                    if (unfinishFirst) {
-                        queued.progress.copy(
-                            lastUpdateMillis =
-                                queued.progress.lastUpdateMillis - 1L,
-                        )
-                    } else {
-                        queued.progress
-                    },
-                )
-            val result = if (unfinishFirst && first is DomainResult.Success) send(queued.progress) else first
-            val gone = (result as? DomainResult.Failure)?.error == CatalogError.NOT_FOUND
-            if (result is DomainResult.Success || gone) {
-                val settled =
-                    accountDataLock.withLock {
-                        if (!sessionOwnership.isCurrent(accessToken)) return@withLock null
-                        val removed = pendingProgressStore.remove(queued)
-                        if (gone) {
-                            if (removed) audiobookRepository.dropProgress(queued.audiobookId)
-                            ProgressSaveResult.NOT_SAVED
-                        } else {
-                            ProgressSaveResult.SAVED
-                        }
-                    }
-                if (settled != null) return settled
-            }
-            // Kept for later: a failing server or an answer that no longer owns this sign-in's queue.
-            progressSyncScheduler.schedule()
-            return ProgressSaveResult.QUEUED
         }
     }

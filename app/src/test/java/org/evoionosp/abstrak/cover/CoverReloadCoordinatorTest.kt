@@ -7,6 +7,7 @@ import java.io.IOException
 import java.net.ProtocolException
 import java.net.SocketTimeoutException
 import java.time.Duration
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -239,7 +240,7 @@ class CoverReloadCoordinatorTest {
     }
 
     private fun TestScope.startTracker(): ServerReachabilityTracker {
-        val tracker = ServerReachabilityTracker(connectivity, UnconfinedTestDispatcher(testScheduler))
+        val tracker = ServerReachabilityTracker(connectivity, CoroutineScope(UnconfinedTestDispatcher(testScheduler)))
         start(reachability = tracker)
         return tracker
     }

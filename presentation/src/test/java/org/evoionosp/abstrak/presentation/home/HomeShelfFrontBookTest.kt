@@ -1,6 +1,5 @@
 package org.evoionosp.abstrak.presentation.home
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,7 +13,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.testing.isHorizontallyScrollable
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 import org.evoionosp.abstrak.presentation.ui.model.LibraryUiModel
 import org.evoionosp.abstrak.presentation.ui.state.ScreenState
@@ -62,25 +60,23 @@ class HomeShelfFrontBookTest {
 
     private fun show() {
         composeRule.setContent {
-            CompositionLocalProvider(LocalAccessToken provides "") {
-                HomeScreen(
-                    state =
-                        HomeUiState(
-                            libraries = listOf(LibraryUiModel(id = "lib-1", name = "Shelf", isSelected = true)),
-                            selectedLibraryId = "lib-1",
-                            selectedLibraryName = "Shelf",
-                            content = ScreenState.Content(shelvesOf(books = OTHERS, continueListening = continueListening)),
-                        ),
-                    bottomBarPadding = 0.dp,
-                    nowMillis = 0L,
-                    onRefresh = {},
-                    onOpenProfile = {},
-                    onOpenAudiobook = {},
-                    onPlayAudiobook = {},
-                    onLibrarySelected = {},
-                    onOpenStats = {},
-                )
-            }
+            HomeScreen(
+                state =
+                    HomeUiState(
+                        libraries = listOf(LibraryUiModel(id = "lib-1", name = "Shelf", isSelected = true)),
+                        selectedLibraryId = "lib-1",
+                        selectedLibraryName = "Shelf",
+                        content = ScreenState.Content(shelvesOf(books = OTHERS, continueListening = continueListening)),
+                    ),
+                bottomBarPadding = 0.dp,
+                nowMillis = 0L,
+                onRefresh = {},
+                onOpenProfile = {},
+                onOpenAudiobook = {},
+                onPlayAudiobook = {},
+                onLibrarySelected = {},
+                onOpenStats = {},
+            )
         }
         composeRule.waitForIdle()
     }

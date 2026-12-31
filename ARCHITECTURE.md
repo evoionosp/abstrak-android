@@ -87,9 +87,9 @@ flowchart LR
 |---|---|
 | `:domain` | Pure Kotlin. Models, repository and store interfaces, use cases, and the rules every surface shares: progress ordering and merging (`ProgressReadOrder`, `ProgressMerge`, `ProgressSyncPolicy`), playback position and chapter math (`PlaybackPositionCalculator`, `ChapterSkipPolicy`), sync eligibility (`LibrarySyncPolicy`), session ownership (`SessionRefreshCoordinator`, `SessionOwnership`), and the logout flow (`LogoutUserUseCase`). |
 | `:data` | Implements the domain interfaces: Retrofit services for the Audiobookshelf API, the Room database, DataStore and SharedPreferences stores, the OkHttp clients (`ManagedOkHttpClients`), WorkManager workers for downloads, progress, bookmarks and listening, connectivity, offline mode and local network access, and diagnostics (the log file, crash and app exit records, and the report). |
-| `:playback` | The playback core: `PlaybackService` (a Media3 `MediaLibraryService` with ExoPlayer), `PlaybackConnection` (the `MediaController` side that loads books, resumes, saves progress and follows downloads), `PlaybackState`, chapter and seek skips for every controller (`ChapterNavigator`), the sleep timer, what controllers outside the app get (`SessionPlayer`, the notification's buttons and its bookmark command), and the last book's return after the app closes (`PlaybackSessionCallback`'s playback resumption and `PlaybackButtonReceiver`). Surface-agnostic: it has no UI. |
+| `:playback` | The playback core: `PlaybackService` (a Media3 `MediaLibraryService` with ExoPlayer), `PlaybackConnection` (the `MediaController` side, with a class in `playback.connection` for each of its jobs: loading and resuming books, saving progress, following the server's place and downloads), `PlaybackState`, chapter and seek skips for every controller (`ChapterNavigator`), the sleep timer, what controllers outside the app get (`SessionPlayer`, the notification's buttons and its bookmark command), and the last book's return after the app closes (`PlaybackSessionCallback`'s playback resumption and `PlaybackButtonReceiver`). Surface-agnostic: it has no UI. |
 | `:presentation` | The phone UI: Compose screens and their ViewModels, the theme and design system, navigation, and the now-playing surfaces (mini player, full player, sheets). |
-| `:app` | The application shell: `AbstrakApplication`, app-wide coordinators (catalog sync triggers, the launcher icon switch), dispatcher and application-scope providers, and DI wiring that needs every module. It installs the crash recorder and plants the log trees. It also holds the build flavors: `play` for Google Play and `foss` for F-Droid. |
+| `:app` | The application shell: `AbstrakApplication`, app-wide coordinators (catalog sync triggers, changes still to send, downloads and covers to pick up again, the theme, the launcher icon switch), dispatcher and application-scope providers, and DI wiring that needs every module. It installs the crash recorder and plants the log trees. It also holds the build flavors: `play` for Google Play and `foss` for F-Droid. |
 
 Inside `:presentation`, packages are layered and `PackageDependencyTest` keeps them that way:
 
@@ -116,7 +116,8 @@ untangling imports first.
 3. Every API request goes through the authenticated client. `GetValidSessionUseCase` rotates an
    expired token before a request, and `TokenAuthenticator` handles a 401 after one. Both go through
    `SessionRefreshCoordinator` (`POST /auth/refresh`), which saves the new tokens only if the session
-   is still the one it refreshed.
+   is still the one it refreshed. Covers and streams load on copies of that client, which add the token to
+   requests to the session's own server (`SessionTokenInterceptor`).
 4. Local data belongs to the account that wrote it. Signing in as someone else clears it first.
    `SaveSessionUseCase` publishes the session under `AccountDataLock`, the same lock that guards the progress and
    bookmark queues' ownership checks and acknowledgements.
@@ -379,8 +380,8 @@ sequenceDiagram
   current track list, and still the server's version of the file. Screens, enqueueing and playback all use it.
 - Auto-delete removes finished chapters behind the playhead. A track held back for local network access stays queued
   with its partial and validators, without a retry. With offline mode off, a grant, a sign-in or app start schedules
-  queued tracks not already covered by pending work, with each track's network setting. App start also reconciles
-  storage. Logout and signing in to another account delete every download.
+  queued tracks not already covered by pending work (`DownloadRecovery`), with each track's network setting. App start
+  also reconciles storage. Logout and signing in to another account delete every download.
 
 ### Bookmarks
 

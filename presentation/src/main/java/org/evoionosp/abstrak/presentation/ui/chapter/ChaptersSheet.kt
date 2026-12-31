@@ -1,6 +1,7 @@
 package org.evoionosp.abstrak.presentation.ui.chapter
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,9 +13,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +30,7 @@ import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.icon.PlayingEqualizerIcon
 import org.evoionosp.abstrak.presentation.designsystem.component.sheet.SheetNotice
 import org.evoionosp.abstrak.presentation.designsystem.component.sheet.SurfaceBottomSheet
+import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.AbstrakSnackbar
 import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadAction
 import org.evoionosp.abstrak.presentation.ui.download.DownloadIconButton
 import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
@@ -33,7 +38,8 @@ import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
 private val SheetHorizontalPadding = 24.dp
 
 /**
- * [currentChapterIndex] is -1 for a book not started. Where the chapters can't play or download now, as offline,
+ * [currentChapterIndex] is -1 for a book not started. The sheet shows its own snackbars, since the app's sit behind
+ * it. Where the chapters can't play or download now, as offline,
  * [canPlay] or [canDownload] is false, and [notice] says why over the list.
  */
 @Composable
@@ -47,6 +53,7 @@ fun ChaptersSheet(
     onChapterClick: (AudiobookChapter) -> Unit,
     onDownloadAction: (ChapterDownloadAction) -> Unit,
     onDismiss: () -> Unit,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     notice: String? = null,
     canPlay: Boolean = true,
     canDownload: Boolean = true,
@@ -68,17 +75,28 @@ fun ChaptersSheet(
                 modifier = Modifier.padding(horizontal = SheetHorizontalPadding),
             )
         } else {
-            ChaptersList(
-                chapters = chapters,
-                currentChapterIndex = currentChapterIndex,
-                currentProgress = chapterProgressLabel(chapters, currentChapterIndex, positionSeconds, totalSeconds),
-                isPlaying = isPlaying,
-                chapterDownloads = chapterDownloads,
-                onChapterClick = onChapterClick,
-                onDownloadAction = onDownloadAction,
-                canPlay = canPlay,
-                canDownload = canDownload,
-            )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                ChaptersList(
+                    chapters = chapters,
+                    currentChapterIndex = currentChapterIndex,
+                    currentProgress =
+                        chapterProgressLabel(
+                            chapters,
+                            currentChapterIndex,
+                            positionSeconds,
+                            totalSeconds,
+                        ),
+                    isPlaying = isPlaying,
+                    chapterDownloads = chapterDownloads,
+                    onChapterClick = onChapterClick,
+                    onDownloadAction = onDownloadAction,
+                    canPlay = canPlay,
+                    canDownload = canDownload,
+                )
+                SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter)) {
+                    AbstrakSnackbar(it)
+                }
+            }
         }
     }
 }

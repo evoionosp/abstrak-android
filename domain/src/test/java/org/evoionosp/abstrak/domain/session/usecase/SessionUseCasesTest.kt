@@ -74,7 +74,7 @@ class SessionUseCasesTest {
         runTest {
             val lastBook = FakeLastBookStore(lastBookOf(session))
             val result = logoutUseCase(FakeSessionStore(session), lastBook)()
-            assertTrue(result.isFullyClean)
+            assertEquals(emptyList<LogoutStepFailure>(), result.failures)
             assertNull(lastBook.lastBook)
         }
 

@@ -21,6 +21,7 @@ import org.evoionosp.abstrak.data.diagnostics.causeClasses
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryApiService
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
+import org.evoionosp.abstrak.data.network.bearer
 import org.evoionosp.abstrak.data.session.withTransactionIfOwned
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.bookmark.repository.BookmarkRepository
@@ -177,7 +178,7 @@ class BookmarkRepositoryImpl
             onSettled: () -> Unit,
         ): BookmarkSyncResult {
             val service = serviceFactory.create(baseUrl)
-            val authorization = "Bearer $accessToken"
+            val authorization = bearer(accessToken)
             // a change made while a pass runs goes out in the next one
             for (pass in 1..MAX_SEND_PASSES) {
                 val pending = bookmarkDao.getPending()
@@ -206,7 +207,7 @@ class BookmarkRepositoryImpl
             val server =
                 try {
                     service
-                        .meBookmarks("Bearer $accessToken")
+                        .meBookmarks(bearer(accessToken))
                         .bookmarks
                         .orEmpty()
                         .mapNotNull { it.toServerBookmark() }

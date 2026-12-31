@@ -4,7 +4,9 @@ import dagger.Lazy
 import io.mockk.every
 import io.mockk.mockk
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.Request
@@ -15,6 +17,7 @@ import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServic
 import org.evoionosp.abstrak.data.library.repository.LibraryRepositoryImpl
 import org.evoionosp.abstrak.data.server.remote.api.ServerCheckServiceFactory
 import org.evoionosp.abstrak.data.server.repository.ServerRepositoryImpl
+import org.evoionosp.abstrak.data.test.DownloadTestSessions
 import org.evoionosp.abstrak.data.test.FakeConnectionSettingsStore
 import org.evoionosp.abstrak.data.test.FakeConnectivityObserver
 import org.evoionosp.abstrak.data.test.MockWebServerRule
@@ -53,7 +56,7 @@ class LocalNetworkAccessTest {
     private var granted = false
     private var serverAddress = "192.168.1.10"
     private val gate = localNetworkGate(granted = { granted }, serverAddress = { serverAddress })
-    private val reachability = ServerReachabilityTracker(FakeConnectivityObserver(), Dispatchers.Unconfined) { 0L }
+    private val reachability = ServerReachabilityTracker(FakeConnectivityObserver(), CoroutineScope(Dispatchers.Unconfined)) { 0L }
     private lateinit var database: AbstrakDatabase
     private lateinit var clients: ManagedOkHttpClients
     private lateinit var libraries: LibraryRepositoryImpl
@@ -76,7 +79,9 @@ class LocalNetworkAccessTest {
                 context = mockk<Context>(),
                 connectionSettingsStore = FakeConnectionSettingsStore(),
                 tokenAuthenticator = Lazy { mockk<TokenAuthenticator>() },
+                sessionStore = DownloadTestSessions(),
                 offlineModeState = mockk<OfflineModeState> { every { awaitIsEnabled() } returns false },
+                applicationScope = CoroutineScope(SupervisorJob()),
                 ioDispatcher = Dispatchers.Unconfined,
                 reachability = reachability,
                 limits = ServerCallLimits(),
@@ -101,7 +106,6 @@ class LocalNetworkAccessTest {
                 audiobookDao = database.audiobookDao(),
                 audiobookDetailDao = database.audiobookDetailDao(),
                 bookProgressDao = database.bookProgressDao(),
-                pendingProgressDao = database.pendingProgressDao(),
                 syncStateDao = database.librarySyncStateDao(),
                 serviceFactory = services,
                 connectivityObserver = FakeConnectivityObserver(),

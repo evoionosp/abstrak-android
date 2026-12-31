@@ -82,6 +82,7 @@ import org.evoionosp.abstrak.domain.testing.FakeListeningSessionStore
 import org.evoionosp.abstrak.domain.testing.FakeListeningSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
+import org.evoionosp.abstrak.domain.time.WallClock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -682,6 +683,23 @@ class PlaybackConnectionTest {
         }
 
     @Test
+    fun `a stop while play after an error looks for the track on the device ends that play`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            val onDevice = CompletableDeferred<Map<Int, String>>()
+            coEvery { graph.resolveLocalTracks("book-1", any()) } coAnswers { onDevice.await() }
+            every { graph.controller.playbackState } returns Player.STATE_IDLE
+            graph.connection.play()
+            runCurrent()
+            graph.connection.stopPlayback()
+            onDevice.complete(emptyMap())
+            runCurrent()
+            verify(exactly = 0) { graph.controller.prepare() }
+            verify(exactly = 0) { graph.controller.play() }
+        }
+
+    @Test
     fun `play on a ready player only plays`() =
         runTest {
             val graph = graph()
@@ -902,6 +920,20 @@ class PlaybackConnectionTest {
             runCurrent()
             verify(exactly = 0) { graph.controller.setMediaItems(any(), any(), any()) }
             assertNull(graph.connection.playbackState.value.audiobook)
+        }
+
+    @Test
+    fun `a stop while another book prepares forgets the book the player still had`() =
+        runTest {
+            val graph = graph()
+            loadBook(graph)
+            assertEquals("book-1", graph.lastBook.lastBook?.audiobookId)
+            coEvery { graph.prepare(any(), any(), any(), "book-2") } coAnswers { awaitCancellation() }
+            graph.connection.playAudiobook(testAudiobook().copy(id = "book-2"))
+            runCurrent()
+            graph.connection.stopPlayback()
+            runCurrent()
+            assertNull(graph.lastBook.lastBook)
         }
 
     @Test
@@ -1845,7 +1877,7 @@ class PlaybackConnectionTest {
 
     private fun TestScope.graph(
         connected: Boolean = true,
-        clock: PlaybackClock = PlaybackClock(System::currentTimeMillis),
+        clock: WallClock = WallClock.System,
         autoDeleteEnabled: Boolean = false,
         connectFailures: Int = 0,
         lastBook: LastBook? = null,
@@ -1916,13 +1948,8 @@ class PlaybackConnectionTest {
                 }
             }
         val sessionStore =
-            object : SessionStore {
+            object : SessionStore by FakeSessionStore(null) {
                 override val session: Flow<LoginSession?> = session
-                override val lastServerUrl: Flow<String?> = MutableStateFlow(null)
-
-                override suspend fun saveSession(session: LoginSession): LoginSession = session
-
-                override suspend fun clearSession() = Unit
             }
         val connection =
             PlaybackConnection(
@@ -1949,7 +1976,7 @@ class PlaybackConnectionTest {
                 observeBookProgress = ObserveBookProgressUseCase(catalog),
                 connectivityObserver = connectivity,
                 progressReadOrder = ProgressReadOrder(),
-                restoreLastBook = RestoreLastBookUseCase(readLastBook, sessionStore, catalog),
+                restoreLastBook = RestoreLastBookUseCase(readLastBook, sessionStore, catalog, catalog),
                 lastBookStore = lastBookStore,
                 chapterNavigator = ChapterNavigator(PlaybackPositionCalculator()) { testScheduler.currentTime },
                 coverArtCache = CoverArtCache { },
@@ -2046,10 +2073,10 @@ class PlaybackConnectionTest {
         }
     }
 
-    private class ManualClock : PlaybackClock {
+    private class ManualClock : WallClock {
         var timeMs = 1_000_000L
 
-        override fun nowMs(): Long = timeMs
+        override fun nowMillis(): Long = timeMs
     }
 
     private fun TestScope.tickAt(
@@ -2310,7 +2337,7 @@ class PlaybackConnectionTest {
     fun `remaining time ticks every second while paused`() =
         runTest {
             var nowMs = 1_000_000L
-            val graph = graph(clock = PlaybackClock { nowMs })
+            val graph = graph(clock = WallClock { nowMs })
             graph.connection.playbackState.test {
                 awaitItem()
                 graph.connection.startSleepTimer(30)

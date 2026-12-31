@@ -2,6 +2,8 @@ package org.evoionosp.abstrak.data.connectivity
 import app.cash.turbine.test
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -19,6 +21,7 @@ class OfflineAwareConnectivityObserverTest {
     private val offlineMode =
         OfflineModeState(
             appSettingsStore = mockk<AppSettingsStore> { every { settings } returns storedSettings },
+            applicationScope = CoroutineScope(SupervisorJob()),
             ioDispatcher = UnconfinedTestDispatcher(),
         )
     private val observer = OfflineAwareConnectivityObserver(deviceNetwork, offlineMode)

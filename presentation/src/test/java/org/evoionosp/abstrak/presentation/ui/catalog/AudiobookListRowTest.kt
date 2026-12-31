@@ -15,7 +15,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,10 +51,8 @@ class AudiobookListRowTest {
         val started = book("dune", "Dune", "Frank Herbert").copy(progressSeconds = 600.0, minutesLeft = 50L)
         val books = listOf(started, book("emma", "Emma", "Jane Austen"))
         composeRule.setContent {
-            CompositionLocalProvider(LocalAccessToken provides "test-token") {
-                Column {
-                    books.forEach { AudiobookListRow(audiobook = it, detail = "1h", onClick = {}) }
-                }
+            Column {
+                books.forEach { AudiobookListRow(audiobook = it, detail = "1h", onClick = {}) }
             }
         }
         books.forEach { book ->
@@ -89,7 +86,6 @@ class AudiobookListRowTest {
     private fun showRow(fontScale: Float) {
         composeRule.setContent {
             CompositionLocalProvider(
-                LocalAccessToken provides "test-token",
                 LocalDensity provides Density(LocalDensity.current.density, fontScale = fontScale),
             ) {
                 AudiobookListRow(

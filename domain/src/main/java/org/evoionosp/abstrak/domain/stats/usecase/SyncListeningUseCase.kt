@@ -5,8 +5,8 @@ import javax.inject.Singleton
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.audiobook.repository.PendingProgressStore
+import org.evoionosp.abstrak.domain.audiobook.repository.ProgressRepository
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.session.LoginSession
@@ -34,7 +34,7 @@ class SyncListeningUseCase
     constructor(
         private val recordListening: RecordListeningUseCase,
         private val repository: ListeningStatsRepository,
-        private val audiobookRepository: AudiobookRepository,
+        private val progressRepository: ProgressRepository,
         private val pendingProgressStore: PendingProgressStore,
         private val getValidSession: GetValidSessionUseCase,
         private val clock: WallClock,
@@ -67,7 +67,7 @@ class SyncListeningUseCase
         ): CatalogError? {
             val place =
                 when (
-                    val read = audiobookRepository.fetchProgress(signIn.baseUrl, signIn.accessToken, audiobookId)
+                    val read = progressRepository.fetchProgress(signIn.baseUrl, signIn.accessToken, audiobookId)
                 ) {
                     is DomainResult.Success -> read.data
                     is DomainResult.Failure -> return read.error

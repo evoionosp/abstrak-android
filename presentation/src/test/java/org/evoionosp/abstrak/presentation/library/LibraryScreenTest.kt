@@ -39,15 +39,12 @@ import org.evoionosp.abstrak.domain.catalog.model.LibraryView
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.presentation.R
-import org.evoionosp.abstrak.presentation.home.HomeUiState
 import org.evoionosp.abstrak.presentation.home.shelvesOf
 import org.evoionosp.abstrak.presentation.testing.assertDpEquals
 import org.evoionosp.abstrak.presentation.testing.assertShowsWhole
 import org.evoionosp.abstrak.presentation.ui.catalog.BookGroupUiModel
 import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailability
-import org.evoionosp.abstrak.presentation.ui.catalog.LibraryViewAction
 import org.evoionosp.abstrak.presentation.ui.catalog.LocalCatalogAvailability
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 import org.evoionosp.abstrak.presentation.ui.model.LibraryUiModel
 import org.evoionosp.abstrak.presentation.ui.state.ScreenState
@@ -123,7 +120,7 @@ class LibraryScreenTest {
 
     @Test
     fun `the options button keeps its place while the books load, but is off until there are some`() {
-        var state by mutableStateOf(HomeUiState(content = ScreenState.Loading).withLibrary())
+        var state by mutableStateOf(LibraryUiState(content = ScreenState.Loading).withLibrary())
         showLibrary({ state })
         optionsButton().assertIsNotEnabled().performClick()
         composeRule.onNodeWithText(string(R.string.library_show_as_list)).assertDoesNotExist()
@@ -145,7 +142,6 @@ class LibraryScreenTest {
         composeRule.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(
-                LocalAccessToken provides "test-token",
                 LocalCatalogAvailability provides CatalogAvailability(),
                 LocalDensity provides Density(density.density, fontScale),
             ) { Library(libraryOf(twelveBooks())) }
@@ -270,7 +266,7 @@ class LibraryScreenTest {
                 BookGroupUiModel(null, listOf(book("emma", "Emma", "Jane Austen"))),
             )
         val shelves = shelvesOf(listOf(mort)).copy(audiobooks = groups, bookCount = 3)
-        showLibrary(HomeUiState(content = ScreenState.Content(shelves)).withLibrary())
+        showLibrary(LibraryUiState(content = ScreenState.Content(shelves)).withLibrary())
         val tops = listOf("Death", "Discworld", "Not in a series").map { boundsOf(it).top }
         assertEquals(tops.sorted(), tops)
         val mortTops = composeRule.onAllNodesWithText("Mort").fetchSemanticsNodes().map { it.boundsInRoot.top }
@@ -282,7 +278,7 @@ class LibraryScreenTest {
     @Test
     fun `with every book finished and hidden, the library says so, its options in reach`() {
         val shelves = shelvesOf(twelveBooks()).copy(audiobooks = emptyList())
-        showLibrary(HomeUiState(content = ScreenState.Content(shelves)).withLibrary())
+        showLibrary(LibraryUiState(content = ScreenState.Content(shelves)).withLibrary())
         composeRule.onNodeWithText(string(R.string.library_all_finished)).assertExists()
         optionsButton().assertIsEnabled()
     }
@@ -369,7 +365,7 @@ class LibraryScreenTest {
 
     @Test
     fun `an empty library shows no stats`() {
-        showLibrary(HomeUiState(content = ScreenState.Empty).withLibrary())
+        showLibrary(LibraryUiState(content = ScreenState.Empty).withLibrary())
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.library_stats)).assertDoesNotExist()
     }
 
@@ -399,7 +395,7 @@ class LibraryScreenTest {
 
     @Test
     fun `while the library loads, the tab draws the books' shapes, with no empty copy`() {
-        showLibrary(HomeUiState())
+        showLibrary(LibraryUiState())
         val activity = composeRule.activity
         composeRule.onNodeWithContentDescription(activity.getString(R.string.catalog_loading)).assertExists()
         composeRule.onNodeWithText(activity.getString(R.string.home_no_books)).assertDoesNotExist()
@@ -410,7 +406,7 @@ class LibraryScreenTest {
     @Test
     fun `offline, a library that never synced says so below the picker, the way to another library`() {
         showLibrary(
-            HomeUiState(
+            LibraryUiState(
                 syncIndicator = SyncIndicator.Known(SyncStatus.Failed(CatalogError.CONNECTIVITY_UNAVAILABLE)),
                 content = ScreenState.Error(CatalogError.CONNECTIVITY_UNAVAILABLE),
             ).withLibrary()
@@ -447,12 +443,12 @@ class LibraryScreenTest {
         count: Int,
     ): String = composeRule.activity.resources.getQuantityString(id, count, count)
 
-    private fun syncedHoursAgo(hours: Int): HomeUiState =
+    private fun syncedHoursAgo(hours: Int): LibraryUiState =
         libraryOf(listOf(book("dune", "Dune", "Frank Herbert")))
             .copy(syncIndicator = SyncIndicator.Known(SyncStatus.Success(lastSyncedAtMillis = NOW - hours * HOUR_MILLIS)))
 
     private fun showLibrary(
-        state: HomeUiState,
+        state: LibraryUiState,
         onOpenAudiobook: (AudiobookUiModel) -> Unit = {},
         onOpenProfile: () -> Unit = {},
         onLibrarySelected: (String) -> Unit = {},
@@ -461,7 +457,7 @@ class LibraryScreenTest {
     ) = showLibrary({ state }, onOpenAudiobook, onOpenProfile, onLibrarySelected, { availability }, onViewAction)
 
     private fun showLibrary(
-        state: () -> HomeUiState,
+        state: () -> LibraryUiState,
         onOpenAudiobook: (AudiobookUiModel) -> Unit = {},
         onOpenProfile: () -> Unit = {},
         onLibrarySelected: (String) -> Unit = {},
@@ -470,7 +466,6 @@ class LibraryScreenTest {
     ) {
         composeRule.setContent {
             CompositionLocalProvider(
-                LocalAccessToken provides "test-token",
                 LocalCatalogAvailability provides availability(),
             ) {
                 Library(
@@ -487,7 +482,7 @@ class LibraryScreenTest {
 
     @Composable
     private fun Library(
-        state: HomeUiState,
+        state: LibraryUiState,
         onOpenAudiobook: (AudiobookUiModel) -> Unit = {},
         onOpenProfile: () -> Unit = {},
         onLibrarySelected: (String) -> Unit = {},
@@ -507,9 +502,9 @@ class LibraryScreenTest {
         books: List<AudiobookUiModel>,
         authorCount: Int? = null,
         durationHours: Double? = null,
-    ): HomeUiState {
+    ): LibraryUiState {
         val shelves = shelvesOf(books)
-        return HomeUiState(
+        return LibraryUiState(
             content =
                 ScreenState.Content(
                     shelves.copy(
@@ -520,7 +515,7 @@ class LibraryScreenTest {
         ).withLibrary()
     }
 
-    private fun HomeUiState.withLibrary(): HomeUiState =
+    private fun LibraryUiState.withLibrary(): LibraryUiState =
         copy(
             libraries = listOf(LibraryUiModel(id = "lib-1", name = "Shelf", isSelected = true)),
             selectedLibraryId = "lib-1",

@@ -1,5 +1,4 @@
 package org.evoionosp.abstrak.domain.audiobook.usecase
-import app.cash.turbine.test
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -43,7 +42,7 @@ class RestoreLastBookUseCaseTest {
         }
     private val sessionStore = FakeSessionStore(session)
     private val lastBook = FakeLastBookStore(lastBookAt(120.0))
-    private val restore = RestoreLastBookUseCase(lastBook, sessionStore, repository)
+    private val restore = RestoreLastBookUseCase(lastBook, sessionStore, repository, repository)
 
     private fun lastBookAt(
         seconds: Double,
@@ -150,18 +149,6 @@ class RestoreLastBookUseCaseTest {
             val restored = restore()!!
             assertNull(restored.detail)
             assertFalse(restored.canStartAtOnce)
-        }
-
-    @Test
-    fun `follows the device's record of the book`() =
-        runTest {
-            val restored = restore()!!
-            restore.observeShelfPlace(restored).test {
-                val newer = PlaybackProgress(250.0, null, false, lastUpdateMillis = 3_000L)
-                repository.deviceProgress.value = mapOf("book-1" to newer)
-                assertEquals(newer, awaitItem())
-                cancelAndIgnoreRemainingEvents()
-            }
         }
 
     @Test

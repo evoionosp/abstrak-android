@@ -2,6 +2,7 @@ package org.evoionosp.abstrak.data.library.remote.mapper
 import org.evoionosp.abstrak.data.audiobook.local.entity.BookProgressEntity
 import org.evoionosp.abstrak.data.audiobook.local.mapper.toEntity
 import org.evoionosp.abstrak.data.library.remote.dto.MediaProgressDto
+import org.evoionosp.abstrak.data.library.remote.dto.UpdateProgressRequestDto
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 
 internal fun MediaProgressDto.toPlaybackProgress(): PlaybackProgress =
@@ -21,4 +22,16 @@ internal fun MediaProgressDto.toBookProgressEntity(): BookProgressEntity? {
     return toPlaybackProgress()
         .toEntity(audiobookId, progress)
         .copy(hiddenFromContinueListening = hideFromContinueListening == true)
+}
+
+internal fun PlaybackProgress.toUpdateRequest(): UpdateProgressRequestDto {
+    val duration = durationSeconds?.takeIf { it > 0 }
+    return UpdateProgressRequestDto(
+        currentTime = currentTimeSeconds,
+        duration = duration,
+        progress = if (duration == null) 0.0 else (currentTimeSeconds / duration).coerceIn(0.0, 1.0),
+        isFinished = isFinished,
+        lastUpdate = lastUpdateMillis.takeIf { it > 0L },
+        finishedAt = (finishedAtMillis ?: lastUpdateMillis).takeIf { isFinished && it > 0L },
+    )
 }

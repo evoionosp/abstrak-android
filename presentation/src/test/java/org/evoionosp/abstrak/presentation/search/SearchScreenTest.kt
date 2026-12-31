@@ -1,7 +1,6 @@
 package org.evoionosp.abstrak.presentation.search
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,7 +18,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.R
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -96,15 +94,13 @@ class SearchScreenTest {
                 selectedLibraryName = "Audiobooks",
             )
         composeRule.setContent {
-            CompositionLocalProvider(LocalAccessToken provides "test-token") {
-                SearchScreen(
-                    state = state,
-                    queryState = TextFieldState(initialText = ""),
-                    bottomBarPadding = 0.dp,
-                    onOpenSettings = {},
-                    onOpenAudiobook = {},
-                )
-            }
+            SearchScreen(
+                state = state,
+                queryState = TextFieldState(initialText = ""),
+                bottomBarPadding = 0.dp,
+                onOpenSettings = {},
+                onOpenAudiobook = {},
+            )
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.root_search)).assertIsDisplayed()
@@ -157,15 +153,13 @@ class SearchScreenTest {
 
     private fun showSearchWith(queryState: TextFieldState) {
         composeRule.setContent {
-            CompositionLocalProvider(LocalAccessToken provides "test-token") {
-                SearchScreen(
-                    state = state,
-                    queryState = queryState,
-                    bottomBarPadding = 0.dp,
-                    onOpenSettings = {},
-                    onOpenAudiobook = {},
-                )
-            }
+            SearchScreen(
+                state = state,
+                queryState = queryState,
+                bottomBarPadding = 0.dp,
+                onOpenSettings = {},
+                onOpenAudiobook = {},
+            )
         }
         composeRule.waitForIdle()
     }

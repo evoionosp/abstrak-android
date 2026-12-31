@@ -15,8 +15,8 @@ import org.evoionosp.abstrak.presentation.player.sheets.PlayerSheet
 import org.evoionosp.abstrak.presentation.player.sheets.PlayerSheets
 import org.evoionosp.abstrak.presentation.ui.book.PlayFromDialog
 import org.evoionosp.abstrak.presentation.ui.bookmark.RenameBookmarkDialog
-import org.evoionosp.abstrak.presentation.ui.bookmark.ShowBookmarkMessages
 import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadTargetDialog
+import org.evoionosp.abstrak.presentation.ui.message.ShowSheetMessages
 
 @Composable
 internal fun NowPlayingRoute(
@@ -29,8 +29,14 @@ internal fun NowPlayingRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val sleepTimerMinutes by viewModel.sleepTimerMinutes.collectAsStateWithLifecycle()
     var openSheet by rememberSaveable { mutableStateOf(PlayerSheet.NONE) }
+    val chapterSnackbar = remember { SnackbarHostState() }
     val bookmarkSnackbar = remember { SnackbarHostState() }
-    ShowBookmarkMessages(
+    ShowSheetMessages(
+        messages = viewModel.chapterDownloadMessages,
+        sheetOpen = openSheet == PlayerSheet.CHAPTERS,
+        sheetSnackbar = chapterSnackbar,
+    )
+    ShowSheetMessages(
         messages = viewModel.bookmarkMessages,
         sheetOpen = openSheet == PlayerSheet.BOOKMARKS,
         sheetSnackbar = bookmarkSnackbar,
@@ -51,6 +57,7 @@ internal fun NowPlayingRoute(
         openSheet = openSheet,
         state = uiState,
         persistedSleepMinutes = sleepTimerMinutes,
+        chapterSnackbar = chapterSnackbar,
         bookmarkSnackbar = bookmarkSnackbar,
         onAction = viewModel::onPlayerAction,
         onDismiss = { openSheet = PlayerSheet.NONE },

@@ -50,7 +50,6 @@ import org.evoionosp.abstrak.presentation.ui.download.ChapterDownloadAction
 import org.evoionosp.abstrak.presentation.ui.download.DownloadButtonStatus
 import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
 import org.evoionosp.abstrak.presentation.ui.format.formatStorageSize
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.image.newCoverArtInterceptor
 import org.evoionosp.abstrak.presentation.ui.message.LocalSnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
@@ -141,7 +140,7 @@ class BookDetailsContentTest {
         coverTheme = themeFromCover
         if (first) {
             composeRule.setContent {
-                CompositionLocalProvider(LocalAccessToken provides "", LocalSnackbarController provides SnackbarController()) {
+                CompositionLocalProvider(LocalSnackbarController provides SnackbarController()) {
                     AbstrakTheme(themePreference = ThemePreference.LIGHT, animateColors = false) {
                         appPrimary = MaterialTheme.colorScheme.primary
                         shown?.let {

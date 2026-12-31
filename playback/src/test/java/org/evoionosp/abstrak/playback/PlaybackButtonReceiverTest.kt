@@ -1,7 +1,10 @@
 package org.evoionosp.abstrak.playback
 import android.app.Application
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
 import androidx.media3.session.MediaLibraryService
@@ -20,6 +23,8 @@ import org.evoionosp.abstrak.domain.testing.testDetail
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,7 +45,7 @@ class PlaybackButtonReceiverTest {
             setAudiobooks("lib-1", listOf(testAudiobook()))
             setDetail("lib-1", "book-1", testDetail())
         }
-    private val receiver = PlaybackButtonReceiver { RestoreLastBookUseCase(lastBook, FakeSessionStore(session), catalog) }
+    private val receiver = PlaybackButtonReceiver { RestoreLastBookUseCase(lastBook, FakeSessionStore(session), catalog, catalog) }
     private val logged = CapturingTree()
 
     @Before
@@ -74,6 +79,37 @@ class PlaybackButtonReceiverTest {
                 logged.entries.filter { it.priority == Log.INFO }.map { it.message },
             )
         }
+
+    @Test
+    fun `a play sent by the system starts the service, and lets go of the broadcast`() {
+        lastBook.lastBook = LastBook(session.accountKey, "lib-1", "book-1", PlaybackProgress(120.0, 300.0, false, 1L))
+        send(receiver)
+        assertEquals(ComponentName(context, PlaybackService::class.java), shadowOf(context).nextStartedService.component)
+        assertTrue(isOver(receiver))
+    }
+
+    @Test
+    fun `a play that can't be handled is a warning, starts nothing, and lets go of the broadcast`() {
+        val error = IllegalStateException("database is locked")
+        val failing = PlaybackButtonReceiver { throw error }
+        send(failing)
+        assertNull(shadowOf(context).nextStartedService)
+        val warning = logged.entries.single { it.priority == Log.WARN }
+        assertEquals("A media button's play couldn't be handled", warning.message.lines().first())
+        assertSame(error, warning.throwable)
+        assertTrue(isOver(failing))
+    }
+
+    private fun send(receiver: PlaybackButtonReceiver) {
+        // the manifest's own would answer too
+        shadowOf(context).clearRegisteredReceivers()
+        context.registerReceiver(receiver, IntentFilter(Intent.ACTION_MEDIA_BUTTON), Context.RECEIVER_EXPORTED)
+        context.sendBroadcast(play())
+        shadowOf(Looper.getMainLooper()).idle()
+        context.unregisterReceiver(receiver)
+    }
+
+    private fun isOver(receiver: PlaybackButtonReceiver): Boolean = shadowOf(shadowOf(receiver).originalPendingResult).future.isDone
 
     @Test
     fun `other keys, and a play's release, are left alone`() {

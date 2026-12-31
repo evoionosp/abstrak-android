@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
@@ -63,9 +64,8 @@ internal fun AudiobookGridCard(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clickable {
-                    onClick()
-                }.alpha(if (enabled) 1f else UnsupportedBookDefaults.CONTENT_ALPHA),
+                .clickable(role = Role.Button, onClick = onClick)
+                .alpha(if (enabled) 1f else UnsupportedBookDefaults.CONTENT_ALPHA),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),

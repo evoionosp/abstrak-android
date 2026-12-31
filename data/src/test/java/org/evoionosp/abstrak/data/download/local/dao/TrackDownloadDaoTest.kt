@@ -159,24 +159,6 @@ class TrackDownloadDaoTest {
         }
 
     @Test
-    fun `failActive fails only active rows`() =
-        runTest {
-            dao.upsertAll(
-                listOf(
-                    testTrackDownloadEntity(trackIndex = 0, status = DownloadStatus.QUEUED),
-                    testTrackDownloadEntity(trackIndex = 1, status = DownloadStatus.DOWNLOADING),
-                    testTrackDownloadEntity(trackIndex = 2, status = DownloadStatus.COMPLETED),
-                    testTrackDownloadEntity(trackIndex = 3, status = DownloadStatus.FAILED),
-                ),
-            )
-            dao.failActive("book-1", 13L)
-            assertEquals(
-                listOf("FAILED", "FAILED", "COMPLETED", "FAILED"),
-                dao.getForBook("book-1").map { it.status },
-            )
-        }
-
-    @Test
     fun `deleteUnfinishedTrack deletes any row but a completed one`() =
         runTest {
             dao.upsertAll(

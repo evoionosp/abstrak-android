@@ -6,15 +6,11 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
-import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshProgressUseCase
 import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
 import org.evoionosp.abstrak.domain.auth.model.LoginData
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.catalog.CatalogRefreshTracker
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
-import org.evoionosp.abstrak.domain.library.usecase.ObserveLibrariesUseCase
-import org.evoionosp.abstrak.domain.library.usecase.ObserveSelectedLibraryUseCase
-import org.evoionosp.abstrak.domain.library.usecase.RefreshLibrariesUseCase
 import org.evoionosp.abstrak.domain.library.usecase.SyncLibraryBooksUseCase
 import org.evoionosp.abstrak.domain.server.ServerReachability
 import org.evoionosp.abstrak.domain.session.LoginSession
@@ -234,11 +230,9 @@ class ObserveAndSyncCatalogUseCaseTest {
         val refreshHomeCatalog =
             RefreshHomeCatalogUseCase(
                 getValidSessionUseCase = GetValidSessionUseCase(store, SessionRefreshCoordinator(store, auth)),
-                refreshLibrariesUseCase = RefreshLibrariesUseCase(libraryRepository),
-                observeSelectedLibraryUseCase = ObserveSelectedLibraryUseCase(libraryRepository),
-                observeLibrariesUseCase = ObserveLibrariesUseCase(libraryRepository),
+                libraryRepository = libraryRepository,
                 syncLibraryBooksUseCase = SyncLibraryBooksUseCase(audiobookRepository) { NOW },
-                refreshProgressUseCase = RefreshProgressUseCase(audiobookRepository),
+                progressRepository = audiobookRepository,
                 refreshTracker = CatalogRefreshTracker(),
                 serverReachability = ServerReachability { false },
             )

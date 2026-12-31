@@ -1,22 +1,12 @@
 package org.evoionosp.abstrak.domain.download
 import javax.inject.Inject
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
+import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookTrack
 
 class DownloadScopeCalculator
     @Inject
     constructor() {
-        fun totalDurationSeconds(
-            tracks: List<AudiobookTrack>,
-            declaredDurationSeconds: Long?,
-        ): Double? {
-            declaredDurationSeconds?.toDouble()?.takeIf { it > 0 }?.let { return it }
-            return tracks
-                .lastOrNull()
-                ?.let { (it.startOffsetInSeconds + it.durationInSeconds).toDouble() }
-                ?.takeIf { it > 0 }
-        }
-
         fun bookTrackIndexes(
             chapters: List<AudiobookChapter>,
             tracks: List<AudiobookTrack>,
@@ -45,6 +35,19 @@ class DownloadScopeCalculator
                     }.map { it.index }
             return wanted - completedTrackIndexes
         }
+
+        fun chapterTrackIndexes(
+            detail: AudiobookDetail,
+            chapterIndex: Int,
+            completedTrackIndexes: Set<Int> = emptySet(),
+        ): List<Int> =
+            chapterTrackIndexes(
+                chapterIndex = chapterIndex,
+                chapters = detail.chapters,
+                tracks = detail.tracks,
+                totalDurationSeconds = detail.totalSeconds,
+                completedTrackIndexes = completedTrackIndexes,
+            )
 
         fun chapterTrackIndexes(
             chapterIndex: Int,

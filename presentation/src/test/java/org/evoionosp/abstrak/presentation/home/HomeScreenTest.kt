@@ -33,8 +33,8 @@ import io.mockk.mockk
 import io.mockk.verify
 import java.time.Instant
 import java.time.ZoneId
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.domain.testing.testListeningHistory
@@ -45,7 +45,6 @@ import org.evoionosp.abstrak.presentation.ui.catalog.BookGroupUiModel
 import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.catalog.LibraryShelves
 import org.evoionosp.abstrak.presentation.ui.catalog.LocalCatalogAvailability
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.message.LocalSnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
@@ -207,7 +206,6 @@ class HomeScreenTest {
     ) {
         composeRule.setContent {
             CompositionLocalProvider(
-                LocalAccessToken provides "",
                 LocalCatalogAvailability provides availability,
             ) {
                 HomeScreen(
@@ -258,12 +256,11 @@ class HomeScreenTest {
                     content = ScreenState.Content(shelvesOf(continueListening = listOf(book))),
                 ),
             )
-        every { viewModel.events } returns MutableSharedFlow()
+        every { viewModel.sessionExpired } returns emptyFlow()
         var playerOpened = 0
         composeRule.setContent {
             CompositionLocalProvider(
                 LocalSnackbarController provides SnackbarController(),
-                LocalAccessToken provides "",
             ) {
                 HomeRoute(
                     onOpenProfile = {},
@@ -351,23 +348,21 @@ class HomeScreenTest {
         composeRule.setContent {
             val controller = rememberNavController()
             navController = controller
-            CompositionLocalProvider(LocalAccessToken provides "") {
-                NavHost(navController = controller, startDestination = "home") {
-                    composable("home") {
-                        HomeScreen(
-                            state = library("lib-1"),
-                            bottomBarPadding = 0.dp,
-                            nowMillis = NOW,
-                            onRefresh = {},
-                            onOpenProfile = {},
-                            onOpenAudiobook = { controller.navigate("book") },
-                            onPlayAudiobook = { controller.navigate("book") },
-                            onLibrarySelected = {},
-                            onOpenStats = {},
-                        )
-                    }
-                    composable("book") { Text("A book") }
+            NavHost(navController = controller, startDestination = "home") {
+                composable("home") {
+                    HomeScreen(
+                        state = library("lib-1"),
+                        bottomBarPadding = 0.dp,
+                        nowMillis = NOW,
+                        onRefresh = {},
+                        onOpenProfile = {},
+                        onOpenAudiobook = { controller.navigate("book") },
+                        onPlayAudiobook = { controller.navigate("book") },
+                        onLibrarySelected = {},
+                        onOpenStats = {},
+                    )
                 }
+                composable("book") { Text("A book") }
             }
         }
         composeRule.waitForIdle()

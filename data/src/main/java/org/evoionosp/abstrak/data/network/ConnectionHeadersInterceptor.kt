@@ -41,7 +41,6 @@ class ConnectionHeadersInterceptor(
     }
 
     private companion object {
-        const val AUTHORIZATION_HEADER = "Authorization"
         const val USER_AGENT_HEADER = "User-Agent"
     }
 }

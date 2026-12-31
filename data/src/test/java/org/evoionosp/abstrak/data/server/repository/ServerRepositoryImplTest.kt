@@ -60,9 +60,7 @@ class ServerRepositoryImplTest {
                     ServerStatus(
                         app = "audiobookshelf",
                         serverVersion = "2.0.0",
-                        isInit = true,
                         language = "en",
-                        authMethods = listOf("local"),
                         authLoginCustomMessage = "Hi",
                     ),
                 ),

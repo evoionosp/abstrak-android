@@ -2,8 +2,7 @@ package org.evoionosp.abstrak.data.server.remote.api
 import javax.inject.Inject
 import javax.inject.Singleton
 import org.evoionosp.abstrak.data.network.ManagedOkHttpClients
-import org.evoionosp.abstrak.data.network.UrlUtils
-import retrofit2.Retrofit
+import org.evoionosp.abstrak.data.network.RetrofitServices
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.converter.scalars.ScalarsConverterFactory
 
@@ -11,22 +10,15 @@ import retrofit2.converter.scalars.ScalarsConverterFactory
 class ServerCheckServiceFactory
     @Inject
     constructor(
-        private val httpClients: ManagedOkHttpClients,
+        httpClients: ManagedOkHttpClients,
     ) {
-        private val serviceCache = mutableMapOf<String, ServerCheckApiService>()
+        private val services =
+            RetrofitServices(
+                ServerCheckApiService::class.java,
+                httpClients.authCallFactory,
+                ScalarsConverterFactory.create(),
+                GsonConverterFactory.create(),
+            )
 
-        @Synchronized
-        fun create(baseUrl: String): ServerCheckApiService {
-            val normalizedBaseUrl = UrlUtils.normalizeBaseUrl(baseUrl)
-            return serviceCache.getOrPut(normalizedBaseUrl) {
-                Retrofit
-                    .Builder()
-                    .baseUrl(normalizedBaseUrl)
-                    .callFactory(httpClients.authCallFactory)
-                    .addConverterFactory(ScalarsConverterFactory.create())
-                    .addConverterFactory(GsonConverterFactory.create())
-                    .build()
-                    .create(ServerCheckApiService::class.java)
-            }
-        }
+        fun create(baseUrl: String): ServerCheckApiService = services.forServer(baseUrl)
     }

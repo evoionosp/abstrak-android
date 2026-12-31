@@ -13,9 +13,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.evoionosp.abstrak.presentation.ui.book.PlayFromDialog
 import org.evoionosp.abstrak.presentation.ui.bookmark.RenameBookmarkDialog
-import org.evoionosp.abstrak.presentation.ui.bookmark.ShowBookmarkMessages
 import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadTargetDialog
 import org.evoionosp.abstrak.presentation.ui.event.ObserveAsEvents
+import org.evoionosp.abstrak.presentation.ui.message.ShowSheetMessages
 
 @Composable
 fun BookDetailsRoute(
@@ -28,6 +28,7 @@ fun BookDetailsRoute(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var openSheet by rememberSaveable { mutableStateOf(BookSheet.NONE) }
+    val chapterSnackbar = remember { SnackbarHostState() }
     val bookmarkSnackbar = remember { SnackbarHostState() }
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
@@ -38,7 +39,12 @@ fun BookDetailsRoute(
             }
         }
     }
-    ShowBookmarkMessages(
+    ShowSheetMessages(
+        messages = viewModel.chapterDownloadMessages,
+        sheetOpen = openSheet == BookSheet.CHAPTERS,
+        sheetSnackbar = chapterSnackbar,
+    )
+    ShowSheetMessages(
         messages = viewModel.bookmarkMessages,
         sheetOpen = openSheet == BookSheet.BOOKMARKS,
         sheetSnackbar = bookmarkSnackbar,
@@ -110,6 +116,7 @@ fun BookDetailsRoute(
         miniTrailPadding = miniTrailPadding,
         themeFromCover = themeFromCover,
         openSheet = openSheet,
+        chapterSnackbar = chapterSnackbar,
         bookmarkSnackbar = bookmarkSnackbar,
         overlays = { BookDetailsDialogs(uiState, viewModel) },
     )

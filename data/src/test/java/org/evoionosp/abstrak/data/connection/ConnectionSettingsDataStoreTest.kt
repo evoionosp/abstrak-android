@@ -1,11 +1,21 @@
 package org.evoionosp.abstrak.data.connection
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import app.cash.turbine.test
 import com.google.gson.Gson
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.data.test.CapturingTree
+import org.evoionosp.abstrak.data.test.UnwritablePreferences
 import org.evoionosp.abstrak.domain.connection.model.ServerRequestHeader
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -26,7 +36,10 @@ class ConnectionSettingsDataStoreTest {
 
     private fun preferences(): SharedPreferences = context.getSharedPreferences("test_connection_store", Context.MODE_PRIVATE)
 
-    private fun newStore(): ConnectionSettingsDataStore = ConnectionSettingsDataStore(preferences(), Gson(), defaultUserAgent)
+    private fun newStore(
+        ioDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+        preferences: SharedPreferences = preferences(),
+    ) = ConnectionSettingsDataStore(preferences, ioDispatcher, Gson(), defaultUserAgent)
 
     @After
     fun tearDown() {
@@ -42,7 +55,7 @@ class ConnectionSettingsDataStoreTest {
                 store.setBypassSsl(true)
                 store.setClientCertificateAlias("Home server key")
                 store.setClientCertificateAlias(null)
-                store.setCustomHeaders(listOf(ServerRequestHeader("X-Api-Key", "secret-value")))
+                store.updateCustomHeaders { listOf(ServerRequestHeader("X-Api-Key", "secret-value")) }
                 store.setUserAgent("MyAgent/2.0")
                 store.resetUserAgent()
                 assertEquals(
@@ -77,7 +90,7 @@ class ConnectionSettingsDataStoreTest {
     fun `setters persist and survive a new store instance`() =
         runTest {
             val store = newStore()
-            store.setCustomHeaders(listOf(ServerRequestHeader("X-Key", "v")))
+            store.updateCustomHeaders { listOf(ServerRequestHeader("X-Key", "v")) }
             store.setBypassSsl(true)
             store.setClientCertificateAlias("alias-1")
             store.setUserAgent("CustomAgent/2.0")
@@ -92,15 +105,15 @@ class ConnectionSettingsDataStoreTest {
         }
 
     @Test
-    fun `setCustomHeaders sanitizes before persisting`() =
+    fun `custom headers are sanitized before persisting`() =
         runTest {
-            newStore().setCustomHeaders(
+            newStore().updateCustomHeaders {
                 listOf(
                     ServerRequestHeader("X-Key", "first"),
                     ServerRequestHeader("X-Key", "second"),
                     ServerRequestHeader("  ", "v"),
-                ),
-            )
+                )
+            }
             newStore().settings.test {
                 val headers = awaitItem().customHeaders
                 assertEquals(1, headers.size)
@@ -117,7 +130,7 @@ class ConnectionSettingsDataStoreTest {
             newStore().settings.test {
                 assertEquals(listOf("X-Valid"), awaitItem().customHeaders.map { it.name })
             }
-            newStore().setCustomHeaders(headers)
+            newStore().updateCustomHeaders { headers }
             newStore().settings.test {
                 assertEquals(listOf("X-Valid"), awaitItem().customHeaders.map { it.name })
             }
@@ -170,6 +183,41 @@ class ConnectionSettingsDataStoreTest {
             store.setClientCertificateAlias("  ")
             store.settings.test {
                 assertNull(awaitItem().clientCertificateAlias)
+            }
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `changes are written off the caller's thread, one after another, and none is lost`() =
+        runTest {
+            val store = newStore(ioDispatcher = StandardTestDispatcher(testScheduler))
+            listOf("X-First", "X-Second").forEach { name ->
+                launch(UnconfinedTestDispatcher(testScheduler)) {
+                    store.updateCustomHeaders { it + ServerRequestHeader(name, "v") }
+                }
+            }
+            launch(UnconfinedTestDispatcher(testScheduler)) { store.setBypassSsl(true) }
+            assertEquals(emptyMap<String, Any?>(), preferences().all)
+            advanceUntilIdle()
+            listOf(store, newStore()).forEach {
+                val settings = it.settings.first()
+                assertEquals(listOf("X-First", "X-Second"), settings.customHeaders.map { header -> header.name })
+                assertTrue(settings.bypassSsl)
+            }
+        }
+
+    @Test
+    fun `a change that can't be written leaves a warning`() =
+        runTest {
+            val logged = CapturingTree().also(Timber::plant)
+            try {
+                newStore(preferences = UnwritablePreferences(preferences())).setBypassSsl(true)
+                assertEquals(
+                    listOf("A connection setting couldn't be written: it's lost when the app ends"),
+                    logged.entries.filter { it.priority == Log.WARN }.map { it.message },
+                )
+            } finally {
+                Timber.uproot(logged)
             }
         }
 }

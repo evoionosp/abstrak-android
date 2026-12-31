@@ -82,7 +82,7 @@ class LastBookDataStoreTest {
     @Test
     fun `it shares the session's file without touching the session`() =
         runTest {
-            val sessions = SessionDataStore(preferences)
+            val sessions = SessionDataStore(preferences, UnconfinedTestDispatcher(testScheduler))
             val session = LoginSession("access", "refresh", "user-1", "demo", "https://example.com", signInId = "sign-in-1")
             sessions.saveSession(session)
             val store = newStore()
@@ -93,7 +93,7 @@ class LastBookDataStoreTest {
             sessions.saveSession(session)
             store.clear()
             assertNull(store.get())
-            assertEquals("sign-in-1", SessionDataStore(preferences).session.first()?.signInId)
+            assertEquals("sign-in-1", SessionDataStore(preferences, UnconfinedTestDispatcher(testScheduler)).session.first()?.signInId)
         }
 
     @Test

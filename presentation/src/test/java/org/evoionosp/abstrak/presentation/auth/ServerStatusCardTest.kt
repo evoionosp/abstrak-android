@@ -41,11 +41,10 @@ import kotlinx.coroutines.CompletableDeferred
 import org.evoionosp.abstrak.domain.auth.model.AuthError
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
 import org.evoionosp.abstrak.domain.auth.repository.AuthRepository
-import org.evoionosp.abstrak.domain.auth.usecase.LoginUseCase
+import org.evoionosp.abstrak.domain.auth.usecase.SignInUseCase
 import org.evoionosp.abstrak.domain.server.ServerUrlValidator
 import org.evoionosp.abstrak.domain.server.model.ServerStatus
-import org.evoionosp.abstrak.domain.server.usecase.ServerHealthCheckUseCase
-import org.evoionosp.abstrak.domain.server.usecase.ServerPingUseCase
+import org.evoionosp.abstrak.domain.server.usecase.CheckServerUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveLastServerUrlUseCase
 import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
 import org.evoionosp.abstrak.domain.testing.FakeServerRepository
@@ -102,7 +101,7 @@ class ServerStatusCardTest {
 
     @Test
     fun `the card shows the server's details and no edit icon or any other icon`() {
-        show { ServerStatusCard(state = CHECKED, onClick = {}) }
+        show { ServerStatusCard(server = CHECKED_SERVER, onClick = {}) }
         composeRule.onNode(hasText(CHECKED_URL), useUnmergedTree = true).assertExists()
         composeRule.onNode(hasText(serverLabel), useUnmergedTree = true).assertExists()
         composeRule.onNode(hasText(languageLabel), useUnmergedTree = true).assertExists()
@@ -116,7 +115,7 @@ class ServerStatusCardTest {
 
     @Test
     fun `TalkBack finds one button, the whole card, which reads the server's details and says it changes the server`() {
-        show { ServerStatusCard(state = CHECKED, onClick = {}) }
+        show { ServerStatusCard(server = CHECKED_SERVER, onClick = {}) }
         composeRule.onAllNodes(isButton).assertCountEquals(1)
         composeRule.onAllNodes(hasClickAction()).assertCountEquals(1)
         card()
@@ -134,7 +133,7 @@ class ServerStatusCardTest {
     @Test
     fun `a tap anywhere on the card changes the server, where the edit icon was too`() {
         var taps = 0
-        show { ServerStatusCard(state = CHECKED, onClick = { taps++ }) }
+        show { ServerStatusCard(server = CHECKED_SERVER, onClick = { taps++ }) }
         card().performTouchInput { click(topRight + Offset(-24.dp.toPx(), 24.dp.toPx())) }
         card().performTouchInput { click(center) }
         card().performTouchInput { click(bottomLeft + Offset(16.dp.toPx(), -8.dp.toPx())) }
@@ -178,7 +177,7 @@ class ServerStatusCardTest {
     @Test
     fun `a card shown while signing in is off, and a tap on it does nothing`() {
         var taps = 0
-        show { ServerStatusCard(state = CHECKED.copy(isLoggingIn = true), onClick = { taps++ }) }
+        show { ServerStatusCard(server = CHECKED_SERVER.copy(isSigningIn = true), onClick = { taps++ }) }
         card().assertIsNotEnabled()
         card().performClick()
         assertEquals(0, taps)
@@ -236,11 +235,9 @@ class ServerStatusCardTest {
         val sessionStore = FakeSessionStore(initialSession = null)
         val serverRepository = FakeServerRepository()
         return AuthViewModel(
-            serverPingUseCase = ServerPingUseCase(serverRepository),
-            serverHealthCheckUseCase = ServerHealthCheckUseCase(serverRepository),
-            loginUseCase = LoginUseCase(authRepository),
-            saveSessionUseCase = testSaveSessionUseCase(sessionStore),
-            observeLastServerUrlUseCase = ObserveLastServerUrlUseCase(sessionStore),
+            checkServer = CheckServerUseCase(serverRepository),
+            signIn = SignInUseCase(authRepository, testSaveSessionUseCase(sessionStore)),
+            observeLastServerUrl = ObserveLastServerUrlUseCase(sessionStore),
             serverUrlValidator = ServerUrlValidator { it == CHECKED_URL },
             snackbar = SnackbarController(),
             localNetworkAccess = FakeLocalNetworkAccess(),
@@ -300,27 +297,31 @@ class ServerStatusCardTest {
             ServerStatus(
                 app = "audiobookshelf",
                 serverVersion = "2.20.0",
-                isInit = true,
                 language = "en-us",
-                authMethods = listOf("local"),
                 authLoginCustomMessage = "",
             )
+
+        val CHECKED_SERVER = ServerStep.Checked(baseUrl = CHECKED_URL, status = STATUS)
 
         val CHECKED =
             AuthUiState(
                 protocol = "https://",
                 baseUrl = HOST,
                 isBaseUrlValid = true,
-                showLoginFields = true,
-                serverStatus = STATUS,
-                verifiedBaseUrl = CHECKED_URL,
+                server = CHECKED_SERVER,
             )
 
         val LONG =
             CHECKED.copy(
                 baseUrl = LONG_HOST,
-                verifiedBaseUrl = LONG_URL,
-                serverStatus = STATUS.copy(authLoginCustomMessage = "Welcome to the <b>family library</b>. Ask the admin for an account."),
+                server =
+                    ServerStep.Checked(
+                        baseUrl = LONG_URL,
+                        status =
+                            STATUS.copy(
+                                authLoginCustomMessage = "Welcome to the <b>family library</b>. Ask the admin for an account.",
+                            ),
+                    ),
             )
     }
 }

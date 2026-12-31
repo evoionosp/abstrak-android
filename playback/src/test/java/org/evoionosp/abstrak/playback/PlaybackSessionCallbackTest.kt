@@ -11,6 +11,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -20,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkResult
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -154,6 +156,24 @@ class PlaybackSessionCallbackTest {
         val warning = logged.entries.single { it.priority == Log.WARN }
         assertEquals("Adding a bookmark from the app failed", warning.message.lines().first())
         assertSame(error, warning.throwable)
+    }
+
+    @Test
+    fun `a bookmark command answers once the bookmark is in, or there already, and with an error when nothing was marked`() {
+        val bookmark = Bookmark("book-1", 252.0, "Chapter 1 · 4:12", createdAtMillis = 1L)
+        val answers =
+            listOf(
+                AddBookmarkResult.Added(bookmark) to SessionResult.RESULT_SUCCESS,
+                AddBookmarkResult.AlreadyBookmarked(bookmark) to SessionResult.RESULT_SUCCESS,
+                AddBookmarkResult.Failed(bookmark, IllegalStateException("disk full")) to SessionError.ERROR_INVALID_STATE,
+                null to SessionError.ERROR_INVALID_STATE,
+            )
+        for ((added, code) in answers) {
+            addBookmark = { added }
+            val result = controller.sendCustomCommand(PlaybackCommands.ADD_BOOKMARK, Bundle.EMPTY)
+            idleUntil { result.isDone }
+            assertEquals(added.toString(), code, result.get().resultCode)
+        }
     }
 
     @Test

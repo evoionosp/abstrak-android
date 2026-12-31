@@ -87,6 +87,7 @@ class ProfileSheetViewModelTest {
                 sessions,
                 FakeLibraryRepository(libraries = listOf(shelf), selectedLibrary = shelf),
                 audiobooks,
+                audiobooks,
                 FakeConnectivityObserver(initiallyConnected = true),
                 CatalogRefreshTracker(),
                 settings,

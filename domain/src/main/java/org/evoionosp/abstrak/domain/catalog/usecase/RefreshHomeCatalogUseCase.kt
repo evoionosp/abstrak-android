@@ -4,15 +4,13 @@ import javax.inject.Singleton
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
-import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshProgressUseCase
+import org.evoionosp.abstrak.domain.audiobook.repository.ProgressRepository
 import org.evoionosp.abstrak.domain.auth.TokenRefreshResult
 import org.evoionosp.abstrak.domain.catalog.CatalogRefreshTracker
 import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.model.LibraryListRefresh
-import org.evoionosp.abstrak.domain.library.usecase.ObserveLibrariesUseCase
-import org.evoionosp.abstrak.domain.library.usecase.ObserveSelectedLibraryUseCase
-import org.evoionosp.abstrak.domain.library.usecase.RefreshLibrariesUseCase
+import org.evoionosp.abstrak.domain.library.repository.LibraryRepository
 import org.evoionosp.abstrak.domain.library.usecase.SyncLibraryBooksUseCase
 import org.evoionosp.abstrak.domain.server.AskedByUser
 import org.evoionosp.abstrak.domain.server.ServerReachability
@@ -37,11 +35,9 @@ class RefreshHomeCatalogUseCase
     @Inject
     constructor(
         private val getValidSessionUseCase: GetValidSessionUseCase,
-        private val refreshLibrariesUseCase: RefreshLibrariesUseCase,
-        private val observeSelectedLibraryUseCase: ObserveSelectedLibraryUseCase,
-        private val observeLibrariesUseCase: ObserveLibrariesUseCase,
+        private val libraryRepository: LibraryRepository,
         private val syncLibraryBooksUseCase: SyncLibraryBooksUseCase,
-        private val refreshProgressUseCase: RefreshProgressUseCase,
+        private val progressRepository: ProgressRepository,
         private val refreshTracker: CatalogRefreshTracker,
         private val serverReachability: ServerReachability,
     ) {
@@ -103,8 +99,7 @@ class RefreshHomeCatalogUseCase
             force: Boolean,
         ): RefreshHomeCatalogResult =
             coroutineScope {
-                val progress =
-                    async { refreshProgressUseCase(baseUrl = session.baseUrl, accessToken = session.accessToken) }
+                val progress = async { progressRepository.refreshProgress(session.baseUrl, session.accessToken) }
                 val result = refreshCatalog(session, force)
                 if (result == RefreshHomeCatalogResult.SessionExpired ||
                     result == RefreshHomeCatalogResult.Superseded
@@ -123,16 +118,12 @@ class RefreshHomeCatalogUseCase
             force: Boolean,
         ): RefreshHomeCatalogResult {
             val libraryRefreshResult =
-                if (force ||
-                    isLibrarySyncDue()
-                ) {
-                    refreshLibraries(session)
+                if (force || isLibrarySyncDue()) {
+                    libraryRepository.refreshLibraries(session.baseUrl, session.accessToken)
                 } else {
                     DomainResult.Success(LibraryListRefresh.Ready)
                 }
-            if (libraryRefreshResult ==
-                DomainResult.Success(LibraryListRefresh.Superseded)
-            ) {
+            if (libraryRefreshResult == DomainResult.Success(LibraryListRefresh.Superseded)) {
                 return RefreshHomeCatalogResult.Superseded
             }
             if (libraryRefreshResult.isAuthFailure() && sessionEnded()) return RefreshHomeCatalogResult.SessionExpired
@@ -171,8 +162,12 @@ class RefreshHomeCatalogUseCase
         private suspend fun sessionEnded(): Boolean = getValidSessionUseCase.current() == null
 
         private suspend fun selectedLibraryId(): String? =
-            observeSelectedLibraryUseCase().first()?.id
-                ?: observeLibrariesUseCase().first().firstOrNull()?.id
+            libraryRepository.observeSelectedLibrary().first()?.id
+                ?: libraryRepository
+                    .observeLibraries()
+                    .first()
+                    .firstOrNull()
+                    ?.id
 
         private suspend fun isLibrarySyncDue(): Boolean {
             val libraryId = selectedLibraryId() ?: return true
@@ -188,12 +183,6 @@ class RefreshHomeCatalogUseCase
             } else {
                 RefreshHomeCatalogResult.Failure(fallbackError)
             }
-
-        private suspend fun refreshLibraries(session: LoginSession): DomainResult<LibraryListRefresh> =
-            refreshLibrariesUseCase(
-                baseUrl = session.baseUrl,
-                accessToken = session.accessToken,
-            )
 
         private fun DomainResult<*>.isAuthFailure(): Boolean =
             this is DomainResult.Failure && error == CatalogError.AUTH

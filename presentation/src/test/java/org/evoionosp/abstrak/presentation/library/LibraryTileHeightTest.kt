@@ -10,13 +10,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
-import org.evoionosp.abstrak.presentation.home.HomeUiState
 import org.evoionosp.abstrak.presentation.home.shelvesOf
 import org.evoionosp.abstrak.presentation.testing.assertDpEquals
 import org.evoionosp.abstrak.presentation.testing.cardText
 import org.evoionosp.abstrak.presentation.testing.textLayout
 import org.evoionosp.abstrak.presentation.ui.catalog.AudiobookGridCardDefaults
-import org.evoionosp.abstrak.presentation.ui.image.LocalAccessToken
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 import org.evoionosp.abstrak.presentation.ui.model.LibraryUiModel
 import org.evoionosp.abstrak.presentation.ui.state.ScreenState
@@ -102,7 +100,6 @@ class LibraryTileHeightTest {
     ) {
         composeRule.setContent {
             CompositionLocalProvider(
-                LocalAccessToken provides "",
                 LocalDensity provides Density(LocalDensity.current.density, fontScale = fontScale),
             ) {
                 LibraryScreen(
@@ -142,7 +139,7 @@ class LibraryTileHeightTest {
         )
 
         fun libraryOf(books: List<AudiobookUiModel>) =
-            HomeUiState(
+            LibraryUiState(
                 libraries = listOf(LibraryUiModel(id = "lib-1", name = "Shelf", isSelected = true)),
                 selectedLibraryId = "lib-1",
                 selectedLibraryName = "Shelf",

@@ -85,7 +85,7 @@ fun NavigationListItem(
 ) {
     AbstrakListItem(
         headline = headline,
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier.clickable(role = Role.Button, onClick = onClick),
         supporting = supporting,
         supportingMaxLines = supportingMaxLines,
         leading = leading,

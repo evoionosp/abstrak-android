@@ -5,7 +5,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import org.evoionosp.abstrak.presentation.ui.image.CoverArt
-import org.evoionosp.abstrak.presentation.ui.image.rememberAuthorizedImageRequest
+import org.evoionosp.abstrak.presentation.ui.image.rememberCoverImageRequest
 
 @Composable
 fun BookCover(
@@ -18,7 +18,7 @@ fun BookCover(
     colorFilter: ColorFilter? = null,
 ) {
     AsyncImage(
-        model = rememberAuthorizedImageRequest(CoverArt(url = coverUrl, title = title, author = author)),
+        model = rememberCoverImageRequest(CoverArt(url = coverUrl, title = title, author = author)),
         contentDescription = contentDescription,
         modifier = modifier,
         contentScale = contentScale,

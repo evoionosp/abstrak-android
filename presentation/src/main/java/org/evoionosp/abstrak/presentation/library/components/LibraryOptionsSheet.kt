@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.domain.catalog.model.LibrarySort
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.sheet.AbstrakBottomSheet
-import org.evoionosp.abstrak.presentation.ui.catalog.LibraryViewAction
+import org.evoionosp.abstrak.presentation.library.LibraryViewAction
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

@@ -185,15 +185,6 @@ interface TrackDownloadDao {
     ): Int
 
     @Query(
-        "UPDATE track_downloads SET status = 'FAILED', updatedAtMillis = :updatedAtMillis " +
-            "WHERE audiobookId = :audiobookId AND status IN ('QUEUED', 'DOWNLOADING')",
-    )
-    suspend fun failActive(
-        audiobookId: String,
-        updatedAtMillis: Long,
-    )
-
-    @Query(
         "DELETE FROM track_downloads WHERE audiobookId = :audiobookId AND trackIndex = :trackIndex " +
             "AND status != 'COMPLETED'",
     )

@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -36,7 +37,7 @@ fun ChapterRow(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clickable(enabled = enabled, onClick = onPlay)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onPlay)
                 .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {

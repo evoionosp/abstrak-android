@@ -89,6 +89,7 @@ internal fun HorizontalBookRow(
         items(
             items = audiobooks,
             key = { it.id },
+            contentType = { "book" },
         ) { audiobook ->
             AudiobookGridCard(
                 audiobook = audiobook,

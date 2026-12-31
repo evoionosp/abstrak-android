@@ -4,6 +4,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -27,8 +28,6 @@ import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.catalog.CatalogRefreshTracker
-import org.evoionosp.abstrak.domain.catalog.model.LibrarySort
-import org.evoionosp.abstrak.domain.catalog.model.LibraryView
 import org.evoionosp.abstrak.domain.catalog.usecase.ObserveHomeShelvesUseCase
 import org.evoionosp.abstrak.domain.catalog.usecase.RefreshHomeCatalogResult
 import org.evoionosp.abstrak.domain.catalog.usecase.RefreshHomeCatalogUseCase
@@ -57,14 +56,15 @@ import org.evoionosp.abstrak.playback.PlaybackState
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
 import org.evoionosp.abstrak.presentation.testing.CapturingTree
+import org.evoionosp.abstrak.presentation.ui.catalog.CatalogRefresher
 import org.evoionosp.abstrak.presentation.ui.catalog.HomeShelvesSnapshot
 import org.evoionosp.abstrak.presentation.ui.catalog.LibraryShelves
-import org.evoionosp.abstrak.presentation.ui.catalog.LibraryViewAction
 import org.evoionosp.abstrak.presentation.ui.localnetwork.LocalNetworkPrompt
 import org.evoionosp.abstrak.presentation.ui.message.ShownErrors
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarController
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 import org.evoionosp.abstrak.presentation.ui.message.UiText
+import org.evoionosp.abstrak.presentation.ui.model.toUiModel
 import org.evoionosp.abstrak.presentation.ui.settings.AppSettingsSnapshot
 import org.evoionosp.abstrak.presentation.ui.state.ScreenState
 import org.evoionosp.abstrak.presentation.ui.stats.ListeningSnapshot
@@ -92,6 +92,7 @@ class HomeViewModelTest {
     private val viewSettings = FakeAppSettingsStore()
     private val connectivity = FakeConnectivityObserver(initiallyConnected = true)
     private var clock = WallClock { NOON }
+    private val playbackConnection = mockk<PlaybackConnection>(relaxUnitFun = true)
 
     @Before
     fun setUp() {
@@ -422,36 +423,6 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `the library's options are saved, show in the state, and arrange the books`() {
-        audiobooks.setAudiobooks("lib-1", listOf(book("dune"), book("emma")))
-        audiobooks.setSyncStatus("lib-1", synced)
-        audiobooks.deviceProgress.value = mapOf("dune" to PlaybackProgress(3_600.0, 3_600.0, isFinished = true))
-        val viewModel = homeViewModel(settings = viewSettings)
-        assertFalse(viewModel.uiState.value.isHidingFinished)
-        viewModel.changeLibraryView(LibraryViewAction.ShowAsList(true))
-        viewModel.changeLibraryView(LibraryViewAction.GroupBySeries(true))
-        viewModel.changeLibraryView(LibraryViewAction.SortBy(LibrarySort.By.AUTHOR))
-        viewModel.changeLibraryView(LibraryViewAction.SortBy(LibrarySort.By.AUTHOR))
-        viewModel.changeLibraryView(LibraryViewAction.HideFinished(true))
-        val view = LibraryView(true, "lib-1", true, LibrarySort(LibrarySort.By.AUTHOR, isDescending = true))
-        assertEquals(view, viewModel.uiState.value.libraryView)
-        assertEquals(view, viewSettings.state.value.libraryView)
-        assertTrue(viewModel.uiState.value.isHidingFinished)
-        val shelves = viewModel.uiState.value.shelves()
-        assertEquals(listOf("emma"), shelves.audiobooks.flatMap { it.books }.map { it.id })
-        // the stats still speak of every book
-        assertEquals(listOf(2, 2, 2.0), listOf(shelves.bookCount, shelves.authorCount, shelves.durationHours))
-        viewModel.changeLibraryView(LibraryViewAction.HideFinished(false))
-        assertEquals(
-            2,
-            viewModel.uiState.value
-                .shelves()
-                .audiobooks
-                .sumOf { it.books.size },
-        )
-    }
-
-    @Test
     fun `offline mode shows in the state as it's turned on`() =
         runTest(unconfined) {
             useBackgroundSnapshots()
@@ -482,10 +453,33 @@ class HomeViewModelTest {
         libraries: LibraryRepository = this.libraries,
         audiobookRepository: AudiobookRepository = audiobooks,
     ) = HomeShelvesSnapshot(
-        ObserveHomeShelvesUseCase(sessions, libraries, audiobookRepository, connectivity, CatalogRefreshTracker(), viewSettings, clock),
+        ObserveHomeShelvesUseCase(
+            sessions,
+            libraries,
+            audiobookRepository,
+            audiobooks,
+            connectivity,
+            CatalogRefreshTracker(),
+            viewSettings,
+            clock,
+        ),
         snapshotScope,
         unconfined,
     )
+
+    @Test
+    fun `a book played from Home is loaded at the listener's place, and plays on if the player has it`() {
+        val playback = MutableStateFlow(PlaybackState())
+        val viewModel = homeViewModel(playback = playback)
+        val dune = book("dune").copy(progressSeconds = 120.0)
+        viewModel.playAudiobook(dune.toUiModel())
+        verify(exactly = 1) { playbackConnection.playAudiobook(match { it.id == "dune" && it.progressSeconds == 120.0 }) }
+        verify(exactly = 0) { playbackConnection.play() }
+        playback.value = PlaybackState(audiobook = dune)
+        viewModel.playAudiobook(dune.toUiModel())
+        verify(exactly = 1) { playbackConnection.play() }
+        verify(exactly = 1) { playbackConnection.playAudiobook(any()) }
+    }
 
     private fun homeViewModel(
         snackbar: SnackbarController = SnackbarController(),
@@ -495,23 +489,26 @@ class HomeViewModelTest {
         snapshot: HomeShelvesSnapshot = snapshot(),
         settingsSnapshot: AppSettingsSnapshot = AppSettingsSnapshot(settings, CoroutineScope(SupervisorJob() + unconfined)),
         listeningSnapshot: ListeningSnapshot = ListeningSnapshot(listening, snapshotScope),
+        playback: MutableStateFlow<PlaybackState> = MutableStateFlow(PlaybackState()),
     ): HomeViewModel {
         val observeSession = mockk<ObserveSessionUseCase>()
         every { observeSession() } returns sessions.session
-        val playbackConnection = mockk<PlaybackConnection>(relaxUnitFun = true)
-        every { playbackConnection.playbackState } returns MutableStateFlow(PlaybackState())
+        every { playbackConnection.playbackState } returns playback
         return HomeViewModel(
-            observeSessionUseCase = observeSession,
+            observeSession = observeSession,
             homeShelves = snapshot,
             listening = listeningSnapshot,
-            refreshHomeCatalogUseCase = refresh,
-            refreshListeningStatsUseCase = testRefreshListeningStatsUseCase(sessions, listening, clock),
-            selectLibraryUseCase = selectLibrary,
-            appSettingsStore = settings,
             settingsSnapshot = settingsSnapshot,
+            catalogRefresher =
+                CatalogRefresher(
+                    refreshCatalog = refresh,
+                    refreshListeningStats = testRefreshListeningStatsUseCase(sessions, listening, clock),
+                    selectLibrary = selectLibrary,
+                    settingsSnapshot = settingsSnapshot,
+                    snackbar = snackbar,
+                    localNetworkPrompt = LocalNetworkPrompt(snackbar, FakeLocalNetworkAccess()),
+                ),
             playbackConnection = playbackConnection,
-            snackbar = snackbar,
-            localNetworkPrompt = LocalNetworkPrompt(snackbar, FakeLocalNetworkAccess()),
         )
     }
 

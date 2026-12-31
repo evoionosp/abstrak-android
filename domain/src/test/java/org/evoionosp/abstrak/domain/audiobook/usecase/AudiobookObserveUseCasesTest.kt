@@ -2,8 +2,6 @@ package org.evoionosp.abstrak.domain.audiobook.usecase
 import app.cash.turbine.test
 import kotlinx.coroutines.test.runTest
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
-import org.evoionosp.abstrak.domain.library.model.CatalogError
-import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.testAudiobook
 import org.evoionosp.abstrak.domain.testing.testDetail
@@ -31,24 +29,5 @@ class AudiobookObserveUseCasesTest {
                 assertEquals(testAudiobook(id = "book-2"), awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }
-        }
-
-    @Test
-    fun `refresh use cases delegate results to the repository`() =
-        runTest {
-            val repository =
-                FakeAudiobookRepository(
-                    refreshDetailResult = DomainResult.Failure(CatalogError.NOT_FOUND),
-                    refreshProgressResult = DomainResult.Failure(CatalogError.NETWORK),
-                )
-            assertEquals(
-                DomainResult.Failure(CatalogError.NOT_FOUND),
-                RefreshAudiobookDetailUseCase(repository)("https://example.com", "token", "lib-1", "book-1"),
-            )
-            assertEquals(
-                DomainResult.Failure(CatalogError.NETWORK),
-                RefreshProgressUseCase(repository)("https://example.com", "token"),
-            )
-            assertEquals(1, repository.progressRefreshes)
         }
 }

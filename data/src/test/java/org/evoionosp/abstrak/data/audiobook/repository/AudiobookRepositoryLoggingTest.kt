@@ -39,6 +39,7 @@ class AudiobookRepositoryLoggingTest {
     private val logged = CapturingTree()
     private lateinit var database: AbstrakDatabase
     private lateinit var repository: AudiobookRepositoryImpl
+    private lateinit var progress: ProgressRepositoryImpl
 
     @Before
     fun setUp() {
@@ -50,8 +51,19 @@ class AudiobookRepositoryLoggingTest {
                 audiobookDao = database.audiobookDao(),
                 audiobookDetailDao = database.audiobookDetailDao(),
                 bookProgressDao = database.bookProgressDao(),
-                pendingProgressDao = database.pendingProgressDao(),
                 syncStateDao = database.librarySyncStateDao(),
+                serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
+                connectivityObserver = connectivity,
+                ioDispatcher = testDispatcher,
+                sessionOwnership = SessionOwnership { true },
+                clock = WallClock { 0L },
+                serverReachability = ServerReachability { false },
+            )
+        progress =
+            ProgressRepositoryImpl(
+                database = database,
+                bookProgressDao = database.bookProgressDao(),
+                pendingProgressDao = database.pendingProgressDao(),
                 serviceFactory = AudiobookshelfLibraryServiceFactory(testManagedClients()),
                 connectivityObserver = connectivity,
                 ioDispatcher = testDispatcher,
@@ -158,7 +170,7 @@ class AudiobookRepositoryLoggingTest {
         )
 
     private suspend fun saveProgress(baseUrl: String) =
-        repository.saveProgress(
+        progress.saveProgress(
             baseUrl = baseUrl,
             accessToken = "token",
             audiobookId = "li_1",

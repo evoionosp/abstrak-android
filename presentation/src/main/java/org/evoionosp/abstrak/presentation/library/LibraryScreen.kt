@@ -35,9 +35,6 @@ import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.header.SectionHeader
 import org.evoionosp.abstrak.presentation.designsystem.component.state.EmptyState
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakSpacing
-import org.evoionosp.abstrak.presentation.home.CatalogEffects
-import org.evoionosp.abstrak.presentation.home.HomeUiState
-import org.evoionosp.abstrak.presentation.home.HomeViewModel
 import org.evoionosp.abstrak.presentation.library.components.LibraryOptionsSheet
 import org.evoionosp.abstrak.presentation.library.components.LibraryPicker
 import org.evoionosp.abstrak.presentation.library.components.LibraryStats
@@ -52,11 +49,12 @@ import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.catalog.CatalogEmptyState
 import org.evoionosp.abstrak.presentation.ui.catalog.LibraryNotSynced
 import org.evoionosp.abstrak.presentation.ui.catalog.LibraryShelves
-import org.evoionosp.abstrak.presentation.ui.catalog.LibraryViewAction
 import org.evoionosp.abstrak.presentation.ui.catalog.LocalCatalogAvailability
 import org.evoionosp.abstrak.presentation.ui.catalog.RootHeader
 import org.evoionosp.abstrak.presentation.ui.catalog.RootScreenSurface
 import org.evoionosp.abstrak.presentation.ui.catalog.rememberCatalogBookClick
+import org.evoionosp.abstrak.presentation.ui.event.ForegroundRefreshEffect
+import org.evoionosp.abstrak.presentation.ui.event.ObserveAsEvents
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
 import org.evoionosp.abstrak.presentation.ui.state.ScreenState
 import org.evoionosp.abstrak.presentation.ui.sync.librarySyncStatusModel
@@ -75,10 +73,11 @@ fun LibraryRoute(
     onOpenAudiobook: (AudiobookUiModel) -> Unit,
     bottomBarPadding: Dp,
     modifier: Modifier = Modifier,
-    viewModel: HomeViewModel = hiltViewModel(),
+    viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    CatalogEffects(viewModel = viewModel, onSessionExpired = onSessionExpired)
+    ForegroundRefreshEffect(onForeground = viewModel::refreshSilently)
+    ObserveAsEvents(viewModel.sessionExpired) { onSessionExpired() }
     LibraryScreen(
         state = state,
         bottomBarPadding = bottomBarPadding,
@@ -95,7 +94,7 @@ fun LibraryRoute(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LibraryScreen(
-    state: HomeUiState,
+    state: LibraryUiState,
     bottomBarPadding: Dp,
     nowMillis: Long,
     onRefresh: () -> Unit,

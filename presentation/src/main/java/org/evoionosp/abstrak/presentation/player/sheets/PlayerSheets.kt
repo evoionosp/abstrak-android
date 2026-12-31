@@ -23,6 +23,7 @@ internal fun PlayerSheets(
     persistedSleepMinutes: Int,
     onAction: (PlayerAction) -> Unit,
     onDismiss: () -> Unit,
+    chapterSnackbar: SnackbarHostState = remember { SnackbarHostState() },
     bookmarkSnackbar: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     when (openSheet) {
@@ -51,6 +52,7 @@ internal fun PlayerSheets(
                 onChapterClick = { chapter -> bookId?.let { onAction(PlayerAction.PlayChapter(it, chapter)) } },
                 onDownloadAction = { action -> bookId?.let { onAction(PlayerAction.ChapterDownload(it, action)) } },
                 onDismiss = onDismiss,
+                snackbarHostState = chapterSnackbar,
             )
         }
 

@@ -91,13 +91,6 @@ class CrashRecorder internal constructor(
                 ).map { (file, _) -> file }
 
         /** What the records say, newest first. */
-        internal fun recordedCrashes(directory: File): List<String> =
-            records(directory).reversed().mapNotNull { file ->
-                try {
-                    file.readText()
-                } catch (_: Exception) {
-                    null
-                }
-            }
+        internal fun recordedCrashes(directory: File): List<String> = readRecords(records(directory).reversed())
     }
 }

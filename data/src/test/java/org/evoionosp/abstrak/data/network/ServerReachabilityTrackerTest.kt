@@ -8,6 +8,7 @@ import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLHandshakeException
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -38,7 +39,7 @@ class ServerReachabilityTrackerTest {
 
     private val connectivity = FakeConnectivityObserver()
     private var now = 1_000L
-    private val tracker = ServerReachabilityTracker(connectivity, Dispatchers.Unconfined) { now }
+    private val tracker = ServerReachabilityTracker(connectivity, CoroutineScope(Dispatchers.Unconfined)) { now }
     private val client =
         OkHttpClient
             .Builder()
@@ -142,7 +143,10 @@ class ServerReachabilityTrackerTest {
 
     /** A tracker on the test's clock, so its minute out of reach runs out as the test's time moves on. */
     private fun TestScope.timedTracker() =
-        ServerReachabilityTracker(connectivity, UnconfinedTestDispatcher(testScheduler)) { 1_000L + testScheduler.currentTime }
+        ServerReachabilityTracker(connectivity, CoroutineScope(UnconfinedTestDispatcher(testScheduler))) {
+            1_000L +
+                testScheduler.currentTime
+        }
 
     private fun TestScope.listen(tracker: ServerReachabilityTracker): Heard {
         val heard = Heard()

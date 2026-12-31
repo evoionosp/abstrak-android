@@ -3,6 +3,7 @@ import org.evoionosp.abstrak.data.bookmark.remote.dto.BookmarkDto
 import org.evoionosp.abstrak.data.bookmark.remote.dto.BookmarkRequestDto
 import org.evoionosp.abstrak.data.bookmark.remote.dto.MeBookmarksDto
 import org.evoionosp.abstrak.data.library.remote.dto.LibrariesResponseDto
+import org.evoionosp.abstrak.data.library.remote.dto.LibraryItemDto
 import org.evoionosp.abstrak.data.library.remote.dto.LibraryItemsResponseDto
 import org.evoionosp.abstrak.data.library.remote.dto.MeProgressDto
 import org.evoionosp.abstrak.data.library.remote.dto.MediaProgressDto
@@ -43,7 +44,7 @@ interface AudiobookshelfLibraryApiService {
         @Header("Authorization") authorization: String,
         @Path("itemId") itemId: String,
         @Query("expanded") expanded: Int = 1,
-    ): org.evoionosp.abstrak.data.library.remote.dto.LibraryItemDto
+    ): LibraryItemDto
 
     @GET("api/me/progress/{itemId}")
     suspend fun mediaProgress(

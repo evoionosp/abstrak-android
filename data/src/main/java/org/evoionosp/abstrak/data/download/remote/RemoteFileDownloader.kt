@@ -18,7 +18,9 @@ import okhttp3.Call
 import okhttp3.Request
 import okhttp3.Response
 import org.evoionosp.abstrak.data.diagnostics.causeClasses
+import org.evoionosp.abstrak.data.network.AUTHORIZATION_HEADER
 import org.evoionosp.abstrak.data.network.LocalNetworkAccessException
+import org.evoionosp.abstrak.data.network.bearer
 import timber.log.Timber
 
 sealed interface DownloadOutcome {
@@ -61,6 +63,7 @@ class RemoteFileDownloader
         @Named("downloadHttpClient") private val httpClient: Call.Factory,
         @Named("io") private val ioDispatcher: CoroutineDispatcher,
     ) {
+        /** Continues what [destFile] has of the file, or starts over when the server's file isn't the same any more. */
         suspend fun download(
             url: String,
             destFile: File,
@@ -71,41 +74,35 @@ class RemoteFileDownloader
         ): DownloadOutcome =
             withContext(ioDispatcher) {
                 destFile.parentFile?.mkdirs()
-                val existingLength = destFile.takeIf { it.exists() }?.length() ?: 0L
-                val first =
-                    fetch(
-                        url = url,
-                        destFile = destFile,
-                        accessToken = accessToken,
-                        resumeFrom = existingLength,
-                        resumeValidators = resumeValidators,
-                        onProgress = onProgress,
-                        onHeaders = onHeaders,
-                    )
-                if (first != null) return@withContext first
-                fetch(
-                    url = url,
-                    destFile = destFile,
-                    accessToken = accessToken,
-                    resumeFrom = 0L,
-                    resumeValidators = null,
-                    onProgress = onProgress,
-                    onHeaders = onHeaders,
-                ) ?: DownloadOutcome.Failed(DownloadError.Network)
+                val target = Target(url, destFile, accessToken, onProgress, onHeaders)
+                val partialLength = destFile.takeIf { it.exists() }?.length() ?: 0L
+                fetch(target, Partial(partialLength, resumeValidators))
+                    ?: fetch(target, Partial(length = 0L, validators = null))
+                    ?: DownloadOutcome.Failed(DownloadError.Network)
             }
 
+        private class Target(
+            val url: String,
+            val file: File,
+            val accessToken: String,
+            val onProgress: suspend (bytesDownloaded: Long, totalBytes: Long?) -> Unit,
+            val onHeaders: suspend (etag: String?, lastModified: String?) -> Unit,
+        )
+
+        /** What's on the device of the file already, with what the server called that version. */
+        private class Partial(
+            val length: Long,
+            val validators: ResumeValidators?,
+        )
+
+        /** One request for what's missing after [partial]; null when that can't be continued. */
         private suspend fun fetch(
-            url: String,
-            destFile: File,
-            accessToken: String,
-            resumeFrom: Long,
-            resumeValidators: ResumeValidators?,
-            onProgress: suspend (bytesDownloaded: Long, totalBytes: Long?) -> Unit,
-            onHeaders: suspend (etag: String?, lastModified: String?) -> Unit,
+            target: Target,
+            partial: Partial,
         ): DownloadOutcome? {
             val request =
                 try {
-                    buildRequest(url, accessToken, resumeFrom, resumeValidators)
+                    buildRequest(target, partial)
                 } catch (exception: IllegalArgumentException) {
                     currentCoroutineContext().ensureActive()
                     Timber.e("A download's request can't be built (%s)", exception.causeClasses())
@@ -125,93 +122,108 @@ class RemoteFileDownloader
                     Timber.d("A download failed to connect (%s)", exception.causeClasses())
                     return DownloadOutcome.Failed(DownloadError.Network)
                 }
-            return response.use { answered ->
-                coroutineScope {
-                    val watchdog =
-                        launch(start = CoroutineStart.UNDISPATCHED) {
-                            try {
-                                awaitCancellation()
-                            } finally {
-                                runCatching { call.cancel() }
-                            }
-                        }
-                    try {
-                        if (answered.code == RANGE_NOT_SATISFIABLE && resumeFrom > 0) {
-                            return@coroutineScope if (answered.rangeCompleteSize() == resumeFrom &&
-                                matchesIfRange(resumeValidators, answered)
-                            ) {
-                                onProgress(resumeFrom, resumeFrom)
-                                DownloadOutcome.Success(resumeFrom, resumeFrom, resumed = true)
-                            } else {
-                                null
-                            }
-                        }
-                        if (!answered.isSuccessful) {
-                            return@coroutineScope DownloadOutcome.Failed(answered.toError())
-                        }
-                        val partial = answered.code == PARTIAL_CONTENT
-                        if (partial && answered.rangeStart() != resumeFrom) {
-                            return@coroutineScope null
-                        }
-                        val resuming = partial && resumeFrom > 0
-                        // A server ignoring If-Range would splice two versions of a changed file: start over instead.
-                        if (resuming && contradicts(resumeValidators, answered)) {
-                            return@coroutineScope null
-                        }
-                        if (!resuming && !discardPartial(destFile)) {
-                            return@coroutineScope DownloadOutcome.Failed(DownloadError.Storage)
-                        }
-                        if (resuming) {
-                            onHeaders(resumeValidators?.etag, resumeValidators?.lastModified)
-                        } else {
-                            onHeaders(answered.header(ETAG_HEADER), answered.header(LAST_MODIFIED_HEADER))
-                        }
-                        val startOffset = if (resuming) resumeFrom else 0L
-                        val total = answered.totalBytes(startOffset)
-                        var written = startOffset
-                        var lastEmitMillis = 0L
-                        toStorage { FileOutputStream(destFile, resuming).buffered() }.use { sink ->
-                            answered.body.byteStream().use { source ->
-                                val buffer = ByteArray(BUFFER_SIZE)
-                                while (true) {
-                                    currentCoroutineContext().ensureActive()
-                                    val read = source.read(buffer)
-                                    if (read == -1) break
-                                    toStorage { sink.write(buffer, 0, read) }
-                                    written += read
-                                    val now = System.currentTimeMillis()
-                                    if (now - lastEmitMillis >= PROGRESS_THROTTLE_MILLIS) {
-                                        lastEmitMillis = now
-                                        onProgress(written, total)
-                                    }
-                                }
-                            }
-                            toStorage { sink.flush() }
-                        }
-                        onProgress(written, total)
-                        if (destFile.length() != written) {
-                            destFile.delete()
-                            return@coroutineScope DownloadOutcome.Failed(DownloadError.Network)
-                        }
-                        if (total != null && written != total) {
-                            return@coroutineScope DownloadOutcome.Failed(DownloadError.Network)
-                        }
-                        return@coroutineScope DownloadOutcome.Success(written, total, resumed = resuming)
-                    } catch (exception: CancellationException) {
-                        throw exception
-                    } catch (exception: StorageWriteException) {
-                        currentCoroutineContext().ensureActive()
-                        Timber.w("A download couldn't be written to storage (%s)", exception.causeClasses())
-                        return@coroutineScope DownloadOutcome.Failed(DownloadError.Storage)
-                    } catch (exception: IOException) {
-                        currentCoroutineContext().ensureActive()
-                        Timber.d("A download was cut off (%s)", exception.causeClasses())
-                        return@coroutineScope DownloadOutcome.Failed(DownloadError.Network)
-                    } finally {
-                        watchdog.cancel()
-                    }
+            return response.use {
+                try {
+                    cancellingWithCaller(call) { receive(target, partial, response) }
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: StorageWriteException) {
+                    currentCoroutineContext().ensureActive()
+                    Timber.w("A download couldn't be written to storage (%s)", exception.causeClasses())
+                    DownloadOutcome.Failed(DownloadError.Storage)
+                } catch (exception: IOException) {
+                    currentCoroutineContext().ensureActive()
+                    Timber.d("A download was cut off (%s)", exception.causeClasses())
+                    DownloadOutcome.Failed(DownloadError.Network)
                 }
             }
+        }
+
+        /** Runs [block], whose reads of [call]'s body block, so that a cancelled caller ends them. */
+        private suspend fun <T> cancellingWithCaller(
+            call: Call,
+            block: suspend () -> T,
+        ): T =
+            coroutineScope {
+                val watchdog =
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            runCatching { call.cancel() }
+                        }
+                    }
+                try {
+                    block()
+                } finally {
+                    watchdog.cancel()
+                }
+            }
+
+        private suspend fun receive(
+            target: Target,
+            partial: Partial,
+            response: Response,
+        ): DownloadOutcome? {
+            if (response.code == RANGE_NOT_SATISFIABLE && partial.length > 0) {
+                val isComplete =
+                    response.rangeCompleteSize() == partial.length && matchesIfRange(partial.validators, response)
+                if (!isComplete) return null
+                target.onProgress(partial.length, partial.length)
+                return DownloadOutcome.Success(partial.length, partial.length, resumed = true)
+            }
+            if (!response.isSuccessful) return DownloadOutcome.Failed(response.toError())
+            val isRange = response.code == PARTIAL_CONTENT
+            if (isRange && response.rangeStart() != partial.length) return null
+            val resuming = isRange && partial.length > 0
+            // A server ignoring If-Range would splice two versions of a changed file: start over instead.
+            if (resuming && contradicts(partial.validators, response)) return null
+            if (!resuming && !discardPartial(target.file)) return DownloadOutcome.Failed(DownloadError.Storage)
+            if (resuming) {
+                target.onHeaders(partial.validators?.etag, partial.validators?.lastModified)
+            } else {
+                target.onHeaders(response.header(ETAG_HEADER), response.header(LAST_MODIFIED_HEADER))
+            }
+            val startOffset = if (resuming) partial.length else 0L
+            val total = response.totalBytes(startOffset)
+            val written = copyBody(target, response, startOffset, total)
+            if (target.file.length() != written) {
+                target.file.delete()
+                return DownloadOutcome.Failed(DownloadError.Network)
+            }
+            if (total != null && written != total) return DownloadOutcome.Failed(DownloadError.Network)
+            return DownloadOutcome.Success(written, total, resumed = resuming)
+        }
+
+        /** Writes the body to the file after its first [startOffset] bytes, and returns how long that makes it. */
+        private suspend fun copyBody(
+            target: Target,
+            response: Response,
+            startOffset: Long,
+            total: Long?,
+        ): Long {
+            var written = startOffset
+            var lastEmitMillis = 0L
+            toStorage { FileOutputStream(target.file, startOffset > 0).buffered() }.use { sink ->
+                response.body.byteStream().use { source ->
+                    val buffer = ByteArray(BUFFER_SIZE)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val read = source.read(buffer)
+                        if (read == -1) break
+                        toStorage { sink.write(buffer, 0, read) }
+                        written += read
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmitMillis >= PROGRESS_THROTTLE_MILLIS) {
+                            lastEmitMillis = now
+                            target.onProgress(written, total)
+                        }
+                    }
+                }
+                toStorage { sink.flush() }
+            }
+            target.onProgress(written, total)
+            return written
         }
 
         private fun discardPartial(file: File): Boolean {
@@ -221,20 +233,18 @@ class RemoteFileDownloader
         }
 
         private fun buildRequest(
-            url: String,
-            accessToken: String,
-            resumeFrom: Long,
-            resumeValidators: ResumeValidators?,
+            target: Target,
+            partial: Partial,
         ): Request =
             Request
                 .Builder()
-                .url(url)
-                .header(AUTHORIZATION_HEADER, "$BEARER_PREFIX$accessToken")
+                .url(target.url)
+                .header(AUTHORIZATION_HEADER, bearer(target.accessToken))
                 .header(ACCEPT_ENCODING_HEADER, IDENTITY_ENCODING)
                 .apply {
-                    if (resumeFrom > 0) {
-                        header(RANGE_HEADER, "bytes=$resumeFrom-")
-                        ifRangeValue(resumeValidators)?.let { header(IF_RANGE_HEADER, it) }
+                    if (partial.length > 0) {
+                        header(RANGE_HEADER, "bytes=${partial.length}-")
+                        ifRangeValue(partial.validators)?.let { header(IF_RANGE_HEADER, it) }
                     }
                 }.get()
                 .build()
@@ -275,8 +285,7 @@ class RemoteFileDownloader
             suspendCancellableCoroutine { continuation ->
                 continuation.invokeOnCancellation { call.cancel() }
                 try {
-                    val response = call.execute()
-                    continuation.resume(response) { _ -> response.close() }
+                    continuation.resume(call.execute()) { _, response, _ -> response.close() }
                 } catch (exception: Exception) {
                     if (!continuation.isCompleted) continuation.resumeWith(Result.failure(exception))
                 }
@@ -324,8 +333,6 @@ class RemoteFileDownloader
                 ?.takeIf { it >= 0 }
 
         private companion object {
-            const val AUTHORIZATION_HEADER = "Authorization"
-            const val BEARER_PREFIX = "Bearer "
             const val RANGE_HEADER = "Range"
             const val IF_RANGE_HEADER = "If-Range"
             const val ETAG_HEADER = "ETag"

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -24,7 +25,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshProgressUseCase
 import org.evoionosp.abstrak.domain.auth.SessionRefreshCoordinator
 import org.evoionosp.abstrak.domain.auth.model.LoginData
 import org.evoionosp.abstrak.domain.auth.model.LoginResult
@@ -42,9 +42,6 @@ import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.library.model.LibraryListRefresh
 import org.evoionosp.abstrak.domain.library.model.SyncStatus
 import org.evoionosp.abstrak.domain.library.repository.LibraryRepository
-import org.evoionosp.abstrak.domain.library.usecase.ObserveLibrariesUseCase
-import org.evoionosp.abstrak.domain.library.usecase.ObserveSelectedLibraryUseCase
-import org.evoionosp.abstrak.domain.library.usecase.RefreshLibrariesUseCase
 import org.evoionosp.abstrak.domain.library.usecase.SyncLibraryBooksUseCase
 import org.evoionosp.abstrak.domain.server.AskedByUser
 import org.evoionosp.abstrak.domain.server.ServerReachability
@@ -137,7 +134,7 @@ class SplashViewModelTest {
             val viewModel = startup(FakeSessionStore(session), cachedLibrary())
             viewModel.onThemeLoaded()
             advanceTimeBy(1)
-            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
             assertTrue(snapshot.shelves.value?.content is ScreenState.Content)
         }
 
@@ -149,7 +146,7 @@ class SplashViewModelTest {
             advanceTimeBy(STARTUP_BUDGET_MILLIS - 1)
             assertEquals(StartupState.Starting, viewModel.uiState.value.startup)
             advanceTimeBy(2)
-            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
         }
 
     @Test
@@ -162,7 +159,7 @@ class SplashViewModelTest {
             advanceTimeBy(STARTUP_BUDGET_MILLIS - 1)
             assertEquals(StartupState.Starting, viewModel.uiState.value.startup)
             advanceTimeBy(2)
-            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
         }
 
     @Test
@@ -183,7 +180,7 @@ class SplashViewModelTest {
             assertEquals(StartupState.Starting, viewModel.uiState.value.startup)
             read.complete(Unit)
             runCurrent()
-            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
             listening =
                 object : ListeningStatsRepository by device {
                     override fun observeHistory() = flow<ListeningHistory?> { awaitCancellation() }
@@ -193,7 +190,7 @@ class SplashViewModelTest {
             advanceTimeBy(STARTUP_BUDGET_MILLIS - 1)
             assertEquals(StartupState.Starting, slow.uiState.value.startup)
             advanceTimeBy(2)
-            assertEquals(StartupState.Ready(session), slow.uiState.value.startup)
+            assertEquals(StartupState.Ready, slow.uiState.value.startup)
         }
 
     @Test
@@ -209,7 +206,7 @@ class SplashViewModelTest {
             assertEquals(StartupState.Starting, viewModel.uiState.value.startup)
             restored.complete(Unit)
             runCurrent()
-            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
         }
 
     @Test
@@ -221,7 +218,7 @@ class SplashViewModelTest {
             advanceTimeBy(STARTUP_BUDGET_MILLIS - 1)
             assertEquals(StartupState.Starting, viewModel.uiState.value.startup)
             advanceTimeBy(2)
-            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
         }
 
     @Test
@@ -242,7 +239,7 @@ class SplashViewModelTest {
             assertEquals(StartupState.Starting, viewModel.uiState.value.startup)
             nowPlaying.onStateLoaded("dune")
             runCurrent()
-            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
         }
 
     @Test
@@ -256,7 +253,7 @@ class SplashViewModelTest {
             advanceTimeBy(STARTUP_BUDGET_MILLIS - 1)
             assertEquals(StartupState.Starting, viewModel.uiState.value.startup)
             advanceTimeBy(2)
-            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
         }
 
     @Test
@@ -270,7 +267,7 @@ class SplashViewModelTest {
             val viewModel = startup(sessions, cachedLibrary(), auth = auth)
             viewModel.onThemeLoaded()
             advanceTimeBy(200)
-            assertEquals(StartupState.Ready(expired), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
             assertTrue(snapshot.shelves.value?.content is ScreenState.Content)
             assertEquals(0, auth.refreshCalls)
         }
@@ -284,7 +281,7 @@ class SplashViewModelTest {
             advanceTimeBy(STARTUP_BUDGET_MILLIS - 1)
             assertEquals(StartupState.Starting, viewModel.uiState.value.startup)
             advanceTimeBy(2)
-            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
             assertEquals(null, snapshot.shelves.value)
         }
 
@@ -295,11 +292,11 @@ class SplashViewModelTest {
             val viewModel = startup(FakeSessionStore(session), cachedLibrary())
             viewModel.onThemeLoaded()
             advanceTimeBy(1)
-            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
             assertEquals(ScreenState.Loading, snapshot.shelves.value?.content)
             connectivity.setConnected(false)
             runCurrent()
-            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
             assertEquals(ScreenState.Error(CatalogError.CONNECTIVITY_UNAVAILABLE), snapshot.shelves.value?.content)
         }
 
@@ -312,7 +309,7 @@ class SplashViewModelTest {
             viewModel.onThemeLoaded()
             advanceTimeBy(1)
             assertEquals(
-                StartupState.CatalogLoadError(session, CatalogError.CONNECTIVITY_UNAVAILABLE),
+                StartupState.CatalogLoadError(CatalogError.CONNECTIVITY_UNAVAILABLE),
                 viewModel.uiState.value.startup,
             )
         }
@@ -330,10 +327,10 @@ class SplashViewModelTest {
                 viewModel.onThemeLoaded()
                 advanceTimeBy(1)
                 // the first load runs in the background meanwhile; Home waits for it as Loading
-                assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+                assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
                 refresh(sessions, libraries)(force = false)
                 runCurrent()
-                assertEquals(StartupState.CatalogLoadError(session, CatalogError.NETWORK), viewModel.uiState.value.startup)
+                assertEquals(StartupState.CatalogLoadError(CatalogError.NETWORK), viewModel.uiState.value.startup)
                 assertEquals(listOf("Showed error NETWORK on Startup"), logged.entries.map { it.message })
             } finally {
                 Timber.uproot(logged)
@@ -350,7 +347,7 @@ class SplashViewModelTest {
             viewModel.onThemeLoaded()
             refresh(sessions, libraries)(force = false)
             advanceUntilIdle()
-            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
             assertEquals(ScreenState.Empty, snapshot.shelves.value?.content)
         }
 
@@ -374,7 +371,7 @@ class SplashViewModelTest {
             libraries.inner.librariesFlow.value = listOf(main)
             libraries.answer?.complete(Unit)
             advanceUntilIdle()
-            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
         }
 
     @Test
@@ -423,7 +420,7 @@ class SplashViewModelTest {
             assertTrue(asked)
             assertFalse(settings.state.value.useOfflineMode)
             assertFalse(viewModel.uiState.value.isOfflineMode)
-            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
         }
 
     @Test
@@ -497,17 +494,21 @@ class SplashViewModelTest {
         }
 
     @Test
-    fun `a refreshed token keeps Home, with the new session`() =
+    fun `a refreshed token keeps Home, without waiting for its shelves or the last book again`() =
         runTest(dispatcher) {
             val session = session()
             val sessions = FakeSessionStore(session)
-            val viewModel = startup(sessions, cachedLibrary())
+            val restores = mutableListOf<String>()
+            val viewModel = startup(sessions, cachedLibrary(), lastBook = LastBookRestore { restores += it })
+            val states = mutableListOf<StartupState>()
+            backgroundScope.launch { viewModel.uiState.collect { states += it.startup } }
             viewModel.onThemeLoaded()
             advanceTimeBy(1)
-            val refreshed = session.copy(accessToken = "token-2")
-            sessions.saveSession(refreshed)
+            sessions.saveSession(session.copy(accessToken = "token-2"))
             runCurrent()
-            assertEquals(StartupState.Ready(refreshed), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
+            assertEquals(listOf(StartupState.Starting, StartupState.Ready), states.distinct())
+            assertEquals(listOf(session.signInKey), restores)
         }
 
     @Test
@@ -521,7 +522,7 @@ class SplashViewModelTest {
             val session = session()
             sessions.saveSession(session)
             advanceTimeBy(1)
-            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
             assertEquals(session.signInKey, snapshot.shelves.value?.signInKey)
         }
 
@@ -547,7 +548,7 @@ class SplashViewModelTest {
             assertEquals(StartupState.SignedOut, viewModel.uiState.value.startup)
             restoredFor.value = "sign-in-2"
             runCurrent()
-            assertEquals(StartupState.Ready(session), viewModel.uiState.value.startup)
+            assertEquals(StartupState.Ready, viewModel.uiState.value.startup)
         }
 
     @Test
@@ -592,7 +593,16 @@ class SplashViewModelTest {
         val device = UnconfinedTestDispatcher(testScheduler)
         snapshot =
             HomeShelvesSnapshot(
-                ObserveHomeShelvesUseCase(sessions, libraries, audiobooks, connectivity, tracker, settings, WallClock.System),
+                ObserveHomeShelvesUseCase(
+                    sessions,
+                    libraries,
+                    audiobooks,
+                    audiobooks,
+                    connectivity,
+                    tracker,
+                    settings,
+                    WallClock.System,
+                ),
                 CoroutineScope(backgroundScope.coroutineContext + device),
                 device,
             )
@@ -639,11 +649,9 @@ class SplashViewModelTest {
         auth: AuthRepository = SlowAuthRepository(answersAfterMillis = 0),
     ) = RefreshHomeCatalogUseCase(
         getValidSessionUseCase = GetValidSessionUseCase(sessions, SessionRefreshCoordinator(sessions, auth)),
-        refreshLibrariesUseCase = RefreshLibrariesUseCase(libraries),
-        observeSelectedLibraryUseCase = ObserveSelectedLibraryUseCase(libraries),
-        observeLibrariesUseCase = ObserveLibrariesUseCase(libraries),
+        libraryRepository = libraries,
         syncLibraryBooksUseCase = SyncLibraryBooksUseCase(audiobooks) { NOW },
-        refreshProgressUseCase = RefreshProgressUseCase(audiobooks),
+        progressRepository = audiobooks,
         refreshTracker = tracker,
         serverReachability = ServerReachability { false },
     )

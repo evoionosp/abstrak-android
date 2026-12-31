@@ -34,7 +34,7 @@ class BookmarkListController(
     private val feedback = MutableSharedFlow<SnackbarMessage>(extraBufferCapacity = 8)
     private val actions = InFlightActions<Change>(scope)
 
-    /** For [ShowBookmarkMessages]; a message no one shows then is dropped, not shown later out of context. */
+    /** Shown in the bookmarks sheet while it's open; one no one shows then is dropped, not shown later out of context. */
     val messages: Flow<SnackbarMessage> = feedback.asSharedFlow()
 
     /** [bookmarks] with the one being renamed, while it's still one of them. */

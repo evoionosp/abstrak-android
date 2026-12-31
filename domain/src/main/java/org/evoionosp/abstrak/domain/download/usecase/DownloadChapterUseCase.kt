@@ -30,33 +30,21 @@ class DownloadChapterUseCase
             libraryId: String,
             audiobookId: String,
             chapterIndex: Int,
-            wifiOnly: Boolean = false,
         ): DownloadChapterResult {
-            val detail =
-                audiobookRepository.observeAudiobookDetail(libraryId, audiobookId).first()
-                    ?: return DownloadChapterResult.NoPlayableTracks
-            if (detail.tracks.isEmpty()) return DownloadChapterResult.NoPlayableTracks
+            val detail = audiobookRepository.observeAudiobookDetail(libraryId, audiobookId).first()
+            if (detail == null || detail.tracks.isEmpty()) return DownloadChapterResult.NoPlayableTracks
             if (chapterIndex !in detail.chapters.indices) return DownloadChapterResult.UnknownChapter
-            val completed = downloadRepository.usableTrackIndexes(audiobookId)
-            val totalSeconds =
-                scopeCalculator.totalDurationSeconds(
-                    tracks = detail.tracks,
-                    declaredDurationSeconds = detail.audiobook.durationInSeconds,
-                )
             val indexes =
                 scopeCalculator.chapterTrackIndexes(
+                    detail = detail,
                     chapterIndex = chapterIndex,
-                    chapters = detail.chapters,
-                    tracks = detail.tracks,
-                    totalDurationSeconds = totalSeconds,
-                    completedTrackIndexes = completed,
+                    completedTrackIndexes = downloadRepository.usableTrackIndexes(audiobookId),
                 )
             if (indexes.isEmpty()) return DownloadChapterResult.AlreadyComplete
-            val effectiveWifiOnly = wifiOnly || appSettingsStore.settings.first().downloadWifiOnly
             downloadRepository.enqueueTracks(
                 audiobookId = audiobookId,
                 trackIndexes = indexes,
-                wifiOnly = effectiveWifiOnly,
+                wifiOnly = appSettingsStore.settings.first().downloadWifiOnly,
             )
             return DownloadChapterResult.Enqueued(indexes.size)
         }

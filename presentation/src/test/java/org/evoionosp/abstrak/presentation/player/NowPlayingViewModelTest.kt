@@ -36,6 +36,7 @@ import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookTrack
+import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
 import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.audiobook.usecase.RefreshAudiobookDetailUseCase
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
@@ -58,8 +59,8 @@ import org.evoionosp.abstrak.domain.download.usecase.DeleteChapterDownloadUseCas
 import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterResult
 import org.evoionosp.abstrak.domain.download.usecase.DownloadChapterUseCase
 import org.evoionosp.abstrak.domain.download.usecase.ObserveBookDownloadsUseCase
+import org.evoionosp.abstrak.domain.library.model.CatalogError
 import org.evoionosp.abstrak.domain.library.model.DomainResult
-import org.evoionosp.abstrak.domain.session.AccountDataLock
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.session.usecase.GetCurrentSessionUseCase
@@ -68,8 +69,10 @@ import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
+import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
+import org.evoionosp.abstrak.domain.testing.FakeDownloadRepository
 import org.evoionosp.abstrak.domain.testing.FakeLocalNetworkAccess
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.evoionosp.abstrak.domain.testing.testAudiobook
@@ -533,22 +536,19 @@ class NowPlayingViewModelTest {
             val book = connection.playbackState.value.audiobook!!
             val playback = MutableStateFlow(PlaybackState(audiobook = book, isRestored = true, currentBookPositionSeconds = 120.0))
             every { connection.playbackState } returns playback
-            val getValidSession = mockk<GetValidSessionUseCase>()
-            coEvery { getValidSession() } returns LoginSession("access", "refresh", "user-1", "demo", "https://example.com")
             val refresh = mockk<RefreshAudiobookDetailUseCase>()
-            coEvery { refresh(any(), any(), any(), any()) } returns DomainResult.Success(Unit)
-            val viewModel = viewModel(connection, observe, getValidSession = getValidSession, refreshAudiobookDetail = refresh)
+            coEvery { refresh(any(), any()) } returns DomainResult.Success(Unit)
+            val viewModel = viewModel(connection, observe, refreshAudiobookDetail = refresh)
             backgroundScope.launch { viewModel.uiState.collect {} }
             advanceUntilIdle()
             assertEquals("Spice", viewModel.uiState.value.chapterTitle)
-            coVerify(exactly = 0) { getValidSession() }
-            coVerify(exactly = 0) { refresh(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { refresh(any(), any()) }
             // play: the book loads, and what the server has of it is asked for once
             playback.value = playback.value.copy(isRestored = false, isPreparing = true)
             advanceUntilIdle()
             playback.value = playback.value.copy(isPreparing = false, isPlaying = true)
             advanceUntilIdle()
-            coVerify(exactly = 1) { refresh("https://example.com", "access", book.libraryId, book.id) }
+            coVerify(exactly = 1) { refresh(book.libraryId, book.id) }
             assertEquals("Spice", viewModel.uiState.value.chapterTitle)
         }
 
@@ -785,7 +785,7 @@ class NowPlayingViewModelTest {
         bookmarkRepository: BookmarkRepository = FakeBookmarkRepository(),
         downloads: List<TrackDownload> = emptyList(),
         getValidSession: GetValidSessionUseCase = mockk<GetValidSessionUseCase>().also { coEvery { it() } returns null },
-        refreshAudiobookDetail: RefreshAudiobookDetailUseCase = mockk(),
+        refreshAudiobookDetail: RefreshAudiobookDetailUseCase = signedOutRefresh(),
         readiness: NowPlayingReadiness = readiness(connection),
         sessions: SessionStore = FakeSessionStore(SESSION),
     ): NowPlayingViewModel {
@@ -795,7 +795,6 @@ class NowPlayingViewModelTest {
             playbackConnection = connection,
             observeAudiobookDetail = observe,
             refreshAudiobookDetail = refreshAudiobookDetail,
-            getValidSessionUseCase = getValidSession,
             appSettingsStore = appSettingsStore,
             snackbar = snackbar,
             bookmarks =
@@ -818,9 +817,12 @@ class NowPlayingViewModelTest {
             appScope = CoroutineScope(SupervisorJob() + dispatcher),
             mainDispatcher = dispatcher,
             observeSession = ObserveSessionUseCase(sessions),
-            accountDataLock = AccountDataLock(),
+            positionCalculator = PlaybackPositionCalculator(),
         )
     }
+
+    private fun signedOutRefresh() =
+        mockk<RefreshAudiobookDetailUseCase>().also { coEvery { it(any(), any()) } returns DomainResult.Failure(CatalogError.AUTH) }
 
     /** With the cover theme off, so nothing here needs the device's images. */
     private fun readiness(connection: PlaybackConnection) =
@@ -833,9 +835,9 @@ class NowPlayingViewModelTest {
     private fun chapterDownloads(downloads: List<TrackDownload>): ChapterDownloads {
         val observeDownloads = mockk<ObserveBookDownloadsUseCase>()
         every { observeDownloads(any()) } returns flowOf(downloads)
-        coEvery { downloadChapter(any(), any(), any(), any()) } returns DownloadChapterResult.Enqueued(1)
+        coEvery { downloadChapter(any(), any(), any()) } returns DownloadChapterResult.Enqueued(1)
         coEvery { cancelChapterDownload(any(), any(), any()) } returns CancelChapterDownloadResult.Cancelled(1)
-        coEvery { deleteChapterDownload(any(), any(), any()) } returns DeleteChapterDownloadResult.Deleted(1)
+        coEvery { deleteChapterDownload(any(), any(), any(), any()) } returns DeleteChapterDownloadResult.Deleted(1)
         return ChapterDownloads(observeDownloads, downloadChapter, cancelChapterDownload, deleteChapterDownload, DownloadScopeCalculator())
     }
 
@@ -918,18 +920,18 @@ class NowPlayingViewModelTest {
                 advanceUntilIdle()
                 viewModel.onChapterDownload("book-1", ChapterDownloadAction.Cancel(0))
                 advanceUntilIdle()
-                coVerify { downloadChapter("lib-1", "book-1", 0, false) }
+                coVerify { downloadChapter("lib-1", "book-1", 0) }
                 coVerify { cancelChapterDownload("lib-1", "book-1", 0) }
                 viewModel.onChapterDownload("book-1", ChapterDownloadAction.Delete(1))
                 assertEquals(
                     DeleteDownloadTarget.Chapter(1, "Spice", 500L),
                     awaitSatisfying { it.pendingChapterDelete != null }.pendingChapterDelete,
                 )
-                coVerify(exactly = 0) { deleteChapterDownload(any(), any(), any()) }
+                coVerify(exactly = 0) { deleteChapterDownload(any(), any(), any(), any()) }
                 viewModel.confirmChapterDelete()
                 awaitSatisfying { it.pendingChapterDelete == null }
                 advanceUntilIdle()
-                coVerify { deleteChapterDownload("lib-1", "book-1", 1) }
+                coVerify { deleteChapterDownload("lib-1", "book-1", 1, SESSION.signInKey) }
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -947,8 +949,8 @@ class NowPlayingViewModelTest {
                     PlaybackState(audiobook = testAudiobook(id = "book-2"), isPreparing = true)
                 viewModel.confirmChapterDelete()
                 advanceUntilIdle()
-                coVerify { deleteChapterDownload("lib-1", "book-1", 1) }
-                coVerify(exactly = 0) { deleteChapterDownload(any(), "book-2", any()) }
+                coVerify { deleteChapterDownload("lib-1", "book-1", 1, SESSION.signInKey) }
+                coVerify(exactly = 0) { deleteChapterDownload(any(), "book-2", any(), any()) }
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -959,7 +961,7 @@ class NowPlayingViewModelTest {
             val deleted = CompletableDeferred<Unit>()
             val (connection, observe) = bookWithTwoChapters()
             val viewModel = viewModel(connection, observe, downloads = listOf(completed(1)))
-            coEvery { deleteChapterDownload(any(), any(), any()) } coAnswers {
+            coEvery { deleteChapterDownload(any(), any(), any(), any()) } coAnswers {
                 deleted.await()
                 DeleteChapterDownloadResult.Deleted(1)
             }
@@ -975,7 +977,7 @@ class NowPlayingViewModelTest {
                 )
                 deleted.complete(Unit)
                 awaitSatisfying { it.pendingChapterDelete == null && !it.isDeletingChapter }
-                coVerify(exactly = 1) { deleteChapterDownload("lib-1", "book-1", 1) }
+                coVerify(exactly = 1) { deleteChapterDownload("lib-1", "book-1", 1, SESSION.signInKey) }
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -989,7 +991,7 @@ class NowPlayingViewModelTest {
             val (connection, observe) = bookWithTwoChapters()
             val viewModel = viewModel(connection, observe, downloads = listOf(completed(1)))
             val store = ViewModelStore().apply { put("player", viewModel) }
-            coEvery { deleteChapterDownload("lib-1", "book-1", 1) } coAnswers {
+            coEvery { deleteChapterDownload("lib-1", "book-1", 1, SESSION.signInKey) } coAnswers {
                 started.complete(Unit)
                 finish.await()
                 deleted.complete(Unit)
@@ -1010,7 +1012,12 @@ class NowPlayingViewModelTest {
         runTest {
             val sessions = FakeSessionStore(SESSION)
             val (connection, observe) = bookWithTwoChapters()
+            val catalog = FakeAudiobookRepository().apply { setDetail("lib-1", "book-1", observe("lib-1", "book-1").first()) }
+            val downloads = FakeDownloadRepository(sessions)
             val viewModel = viewModel(connection, observe, downloads = listOf(completed(1)), sessions = sessions)
+            coEvery { deleteChapterDownload(any(), any(), any(), any()) } coAnswers {
+                DeleteChapterDownloadUseCase(catalog, downloads, DownloadScopeCalculator())(arg(0), arg(1), arg(2), arg(3))
+            }
             advanceUntilIdle()
             viewModel.onChapterDownload("book-1", ChapterDownloadAction.Delete(1))
             advanceUntilIdle()
@@ -1018,8 +1025,28 @@ class NowPlayingViewModelTest {
             sessions.saveSession(SESSION.copy(signInId = "sign-in-2"))
             viewModel.confirmChapterDelete()
             advanceUntilIdle()
-            coVerify(exactly = 0) { deleteChapterDownload(any(), any(), any()) }
+            assertEquals(emptyList<Pair<String, Int>>(), downloads.deletedTracks)
             assertNull(viewModel.uiState.value.pendingChapterDelete)
+            viewModel.onChapterDownload("book-1", ChapterDownloadAction.Delete(1))
+            viewModel.confirmChapterDelete()
+            advanceUntilIdle()
+            assertEquals(listOf("book-1" to 1), downloads.deletedTracks)
+        }
+
+    @Test
+    fun `a chapter delete that fails closes its dialog and says so where the chapters are`() =
+        runTest {
+            val (connection, observe) = bookWithTwoChapters()
+            val viewModel = viewModel(connection, observe, downloads = listOf(completed(1)))
+            coEvery { deleteChapterDownload(any(), any(), any(), any()) } throws IllegalStateException("database or disk is full")
+            advanceUntilIdle()
+            viewModel.onChapterDownload("book-1", ChapterDownloadAction.Delete(1))
+            viewModel.confirmChapterDelete()
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.pendingChapterDelete)
+            viewModel.chapterDownloadMessages.test {
+                assertEquals(UiText.Plural(R.plurals.downloads_delete_failed, 1), awaitItem().text)
+            }
         }
 
     @Test
@@ -1033,7 +1060,7 @@ class NowPlayingViewModelTest {
                 advanceTimeBy(100L)
                 viewModel.onChapterDownload("book-1", ChapterDownloadAction.Cancel(0))
                 advanceUntilIdle()
-                coVerify(exactly = 1) { downloadChapter("lib-1", "book-1", 0, false) }
+                coVerify(exactly = 1) { downloadChapter("lib-1", "book-1", 0) }
                 coVerify(exactly = 0) { cancelChapterDownload(any(), any(), any()) }
                 cancelAndIgnoreRemainingEvents()
             }
@@ -1066,7 +1093,7 @@ class NowPlayingViewModelTest {
                 awaitSatisfying { it.pendingChapterDelete != null }
                 viewModel.dismissChapterDelete()
                 awaitSatisfying { it.pendingChapterDelete == null }
-                coVerify(exactly = 0) { deleteChapterDownload(any(), any(), any()) }
+                coVerify(exactly = 0) { deleteChapterDownload(any(), any(), any(), any()) }
                 cancelAndIgnoreRemainingEvents()
             }
         }

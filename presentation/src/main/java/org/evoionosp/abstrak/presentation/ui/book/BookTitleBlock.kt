@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,6 +28,7 @@ fun BookTitleBlock(
         if (onClick != null) {
             Modifier.clickable(
                 onClickLabel = stringResource(R.string.now_playing_open_book_details),
+                role = Role.Button,
                 onClick = onClick,
             )
         } else {

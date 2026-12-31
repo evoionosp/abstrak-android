@@ -4,8 +4,8 @@ import kotlinx.coroutines.flow.first
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.ProgressMerge
-import org.evoionosp.abstrak.domain.audiobook.repository.AudiobookRepository
 import org.evoionosp.abstrak.domain.audiobook.repository.PendingProgressStore
+import org.evoionosp.abstrak.domain.audiobook.repository.ProgressRepository
 import org.evoionosp.abstrak.domain.library.model.DomainResult
 import org.evoionosp.abstrak.domain.server.ServerReachability
 
@@ -17,7 +17,7 @@ import org.evoionosp.abstrak.domain.server.ServerReachability
 class ResolveResumePositionUseCase
     @Inject
     constructor(
-        private val audiobookRepository: AudiobookRepository,
+        private val progressRepository: ProgressRepository,
         private val pendingProgressStore: PendingProgressStore,
         private val serverReachability: ServerReachability,
     ) {
@@ -30,7 +30,7 @@ class ResolveResumePositionUseCase
          */
         suspend fun onDevice(audiobook: Audiobook): PlaybackProgress {
             val queued = pendingProgressStore.get(audiobook.id)?.progress
-            val recorded = audiobookRepository.observeProgress(audiobook.id).first()
+            val recorded = progressRepository.observeProgress(audiobook.id).first()
             return ProgressMerge.newest(queued, recorded)
                 ?: PlaybackProgress(
                     currentTimeSeconds = audiobook.progressSeconds ?: 0.0,
@@ -45,7 +45,7 @@ class ResolveResumePositionUseCase
             accessToken: String,
             audiobookId: String,
         ): PlaybackProgress? =
-            when (val result = audiobookRepository.fetchProgress(baseUrl, accessToken, audiobookId)) {
+            when (val result = progressRepository.fetchProgress(baseUrl, accessToken, audiobookId)) {
                 is DomainResult.Success -> result.data
                 is DomainResult.Failure -> null
             }
