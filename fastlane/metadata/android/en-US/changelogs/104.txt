@@ -1,0 +1,9 @@
+What's new in 0.1.4:
+
+• A privacy policy, linked in Preferences
+
+Also new lately:
+
+• Your Stats: how much you listened in the last week and year
+• Sort your library, group it by series or hide finished books
+• One button for your account, sync status and offline mode
