@@ -519,7 +519,7 @@ class PlaybackConnection
         internal inner class PlayerListener : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) streamHealth.onPlaying()
-                player.state.update { it.copy(isPlaying = isPlaying) }
+                player.refresh()
             }
 
             // A pause from anywhere saves the place, including a headset button, a call or headphones coming out.

@@ -1379,11 +1379,11 @@ class PlaybackConnectionTest {
     fun `player listener playing changes update the state`() =
         runTest {
             val graph = graph()
-            graph.connection.playbackState.test {
-                assertFalse(awaitItem().isPlaying)
-                graph.connection.PlayerListener().onIsPlayingChanged(true)
-                assertTrue(awaitItem().isPlaying)
-                cancelAndIgnoreRemainingEvents()
+            assertFalse(graph.connection.playbackState.value.isPlaying)
+            for (isPlaying in listOf(true, false)) {
+                every { graph.controller.isPlaying } returns isPlaying
+                graph.connection.PlayerListener().onIsPlayingChanged(isPlaying)
+                assertEquals(isPlaying, graph.connection.playbackState.value.isPlaying)
             }
         }
 

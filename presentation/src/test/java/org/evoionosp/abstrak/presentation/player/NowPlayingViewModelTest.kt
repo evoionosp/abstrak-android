@@ -81,6 +81,7 @@ import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.playback.PlaybackFailure
 import org.evoionosp.abstrak.playback.PlaybackNotice
 import org.evoionosp.abstrak.playback.PlaybackState
+import org.evoionosp.abstrak.playback.PlaybackStatus
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
 import org.evoionosp.abstrak.presentation.testing.CapturingTree
@@ -158,7 +159,7 @@ class NowPlayingViewModelTest {
     @Test
     fun `play pause pauses a book buffering to play and plays a paused one`() =
         runTest {
-            val playback = MutableStateFlow(PlaybackState(isBuffering = true))
+            val playback = MutableStateFlow(PlaybackState(status = PlaybackStatus.BUFFERING))
             val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
             every { connection.playbackState } returns playback
             val viewModel = viewModel(connection)
@@ -257,7 +258,7 @@ class NowPlayingViewModelTest {
             val book = testAudiobook(id = "book-1").copy(title = "Dune")
             val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
             every { connection.playbackState } returns
-                MutableStateFlow(PlaybackState(audiobook = book, isPreparing = true, currentBookPositionSeconds = 30.0))
+                MutableStateFlow(PlaybackState(audiobook = book, status = PlaybackStatus.PREPARING, currentBookPositionSeconds = 30.0))
             val observe = mockk<ObserveAudiobookDetailUseCase>()
             every { observe(any(), any()) } returns flowOf(null)
             val bookmarks = FakeBookmarkRepository()
@@ -357,7 +358,7 @@ class NowPlayingViewModelTest {
                 awaitSatisfying { it.bookmarkToRename == first }
                 every { observe("lib-1", "book-2") } returns flowOf(null)
                 (connection.playbackState as MutableStateFlow<PlaybackState>).value =
-                    PlaybackState(audiobook = testAudiobook(id = "book-2"), isPreparing = true)
+                    PlaybackState(audiobook = testAudiobook(id = "book-2"), status = PlaybackStatus.PREPARING)
                 val switching = awaitSatisfying { it.playback.audiobook?.id == "book-2" }
                 assertEquals(emptyList<Bookmark>(), switching.bookmarks)
                 assertNull(switching.bookmarkToRename)
@@ -486,7 +487,7 @@ class NowPlayingViewModelTest {
         runTest {
             val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
             val book = testAudiobook()
-            every { connection.playbackState } returns MutableStateFlow(PlaybackState(audiobook = book, isPlaying = true))
+            every { connection.playbackState } returns MutableStateFlow(PlaybackState(audiobook = book, status = PlaybackStatus.PLAYING))
             val notices = MutableSharedFlow<PlaybackNotice>()
             val snackbar = SnackbarController()
             viewModel(connection, observe = noDetail(), notices = notices, snackbar = snackbar)
@@ -511,7 +512,7 @@ class NowPlayingViewModelTest {
     fun `Go there does nothing once another book plays`() =
         runTest {
             val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
-            val playback = MutableStateFlow(PlaybackState(audiobook = testAudiobook(), isPlaying = true))
+            val playback = MutableStateFlow(PlaybackState(audiobook = testAudiobook(), status = PlaybackStatus.PLAYING))
             every { connection.playbackState } returns playback
             val notices = MutableSharedFlow<PlaybackNotice>()
             val snackbar = SnackbarController()
@@ -521,7 +522,7 @@ class NowPlayingViewModelTest {
             notices.emit(PlaybackNotice.ServerPlaceBehind("book-1", 9_910.0))
             advanceUntilIdle()
             onScreen.cancel()
-            playback.value = PlaybackState(audiobook = testAudiobook(id = "book-2"), isPlaying = true)
+            playback.value = PlaybackState(audiobook = testAudiobook(id = "book-2"), status = PlaybackStatus.PLAYING)
             snackbar.messages
                 .first()
                 .action!!
@@ -534,7 +535,8 @@ class NowPlayingViewModelTest {
         runTest {
             val (connection, observe) = bookWithTwoChapters()
             val book = connection.playbackState.value.audiobook!!
-            val playback = MutableStateFlow(PlaybackState(audiobook = book, isRestored = true, currentBookPositionSeconds = 120.0))
+            val restored = PlaybackState(audiobook = book, status = PlaybackStatus.RESTORED, currentBookPositionSeconds = 120.0)
+            val playback = MutableStateFlow(restored)
             every { connection.playbackState } returns playback
             val refresh = mockk<RefreshAudiobookDetailUseCase>()
             coEvery { refresh(any(), any()) } returns DomainResult.Success(Unit)
@@ -544,9 +546,9 @@ class NowPlayingViewModelTest {
             assertEquals("Spice", viewModel.uiState.value.chapterTitle)
             coVerify(exactly = 0) { refresh(any(), any()) }
             // play: the book loads, and what the server has of it is asked for once
-            playback.value = playback.value.copy(isRestored = false, isPreparing = true)
+            playback.value = playback.value.copy(status = PlaybackStatus.PREPARING)
             advanceUntilIdle()
-            playback.value = playback.value.copy(isPreparing = false, isPlaying = true)
+            playback.value = playback.value.copy(status = PlaybackStatus.PLAYING)
             advanceUntilIdle()
             coVerify(exactly = 1) { refresh(book.libraryId, book.id) }
             assertEquals("Spice", viewModel.uiState.value.chapterTitle)
@@ -560,7 +562,7 @@ class NowPlayingViewModelTest {
             every { connection.playbackState } returns playback
             val viewModel = viewModel(connection, noDetail())
             // the last book comes back under the splash, where the app draws nothing and collects nothing
-            playback.value = PlaybackState(audiobook = testAudiobook(), isRestored = true)
+            playback.value = PlaybackState(audiobook = testAudiobook(), status = PlaybackStatus.RESTORED)
             advanceUntilIdle()
             assertEquals(testAudiobook(), viewModel.playingAudiobook.value)
         }
@@ -578,7 +580,7 @@ class NowPlayingViewModelTest {
             every { observe(any(), any()) } returns cached
             val settings = FakeAppSettingsStore(AppSettings(skipBackwardSeconds = 10, skipForwardSeconds = 45))
             val viewModel = viewModel(connection, observe, appSettingsStore = settings)
-            playback.value = PlaybackState(audiobook = book, isRestored = true, currentBookPositionSeconds = 120.0)
+            playback.value = PlaybackState(audiobook = book, status = PlaybackStatus.RESTORED, currentBookPositionSeconds = 120.0)
             advanceUntilIdle()
             assertNull(viewModel.playingAudiobook.value)
             assertFalse(viewModel.uiState.value.isLoaded)
@@ -607,7 +609,7 @@ class NowPlayingViewModelTest {
             val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
             every { connection.playbackState } returns playback
             val viewModel = viewModel(connection, noDetail())
-            playback.value = PlaybackState(audiobook = testAudiobook(), isPreparing = true)
+            playback.value = PlaybackState(audiobook = testAudiobook(), status = PlaybackStatus.PREPARING)
             advanceUntilIdle()
             assertEquals(testAudiobook(), viewModel.playingAudiobook.value)
             assertNull(viewModel.uiState.value.chapterTitle)
@@ -622,7 +624,7 @@ class NowPlayingViewModelTest {
             assertEquals("book-1", viewModel.playingAudiobook.value?.id)
             every { observe("lib-1", "book-2") } returns flow { awaitCancellation() }
             (connection.playbackState as MutableStateFlow<PlaybackState>).value =
-                PlaybackState(audiobook = testAudiobook(id = "book-2"), isPreparing = true)
+                PlaybackState(audiobook = testAudiobook(id = "book-2"), status = PlaybackStatus.PREPARING)
             advanceUntilIdle()
             assertEquals("book-2", viewModel.playingAudiobook.value?.id)
             assertFalse(viewModel.uiState.value.isLoaded)
@@ -640,7 +642,7 @@ class NowPlayingViewModelTest {
             every { observe(any(), any()) } returns cached
             val readiness = readiness(connection)
             viewModel(connection, observe, readiness = readiness)
-            playback.value = PlaybackState(audiobook = book, isRestored = true)
+            playback.value = PlaybackState(audiobook = book, status = PlaybackStatus.RESTORED)
             val ready = async { readiness.awaitFirstFrame() }
             advanceUntilIdle()
             assertFalse(ready.isCompleted)
@@ -946,7 +948,7 @@ class NowPlayingViewModelTest {
                 viewModel.onChapterDownload("book-1", ChapterDownloadAction.Delete(1))
                 awaitSatisfying { it.pendingChapterDelete != null }
                 (connection.playbackState as MutableStateFlow<PlaybackState>).value =
-                    PlaybackState(audiobook = testAudiobook(id = "book-2"), isPreparing = true)
+                    PlaybackState(audiobook = testAudiobook(id = "book-2"), status = PlaybackStatus.PREPARING)
                 viewModel.confirmChapterDelete()
                 advanceUntilIdle()
                 coVerify { deleteChapterDownload("lib-1", "book-1", 1, SESSION.signInKey) }
@@ -1135,7 +1137,7 @@ class NowPlayingViewModelTest {
                     ?.audiobookId,
             )
             (connection.playbackState as MutableStateFlow<PlaybackState>).value =
-                PlaybackState(audiobook = testAudiobook(id = "book-2"), isPreparing = true)
+                PlaybackState(audiobook = testAudiobook(id = "book-2"), status = PlaybackStatus.PREPARING)
             advanceUntilIdle()
             assertNull(viewModel.uiState.value.pendingPlayFrom)
             viewModel.confirmPlayFrom()
@@ -1154,7 +1156,7 @@ class NowPlayingViewModelTest {
             advanceUntilIdle()
             // the next book shows, and the listener confirms before the question is taken down
             (connection.playbackState as MutableStateFlow<PlaybackState>).value =
-                PlaybackState(audiobook = testAudiobook(id = "book-2"), isPreparing = true)
+                PlaybackState(audiobook = testAudiobook(id = "book-2"), status = PlaybackStatus.PREPARING)
             viewModel.confirmPlayFrom()
             advanceUntilIdle()
             verify(exactly = 0) { connection.seekToBookSeconds(any(), any()) }

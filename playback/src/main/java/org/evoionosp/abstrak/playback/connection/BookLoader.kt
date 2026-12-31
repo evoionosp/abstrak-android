@@ -20,6 +20,7 @@ import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.playback.PlaybackFailure
 import org.evoionosp.abstrak.playback.PlaybackNotice
+import org.evoionosp.abstrak.playback.PlaybackStatus
 import org.evoionosp.abstrak.playback.StreamHealth
 import timber.log.Timber
 
@@ -72,9 +73,7 @@ internal class BookLoader(
         player.state.update {
             it.copy(
                 audiobook = audiobook,
-                isRestored = false,
-                isPreparing = true,
-                isBuffering = false,
+                status = PlaybackStatus.PREPARING,
                 currentPositionMs = 0L,
                 durationMs = 0L,
                 currentBookPositionSeconds = shownAt,
@@ -103,8 +102,7 @@ internal class BookLoader(
     private fun backToTheLastOne() {
         pickedStart = null
         if (player.book == null && lastBook.comeBack()) return
-        player.state.update { it.copy(audiobook = player.book?.audiobook, isPreparing = false) }
-        player.refresh()
+        player.showLoaded()
     }
 
     private suspend fun load(
@@ -146,8 +144,7 @@ internal class BookLoader(
         controller.setMediaItems(items.of(book), startAt.trackIndex, startAt.offsetMs)
         controller.prepare()
         controller.play()
-        player.state.update { it.copy(audiobook = audiobook, isPreparing = false) }
-        player.refresh()
+        player.showLoaded()
         sources.follow(book)
         resume?.later?.let { answer ->
             // a place picked while it prepared is where the listener wants to be

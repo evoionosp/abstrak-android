@@ -84,6 +84,7 @@ import org.evoionosp.abstrak.domain.testing.FakeSessionStore
 import org.evoionosp.abstrak.domain.time.WallClock
 import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.playback.PlaybackState
+import org.evoionosp.abstrak.playback.PlaybackStatus
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.snackbar.SnackbarType
 import org.evoionosp.abstrak.presentation.ui.action.InFlightActions
@@ -448,7 +449,8 @@ class BookDetailsViewModelTest {
     @Test
     fun `Pause pauses the book playing here and leaves the page open`() =
         runTest {
-            val harness = createHarness(playback = PlaybackState(audiobook = book, isPlaying = true, currentBookPositionSeconds = 150.0))
+            val playing = PlaybackState(audiobook = book, status = PlaybackStatus.PLAYING, currentBookPositionSeconds = 150.0)
+            val harness = createHarness(playback = playing)
             val events = eventsOf(harness.viewModel)
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.isPlaying }
@@ -462,7 +464,8 @@ class BookDetailsViewModelTest {
     @Test
     fun `the second tap of a double tap on Pause doesn't play the book again`() =
         runTest {
-            val harness = createHarness(playback = PlaybackState(audiobook = book, isPlaying = true, currentBookPositionSeconds = 150.0))
+            val playing = PlaybackState(audiobook = book, status = PlaybackStatus.PLAYING, currentBookPositionSeconds = 150.0)
+            val harness = createHarness(playback = playing)
             val events = eventsOf(harness.viewModel)
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.isPlaying }
@@ -1218,7 +1221,7 @@ class BookDetailsViewModelTest {
     @Test
     fun `continue listening resumes the playing book instead of pausing it`() =
         runTest {
-            val harness = createHarness(playback = PlaybackState(audiobook = book, isPlaying = true))
+            val harness = createHarness(playback = PlaybackState(audiobook = book, status = PlaybackStatus.PLAYING))
             harness.viewModel.playBook()
             verify { harness.playbackConnection.play() }
             verify(exactly = 0) { harness.playbackConnection.pause() }
@@ -1418,7 +1421,7 @@ class BookDetailsViewModelTest {
                     playback =
                         PlaybackState(
                             audiobook = book,
-                            isPlaying = true,
+                            status = PlaybackStatus.PLAYING,
                             currentBookPositionSeconds = 150.0,
                         ),
                 )
@@ -1742,7 +1745,7 @@ class BookDetailsViewModelTest {
         runTest {
             val harness =
                 createHarness(
-                    playback = PlaybackState(audiobook = book, isPlaying = true, currentBookPositionSeconds = 150.0),
+                    playback = PlaybackState(audiobook = book, status = PlaybackStatus.PLAYING, currentBookPositionSeconds = 150.0),
                 )
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.audiobook != null && it.totalSeconds > 0 }

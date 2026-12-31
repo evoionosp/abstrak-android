@@ -12,6 +12,7 @@ import org.evoionosp.abstrak.domain.time.WallClock
 import org.evoionosp.abstrak.playback.ChapterNavigator
 import org.evoionosp.abstrak.playback.NavigableBook
 import org.evoionosp.abstrak.playback.PlaybackState
+import org.evoionosp.abstrak.playback.PlaybackStatus
 
 /**
  * The session's player and the book in it, which the classes here share: where the book is, and the app's own plays,
@@ -98,20 +99,34 @@ internal class BookPlayer(
         ownSeeks.clear()
     }
 
+    /** Nothing is on its way any more: [state] shows the book in the player, if any, and follows the player again. */
+    fun showLoaded() {
+        state.update { it.copy(audiobook = book?.audiobook, status = PlaybackStatus.PAUSED) }
+        refresh()
+    }
+
     /** Brings [state] up to date with the player, unless it shows a book that isn't in it yet. */
     fun refresh() {
         val player = controller ?: return
         if (state.value.isPreparing || state.value.isRestored) return
         state.update {
             it.copy(
-                isPlaying = player.isPlaying,
-                isBuffering =
-                    serverPlace?.isPlayWaiting == true ||
-                        (player.playbackState == Player.STATE_BUFFERING && player.playWhenReady),
+                status = statusOf(player),
                 durationMs = player.duration,
                 currentPositionMs = player.currentPosition,
                 playbackSpeed = player.playbackParameters.speed,
             )
+        }
+    }
+
+    private fun statusOf(player: Player): PlaybackStatus {
+        val isWaiting =
+            serverPlace?.isPlayWaiting == true ||
+                (player.playbackState == Player.STATE_BUFFERING && player.playWhenReady)
+        return when {
+            player.isPlaying -> PlaybackStatus.PLAYING
+            isWaiting -> PlaybackStatus.BUFFERING
+            else -> PlaybackStatus.PAUSED
         }
     }
 

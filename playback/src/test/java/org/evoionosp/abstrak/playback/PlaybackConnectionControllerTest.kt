@@ -404,6 +404,19 @@ class PlaybackConnectionControllerTest {
     }
 
     @Test
+    fun `a headset's play while Play waits for the server shows the book playing, as it does`() {
+        pausedLong()
+        coEvery { resolveResume.fromServer(any(), any(), any()) } coAnswers { CompletableDeferred<PlaybackProgress?>().await() }
+        connection.play()
+        idle()
+        assertEquals(PlaybackStatus.BUFFERING, connection.playbackState.value.status)
+        connect().play()
+        idleUntil { player.isPlaying }
+        idle()
+        assertEquals(PlaybackStatus.PLAYING, connection.playbackState.value.status)
+    }
+
+    @Test
     fun `with the server out of reach, Play after a long pause doesn't wait for it`() {
         pausedLong()
         every { resolveResume.serverWaitMillis() } returns 0L
@@ -883,6 +896,21 @@ class PlaybackConnectionControllerTest {
         connection.skipToPreviousChapter()
         idle()
         assertPlace(track = 0, positionMs = 0L)
+    }
+
+    @Test
+    fun `a book picked while another plays is on its way at once, and never shown as playing before it is`() {
+        deviceHasOneFileBookAt(450.0)
+        serverAnswers(after = Duration.ofSeconds(45), place = null)
+        connection.play()
+        idleUntil { connection.playbackState.value.isPlaying }
+        connection.playAudiobook(oneFileBook)
+        assertEquals(PlaybackStatus.PREPARING, connection.playbackState.value.status)
+        pause(1_000)
+        assertEquals(PlaybackStatus.PREPARING, connection.playbackState.value.status)
+        idleUntil { player.isPlaying }
+        idle()
+        assertEquals(PlaybackStatus.PLAYING, connection.playbackState.value.status)
     }
 
     @Test

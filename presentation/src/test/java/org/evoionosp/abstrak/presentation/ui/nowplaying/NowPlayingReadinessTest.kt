@@ -31,6 +31,7 @@ import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
 import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.playback.PlaybackState
+import org.evoionosp.abstrak.playback.PlaybackStatus
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakTheme
 import org.evoionosp.abstrak.presentation.designsystem.theme.ColorPalette
 import org.evoionosp.abstrak.presentation.designsystem.theme.ContrastLevel
@@ -111,7 +112,7 @@ class NowPlayingReadinessTest {
     fun `it waits for Now Playing's word on the book in the player, not on another`() =
         runTest {
             settings.setCoverTheme(false)
-            player.value = PlaybackState(audiobook = book("waits", coverUrl = ""), isRestored = true)
+            player.value = PlaybackState(audiobook = book("waits", coverUrl = ""), status = PlaybackStatus.RESTORED)
             val readiness = readiness()
             val ready = async { readiness.awaitFirstFrame() }
             runCurrent()
@@ -126,7 +127,7 @@ class NowPlayingReadinessTest {
     fun `the player's first frame draws the cover and its colors from the device's copy, asking no server`() {
         val book = book("cached")
         cacheCover(book.coverUrl, Color(0xFF8E1B1B))
-        player.value = PlaybackState(audiobook = book, isRestored = true)
+        player.value = PlaybackState(audiobook = book, status = PlaybackStatus.RESTORED)
         val readiness = readiness()
         readiness.onStateLoaded(book.id)
         awaitReady(readiness)
@@ -143,7 +144,7 @@ class NowPlayingReadinessTest {
     @Test
     fun `a book without a cover takes the colors of the one the app draws for it`() {
         val book = book("drawn", coverUrl = "")
-        player.value = PlaybackState(audiobook = book, isRestored = true)
+        player.value = PlaybackState(audiobook = book, status = PlaybackStatus.RESTORED)
         val readiness = readiness()
         readiness.onStateLoaded(book.id)
         awaitReady(readiness)
@@ -156,7 +157,7 @@ class NowPlayingReadinessTest {
     @Test
     fun `with no copy on the device nothing waits on the network, and the player starts from the app's colors`() {
         val book = book("uncached")
-        player.value = PlaybackState(audiobook = book, isRestored = true)
+        player.value = PlaybackState(audiobook = book, status = PlaybackStatus.RESTORED)
         val readiness = readiness()
         readiness.onStateLoaded(book.id)
         awaitReady(readiness)

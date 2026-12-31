@@ -22,6 +22,7 @@ import org.evoionosp.abstrak.playback.ChapterNavigator
 import org.evoionosp.abstrak.playback.NavigableBook
 import org.evoionosp.abstrak.playback.PlaybackNotice
 import org.evoionosp.abstrak.playback.PlaybackState
+import org.evoionosp.abstrak.playback.PlaybackStatus
 import timber.log.Timber
 
 /**
@@ -112,10 +113,7 @@ internal class ShownLastBook(
         player.state.update {
             it.copy(
                 audiobook = book.audiobook,
-                isRestored = true,
-                isPlaying = false,
-                isPreparing = false,
-                isBuffering = false,
+                status = PlaybackStatus.RESTORED,
                 currentPositionMs = if (track == null) (book.positionSeconds * 1000).toLong() else at.offsetMs,
                 durationMs = trackSeconds * 1000L,
                 currentBookPositionSeconds = book.positionSeconds,

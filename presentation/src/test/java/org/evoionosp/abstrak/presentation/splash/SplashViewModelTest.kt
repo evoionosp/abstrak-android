@@ -73,6 +73,7 @@ import org.evoionosp.abstrak.domain.time.WallClock
 import org.evoionosp.abstrak.playback.LastBookRestore
 import org.evoionosp.abstrak.playback.PlaybackConnection
 import org.evoionosp.abstrak.playback.PlaybackState
+import org.evoionosp.abstrak.playback.PlaybackStatus
 import org.evoionosp.abstrak.presentation.testing.CapturingTree
 import org.evoionosp.abstrak.presentation.ui.catalog.CatalogAvailabilitySource
 import org.evoionosp.abstrak.presentation.ui.catalog.HomeShelvesSnapshot
@@ -228,7 +229,7 @@ class SplashViewModelTest {
             audiobooks.setSyncStatus("lib-1", SyncStatus.Success(lastSyncedAtMillis = 1L))
             val session = session()
             val book = testAudiobook("dune").copy(coverUrl = "")
-            val nowPlaying = nowPlaying(MutableStateFlow(PlaybackState(audiobook = book, isRestored = true)))
+            val nowPlaying = nowPlaying(MutableStateFlow(PlaybackState(audiobook = book, status = PlaybackStatus.RESTORED)))
             val viewModel = startup(FakeSessionStore(session), cachedLibrary(), nowPlaying = nowPlaying)
             viewModel.onThemeLoaded()
             advanceTimeBy(1_000)
@@ -247,7 +248,7 @@ class SplashViewModelTest {
         runTest(dispatcher) {
             val session = session()
             val book = testAudiobook("dune").copy(coverUrl = "")
-            val nowPlaying = nowPlaying(MutableStateFlow(PlaybackState(audiobook = book, isRestored = true)))
+            val nowPlaying = nowPlaying(MutableStateFlow(PlaybackState(audiobook = book, status = PlaybackStatus.RESTORED)))
             val viewModel = startup(FakeSessionStore(session), cachedLibrary(), nowPlaying = nowPlaying)
             viewModel.onThemeLoaded()
             advanceTimeBy(STARTUP_BUDGET_MILLIS - 1)

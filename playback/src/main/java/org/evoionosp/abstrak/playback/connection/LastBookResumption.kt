@@ -16,6 +16,7 @@ import org.evoionosp.abstrak.domain.download.usecase.ResolveLocalTracksUseCase
 import org.evoionosp.abstrak.domain.session.CoverArtCache
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
+import org.evoionosp.abstrak.playback.PlaybackStatus
 import timber.log.Timber
 
 /**
@@ -84,9 +85,7 @@ internal class LastBookResumption(
         player.state.update {
             it.copy(
                 audiobook = latest.audiobook,
-                isRestored = false,
-                isPreparing = true,
-                isBuffering = false,
+                status = PlaybackStatus.PREPARING,
                 currentBookPositionSeconds = startSeconds,
             )
         }
@@ -101,8 +100,7 @@ internal class LastBookResumption(
         val book = player.book ?: return
         val startedFrom = book.resumesFrom ?: return
         book.resumesFrom = null
-        player.state.update { it.copy(isPreparing = false) }
-        player.refresh()
+        player.showLoaded()
         sources.follow(book)
         serverPlaces.ask(book.id)?.let { player.serverPlace?.followLate(startedFrom, it) }
     }

@@ -287,11 +287,11 @@ in its final layout until it's in.
    headphones disconnect, and a network wake lock while streaming. A stream that fails before the book played
    isn't tried again, so the player says at once that it couldn't reach the server; once the book has played,
    the player keeps trying while it plays on from what it has, and says so after 10 s of failed loads.
-4. `PlaybackState` flows back to the mini player, the full player and Book Details. The media
-   notification and lock screen come from the Media3 session: skip back and forward buttons that jump
-   the app's skip lengths (previous and next chapter instead, if the listener picks that in Settings) and
-   an "Add bookmark" button, with the device's copy of the cover, which the server is asked for only while
-   it's in reach. A headset's or car's previous and next do the same as those skip buttons.
+4. `PlaybackState`, the book shown with one `PlaybackStatus` at a time, flows back to the mini player, the full
+   player and Book Details. The media notification and lock screen come from the Media3 session: skip back and
+   forward buttons that jump the app's skip lengths (previous and next chapter instead, if the listener picks
+   that in Settings) and an "Add bookmark" button, with the device's copy of the cover, which the server is asked
+   for only while it's in reach. A headset's or car's previous and next do the same as those skip buttons.
    Every controller's chapter skips go through `ChapterNavigator`, so quick presses move one chapter, and
    skips by the skip lengths go across audio files and add up. A stop from an outside controller saves the place
    without a second save for the same pause, and keeps the last book; the app's Stop forgets it.
