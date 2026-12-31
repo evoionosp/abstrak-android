@@ -58,6 +58,8 @@
     <string name="preferences_about_copy_version">Copy version</string>
     <string name="preferences_report_bug">Report a bug</string>
     <string name="preferences_report_bug_summary">Describe a problem and share diagnostics.</string>
+    <string name="preferences_privacy_policy">Privacy policy</string>
+    <string name="preferences_privacy_policy_summary">What stays on your phone, and what goes to your server.</string>
     <string name="report_bug_intro">Something not working as it should? Describe what happened in a GitHub issue: what you did, what you expected, and what the app did instead.</string>
     <string name="report_bug_diagnostics_intro">Attaching the diagnostics file helps find the cause. It contains the app version, your device and Android version, where the app was installed from, recent app events such as playback starting or a sync finishing, and recent errors and crashes. The file stays on your phone until you share it.</string>
     <string name="report_bug_diagnostics_privacy">Your server address, username and passwords are never added to the file.</string>

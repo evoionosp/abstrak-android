@@ -1,6 +1,8 @@
 package org.evoionosp.abstrak.presentation.settings
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -104,6 +106,47 @@ class PreferencesScreenTest {
         }
         composeRule.onNodeWithText(string(R.string.preferences_report_bug)).performClick()
         assertEquals(1, opened)
+    }
+
+    @Test
+    fun `the privacy policy sits between report a bug and the version, and asks to be opened`() {
+        val activity = composeRule.activity
+        shadowOf(activity.packageManager).getInternalMutablePackageInfo(activity.packageName).versionName = "1.0.0-play-release"
+        show(PreferencesUiState())
+        val privacyPolicy = topOf(string(R.string.preferences_privacy_policy))
+        assertTrue(privacyPolicy > topOf(string(R.string.preferences_report_bug)))
+        assertTrue(topOf("Abstrak 1.0.0-play-release") > privacyPolicy)
+        composeRule.onNodeWithText(string(R.string.preferences_privacy_policy_summary)).assertExists()
+        composeRule.onNodeWithText(string(R.string.preferences_privacy_policy)).performClick()
+        assertEquals(listOf(PreferencesAction.OpenPrivacyPolicy), actions)
+    }
+
+    @Test
+    fun `the route opens the privacy policy's page in the browser`() {
+        val opened = mutableListOf<String>()
+        val store = FakeAppSettingsStore()
+        val viewModel = PreferencesViewModel(store, AppSettingsSnapshot(store, CoroutineScope(Dispatchers.Unconfined)))
+        val browser =
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    opened += uri
+                }
+            }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalSnackbarController provides SnackbarController(), LocalUriHandler provides browser) {
+                PreferencesRoute(
+                    onBackClick = {},
+                    onOpenAppearance = {},
+                    onOpenNowPlaying = {},
+                    onOpenServerConnection = {},
+                    onOpenStorageDownloads = {},
+                    onOpenReportBug = {},
+                    viewModel = viewModel,
+                )
+            }
+        }
+        composeRule.onNodeWithText(string(R.string.preferences_privacy_policy)).performClick()
+        assertEquals(listOf("https://github.com/evoionosp/abstrak-android/blob/master/PRIVACY.md"), opened)
     }
 
     @Test

@@ -145,6 +145,11 @@ Verify an APK with [apksigner](https://developer.android.com/tools/apksigner):
 apksigner verify --print-certs abstrak.apk
 ```
 
+## Privacy
+
+Abstrak has no ads, analytics or tracking. What it keeps stays on your phone, and what it sends goes to the server
+you sign in to. The [privacy policy](PRIVACY.md) has the details.
+
 ## Contributing
 
 Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, and
