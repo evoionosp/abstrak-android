@@ -20,12 +20,12 @@ It is written in Kotlin with Jetpack Compose and Material 3 Expressive, and runs
 <table>
   <tr>
     <td align="center" valign="top" width="25%">
-      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_library.png" width="200" alt="Library grid in a light theme" /><br />
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_library.png" width="200" alt="Library as a grid of book covers in a light theme" /><br />
       <b>Library</b><br />
       <sub>Your library as a grid or a list</sub>
     </td>
     <td align="center" valign="top" width="25%">
-      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_book_details.png" width="200" alt="Book Details themed from the book's cover" /><br />
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_book_details.png" width="200" alt="Book Details in the colors of the book's cover" /><br />
       <b>Book Details</b><br />
       <sub>Themed from the cover, with credits, chapters and bookmarks</sub>
     </td>
@@ -42,17 +42,17 @@ It is written in Kotlin with Jetpack Compose and Material 3 Expressive, and runs
   </tr>
   <tr>
     <td align="center" valign="top" width="25%">
-      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_search.png" width="200" alt="Search results for a title" /><br />
-      <b>Search</b><br />
-      <sub>Titles and authors across your libraries</sub>
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_your_stats.png" width="200" alt="Your Stats with charts of the last 7 days and the last 12 months" /><br />
+      <b>Your Stats</b><br />
+      <sub>How much you listened this week and this year</sub>
     </td>
     <td align="center" valign="top" width="25%">
-      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6_downloads.png" width="200" alt="Downloads and storage settings" /><br />
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6_downloads.png" width="200" alt="Downloaded books with their sizes" /><br />
       <b>Downloads</b><br />
       <sub>Listen offline and keep storage in check</sub>
     </td>
     <td align="center" valign="top" width="25%">
-      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/7_offline_mode.png" width="200" alt="Library sync status with the offline mode switch" /><br />
+      <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/7_offline_mode.png" width="200" alt="Account sheet with the last sync and the offline mode switch" /><br />
       <b>Offline mode</b><br />
       <sub>Sync status, and a switch to use the app offline</sub>
     </td>
@@ -144,6 +144,11 @@ Verify an APK with [apksigner](https://developer.android.com/tools/apksigner):
 ```bash
 apksigner verify --print-certs abstrak.apk
 ```
+
+## Privacy
+
+Abstrak has no ads, analytics or tracking. What it keeps stays on your phone, and what it sends goes to the server
+you sign in to. The [privacy policy](PRIVACY.md) has the details.
 
 ## Contributing
 

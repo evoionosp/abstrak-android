@@ -21,6 +21,8 @@ Listen offline
 Browse
 • Home picks up where you left off, with the time left in each book
 • Your library as a grid or a list, and search across all your libraries
+• Sort your books, group them by series, or hide the ones you've finished
+• See how much you listen: this week, the whole year, and in all
 • Book details with the description, narrators, series, genres, chapters and bookmarks, themed from the cover
 
 Make it yours

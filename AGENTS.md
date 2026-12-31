@@ -848,6 +848,8 @@ These invariants must hold:
 - Backups leave out the session, connection settings, Android's local network answers, downloads, the listening stats
   and the database;
   keep it that way.
+- `PRIVACY.md` says what the app keeps on the phone, what it sends and to whom, and why it asks for a permission. A
+  change to any of these updates it in the same pull request, its date included.
 - Validate and normalize server URLs through `ServerUrlValidator`.
 - Servers on plain HTTP work: `:app`'s manifest allows cleartext traffic (`usesCleartextTraffic`),
   since a self-hosted server on a home network often has no TLS and the sign-in screen offers
@@ -1043,7 +1045,8 @@ These match [CONTRIBUTING.md](CONTRIBUTING.md).
   - `README.md`: user-visible features, the roadmap, build steps;
   - `ARCHITECTURE.md`: modules, data flows, design decisions, where code goes;
   - `AGENTS.md` (this file): rules, invariants, commands;
-  - `CONTRIBUTING.md`: the contribution workflow.
+  - `CONTRIBUTING.md`: the contribution workflow;
+  - `PRIVACY.md`: the privacy policy, which Google Play and Preferences link to: what the app keeps, sends and asks for.
 - `CLAUDE.md` only imports this file (`@AGENTS.md`) so Claude Code loads it. Keep rules here, never
   in `CLAUDE.md`.
 - Docs describe the current state. Don't add changelog-style history; git history holds it.
@@ -1060,4 +1063,4 @@ These match [CONTRIBUTING.md](CONTRIBUTING.md).
       icons.
 - [ ] No secrets, tokens or personal server details in code, tests, logs or commits.
 - [ ] Module and package rules hold (Gradle and `PackageDependencyTest` agree).
-- [ ] README.md, ARCHITECTURE.md and AGENTS.md still describe the code.
+- [ ] README.md, ARCHITECTURE.md, AGENTS.md and PRIVACY.md still describe the code.

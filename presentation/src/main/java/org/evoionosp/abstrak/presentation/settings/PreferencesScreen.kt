@@ -1,22 +1,26 @@
 package org.evoionosp.abstrak.presentation.settings
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.dropUnlessResumed
 import org.evoionosp.abstrak.presentation.R
 import org.evoionosp.abstrak.presentation.designsystem.component.header.CollapsingTitleScaffold
 import org.evoionosp.abstrak.presentation.designsystem.component.list.GroupDivider
@@ -24,6 +28,7 @@ import org.evoionosp.abstrak.presentation.designsystem.component.list.ListGroup
 import org.evoionosp.abstrak.presentation.designsystem.component.list.NavigationListItem
 import org.evoionosp.abstrak.presentation.designsystem.component.list.SwitchListItem
 import org.evoionosp.abstrak.presentation.settings.components.AboutListItem
+import org.evoionosp.abstrak.presentation.ui.link.openIfAble
 
 @Composable
 fun PreferencesRoute(
@@ -38,6 +43,8 @@ fun PreferencesRoute(
     viewModel: PreferencesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
+    val openPrivacyPolicy = dropUnlessResumed { uriHandler.openIfAble(PRIVACY_POLICY_URL) }
     PreferencesScreen(
         state = state,
         onBackClick = onBackClick,
@@ -48,6 +55,7 @@ fun PreferencesRoute(
                 PreferencesAction.OpenServerConnection -> onOpenServerConnection()
                 PreferencesAction.OpenStorageDownloads -> onOpenStorageDownloads()
                 PreferencesAction.OpenReportBug -> onOpenReportBug()
+                PreferencesAction.OpenPrivacyPolicy -> openPrivacyPolicy()
                 is PreferencesAction.SearchAllLibrariesChange -> viewModel.onAction(action)
             }
         },
@@ -122,11 +130,32 @@ fun PreferencesScreen(
                         leading = { PreferenceIcon(Icons.Rounded.BugReport) },
                     )
                     GroupDivider()
+                    NavigationListItem(
+                        headline = stringResource(R.string.preferences_privacy_policy),
+                        supporting = stringResource(R.string.preferences_privacy_policy_summary),
+                        onClick = { onAction(PreferencesAction.OpenPrivacyPolicy) },
+                        leading = { PreferenceIcon(Icons.Rounded.PrivacyTip) },
+                        trailing = { OpensInBrowserIcon() },
+                    )
+                    GroupDivider()
                     AboutListItem(leading = { PreferenceIcon(Icons.Rounded.Info) })
                 }
             }
         }
     }
+}
+
+/** Google Play requires a link to it in the app. The page is `PRIVACY.md`, as the last release has it. */
+internal const val PRIVACY_POLICY_URL = "https://github.com/evoionosp/abstrak-android/blob/master/PRIVACY.md"
+
+/** In place of a page's chevron: the row leaves the app. */
+@Composable
+private fun OpensInBrowserIcon() {
+    Icon(
+        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
