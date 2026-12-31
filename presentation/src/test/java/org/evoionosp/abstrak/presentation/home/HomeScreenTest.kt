@@ -284,7 +284,7 @@ class HomeScreenTest {
         val books = listOf(book("b0", "Dune", started = true), book("b1", "Emma"), book("b2", "Ubik", started = true), book("b3", "Kim"))
         showHome(content(shelvesOf(books = books)))
         books.forEach { book ->
-            val cards = cardTexts(book.title)
+            val cards = cardTexts(book.title!!)
             assertEquals("${book.title} in Recently Added and Discover", 2, cards.size)
             cards.forEach { assertEquals(listOf(book.title, book.author), it) }
         }
@@ -298,7 +298,7 @@ class HomeScreenTest {
         showHome(content(shelvesOf(books = books, continueListening = books).copy(discover = emptyList())))
         composeRule.onNodeWithText(string(R.string.home_recently_added)).assertIsDisplayed()
         composeRule.onAllNodesWithText(string(R.string.home_discover)).assertCountEquals(0)
-        books.forEach { assertEquals("${it.title} on two shelves", 2, cardTexts(it.title).size) }
+        books.forEach { assertEquals("${it.title} on two shelves", 2, cardTexts(it.title!!).size) }
     }
 
     @Test
@@ -322,7 +322,7 @@ class HomeScreenTest {
                     listOf(book.title, book.author),
                     listOf(book.title, book.author),
                 )
-            assertEquals(expected, cardTexts(book.title))
+            assertEquals(expected, cardTexts(book.title!!))
         }
     }
 

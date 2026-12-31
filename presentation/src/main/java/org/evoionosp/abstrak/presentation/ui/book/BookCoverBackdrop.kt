@@ -26,8 +26,8 @@ private const val BACKDROP_PX = 12
 @Composable
 fun BookCoverBackdrop(
     coverUrl: String,
-    title: String,
-    author: String,
+    title: String?,
+    author: String?,
     modifier: Modifier = Modifier,
     fadeTo: Color = MaterialTheme.colorScheme.surface,
 ) {

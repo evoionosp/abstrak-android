@@ -76,6 +76,7 @@ import org.evoionosp.abstrak.domain.server.ServerReachability
 import org.evoionosp.abstrak.domain.session.LoginSession
 import org.evoionosp.abstrak.domain.session.usecase.GetCurrentSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
+import org.evoionosp.abstrak.domain.testing.EnglishNames
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
@@ -304,7 +305,7 @@ class BookDetailsViewModelTest {
                 bookmarkInteractions =
                     BookmarkInteractions(
                         observe = ObserveBookmarksUseCase(bookmarks),
-                        add = AddBookmarkUseCase(bookmarks, scheduler, WallClock { 1L }),
+                        add = AddBookmarkUseCase(bookmarks, scheduler, WallClock { 1L }, EnglishNames),
                         rename = RenameBookmarkUseCase(bookmarks, scheduler),
                         delete = DeleteBookmarkUseCase(bookmarks, scheduler),
                         restore = RestoreBookmarkUseCase(bookmarks, scheduler),
@@ -1268,7 +1269,7 @@ class BookDetailsViewModelTest {
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.chapters.isNotEmpty() && it.progressSeconds == 150.0 }
                 harness.viewModel.playChapter(chapters[2])
-                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[2]) }
+                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[2], index = 2) }
                 verify(exactly = 0) { harness.playbackConnection.seekToBookSeconds(any(), any()) }
                 verify(exactly = 0) { harness.playbackConnection.play() }
                 harness.viewModel.confirmPlayFrom()
@@ -1288,7 +1289,7 @@ class BookDetailsViewModelTest {
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.chapters.isNotEmpty() && it.progressSeconds == 150.0 }
                 harness.viewModel.playChapter(chapters[0])
-                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[0]) }
+                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[0], index = 0) }
                 harness.viewModel.dismissPlayFrom()
                 awaitSatisfying { it.pendingPlayFrom == null }
                 verify(exactly = 0) { harness.playbackConnection.seekToBookSeconds(any(), any()) }
@@ -1357,7 +1358,7 @@ class BookDetailsViewModelTest {
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.chapters.isNotEmpty() && it.progressSeconds == 150.0 }
                 harness.viewModel.playChapter(chapters[2])
-                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[2]) }
+                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[2], index = 2) }
                 assertEquals(emptyList<BookDetailsUiEvent>(), events)
                 harness.viewModel.confirmPlayFrom()
                 assertEquals(listOf(BookDetailsUiEvent.OpenPlayer), events)
@@ -1373,7 +1374,7 @@ class BookDetailsViewModelTest {
             harness.viewModel.uiState.test {
                 awaitSatisfying { it.chapters.isNotEmpty() && it.progressSeconds == 150.0 }
                 harness.viewModel.playChapter(chapters[0])
-                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[0]) }
+                awaitSatisfying { it.pendingPlayFrom == PlayFrom.Chapter("book-1", chapters[0], index = 0) }
                 harness.viewModel.dismissPlayFrom()
                 awaitSatisfying { it.pendingPlayFrom == null }
                 assertEquals(emptyList<BookDetailsUiEvent>(), events)

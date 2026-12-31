@@ -129,6 +129,26 @@ class SearchAudiobooksUseCaseTest {
         }
 
     @Test
+    fun `a name the server doesn't have is no word to find, and a book without a title comes after the ones with`() =
+        runTest {
+            val untitled = book("untitled", "lib-1", title = null, author = "Frank Herbert")
+            val anonymous = book("anonymous", "lib-1", title = "Beowulf", author = null)
+            val graph = graph(lib1Books = listOf(untitled, dune, anonymous), lib2Books = emptyList())
+            assertEquals(listOf("Dune", null), graph.useCase(flowOf("herbert")).first().titles())
+            assertEquals(listOf("Beowulf"), graph.useCase(flowOf("beowulf")).first().titles())
+            for (words in listOf("untitled", "unknown", "author", "null")) {
+                assertEquals(words, emptyList<String?>(), graph.useCase(flowOf(words)).first().titles())
+            }
+        }
+
+    @Test
+    fun `the books of a library the server has no name for are found too`() =
+        runTest {
+            val graph = graph(libraries = listOf(testLibrary(id = "lib-1", isSelected = true).copy(name = null)))
+            assertEquals(listOf("Dune" to null), graph.useCase(flowOf("dune")).first().titlesWithLibraries())
+        }
+
+    @Test
     fun `no selected library with the preference off finds nothing`() =
         runTest {
             val graph =
@@ -170,12 +190,12 @@ class SearchAudiobooksUseCaseTest {
     private fun book(
         id: String,
         libraryId: String,
-        title: String,
-        author: String,
+        title: String?,
+        author: String?,
     ) = testAudiobook(id = id, libraryId = libraryId).copy(title = title, author = author)
 
-    private fun List<AudiobookSearchResult>?.titles(): List<String> = orEmpty().map { it.audiobook.title }
+    private fun List<AudiobookSearchResult>?.titles(): List<String?> = orEmpty().map { it.audiobook.title }
 
-    private fun List<AudiobookSearchResult>?.titlesWithLibraries(): List<Pair<String, String>> =
+    private fun List<AudiobookSearchResult>?.titlesWithLibraries(): List<Pair<String?, String?>> =
         orEmpty().map { it.audiobook.title to it.libraryName }
 }

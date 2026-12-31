@@ -83,7 +83,7 @@ class LibraryScreenTest {
         books.forEach { book ->
             val read =
                 composeRule
-                    .onNode(hasClickAction() and hasText(book.title))
+                    .onNode(hasClickAction() and hasText(book.title!!))
                     .fetchSemanticsNode()
                     .config[SemanticsProperties.Text]
                     .map { it.text }

@@ -76,6 +76,7 @@ import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.domain.stats.usecase.RecordListeningUseCase
+import org.evoionosp.abstrak.domain.testing.EnglishNames
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeLastBookStore
 import org.evoionosp.abstrak.domain.testing.FakeListeningSessionStore
@@ -1982,6 +1983,7 @@ class PlaybackConnectionTest {
                 coverArtCache = CoverArtCache { },
                 localNetworkAccess = localNetwork,
                 streamHealth = StreamHealth(scope),
+                names = EnglishNames,
             )
         runCurrent()
         return Graph(

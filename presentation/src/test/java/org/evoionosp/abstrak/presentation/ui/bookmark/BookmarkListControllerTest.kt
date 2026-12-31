@@ -20,6 +20,7 @@ import org.evoionosp.abstrak.domain.bookmark.usecase.SchedulePendingBookmarkSync
 import org.evoionosp.abstrak.domain.bookmark.usecase.SyncBookmarksUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetCurrentSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
+import org.evoionosp.abstrak.domain.testing.EnglishNames
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
 import org.evoionosp.abstrak.domain.testing.FakeSessionStore
@@ -41,7 +42,7 @@ class BookmarkListControllerTest {
         io.mockk.coEvery { getValidSession() } returns null
         return BookmarkInteractions(
             observe = ObserveBookmarksUseCase(repository),
-            add = AddBookmarkUseCase(repository, scheduler, WallClock { 1L }),
+            add = AddBookmarkUseCase(repository, scheduler, WallClock { 1L }, EnglishNames),
             rename = RenameBookmarkUseCase(repository, scheduler),
             delete = DeleteBookmarkUseCase(repository, scheduler),
             restore = RestoreBookmarkUseCase(repository, scheduler),

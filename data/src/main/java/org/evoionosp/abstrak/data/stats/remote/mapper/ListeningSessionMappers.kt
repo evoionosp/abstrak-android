@@ -6,10 +6,10 @@ import java.time.format.TextStyle
 import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.roundToLong
-import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
 import org.evoionosp.abstrak.data.diagnostics.readAppEnvironment
 import org.evoionosp.abstrak.data.stats.remote.dto.DeviceInfoDto
 import org.evoionosp.abstrak.data.stats.remote.dto.ListeningSessionDto
+import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.stats.model.ListeningSession
 
 /** This device as the server lists it beside its listening. */
@@ -37,8 +37,8 @@ internal val ListeningSession.listenedSeconds: Long get() = (listenedMillis / 1_
 internal fun List<ListeningSession>.secondsByDay(): Map<LocalDate, Long> =
     groupBy { it.date }.mapValues { (_, sessions) -> sessions.sumOf { it.listenedSeconds } }
 
-/** With its book's title and author, which older servers don't look up themselves. */
-internal fun ListeningSession.toDto(book: AudiobookEntity?) =
+/** With its book's title and author as the server has them, which older servers don't look up themselves. */
+internal fun ListeningSession.toDto(book: Audiobook?) =
     ListeningSessionDto(
         id = id,
         libraryId = libraryId,
@@ -46,7 +46,7 @@ internal fun ListeningSession.toDto(book: AudiobookEntity?) =
         mediaType = "book",
         displayTitle = book?.title.orEmpty(),
         displayAuthor = book?.author.orEmpty(),
-        mediaMetadata = book?.let { ListeningSessionDto.MediaMetadataDto(it.title, it.author) },
+        mediaMetadata = book?.let { ListeningSessionDto.MediaMetadataDto(it.title.orEmpty(), it.author.orEmpty()) },
         playMethod = PLAY_METHOD_LOCAL,
         mediaPlayer = "ExoPlayer",
         date = date.toString(),

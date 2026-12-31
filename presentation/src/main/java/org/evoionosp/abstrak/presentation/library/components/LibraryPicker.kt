@@ -31,6 +31,7 @@ import org.evoionosp.abstrak.presentation.designsystem.component.header.HeaderPi
 import org.evoionosp.abstrak.presentation.designsystem.component.header.HeaderPillTitle
 import org.evoionosp.abstrak.presentation.ui.catalog.LibraryPickerSheet
 import org.evoionosp.abstrak.presentation.ui.model.LibraryUiModel
+import org.evoionosp.abstrak.presentation.ui.names.shownLibraryName
 
 /**
  * The library shown, which opens the others to switch to, joined to the button for how its books show, which is off
@@ -63,7 +64,8 @@ internal fun LibraryPicker(
             elevation = LibraryPickerDefaults.elevation(),
             contentPadding = LibraryPickerDefaults.ContentPadding,
         ) {
-            HeaderPillTitle(text = selectedLibraryName.orEmpty(), modifier = Modifier.weight(1f))
+            val name = if (selectedLibraryId == null) "" else shownLibraryName(selectedLibraryName)
+            HeaderPillTitle(text = name, modifier = Modifier.weight(1f))
             Icon(
                 imageVector = Icons.Rounded.ArrowDropDown,
                 contentDescription = stringResource(R.string.library_dropdown_label),

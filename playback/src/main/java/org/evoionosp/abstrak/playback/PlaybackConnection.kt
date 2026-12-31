@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.evoionosp.abstrak.domain.audiobook.ShownNames
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.PlaybackProgress
 import org.evoionosp.abstrak.domain.audiobook.playback.PlaybackPositionCalculator
@@ -89,6 +90,7 @@ class PlaybackConnection
         coverArtCache: CoverArtCache,
         private val localNetworkAccess: LocalNetworkAccess,
         private val streamHealth: StreamHealth,
+        names: ShownNames,
     ) : LastBookRestore {
         private val told = PlaybackNotices()
         val notices: Flow<PlaybackNotice> = told.all
@@ -105,7 +107,7 @@ class PlaybackConnection
         val playbackState = player.state.asStateFlow()
         private val saver = ProgressSaver(player, progressReadOrder, getValidSessionUseCase, savePlaybackProgress)
         private val sleepTimer = SleepTimer(connectionScope, clock, player.state, onEnd = ::pause)
-        private val items = BookMediaItems(calculator)
+        private val items = BookMediaItems(calculator, names)
         private val sources = TrackSources(player, items, observeBookDownloads, resolveLocalTracks)
         private val serverPlaces =
             ServerPlaceRequests(connectionScope, connectivityObserver, getValidSessionUseCase, resolveResumePosition)

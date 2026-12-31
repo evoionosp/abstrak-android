@@ -198,6 +198,27 @@ class ListeningStatsRepositoryImplTest {
         }
 
     @Test
+    fun `a session of a book the server has no author for goes out without one, never with the app's own words`() =
+        runTest(testDispatcher) {
+            val repository = repository()
+            database.audiobookDao().upsertAudiobooks(
+                listOf(
+                    AudiobookEntity("book-1", "lib-1", "Beowulf", "", "", null, 5_400L),
+                    AudiobookEntity("book-2", "lib-1", "Edda", "Unknown Author", "", null, 5_400L),
+                ),
+            )
+            serverRule.enqueueJson(200, """{"results": []}""")
+            val day = LocalDate.of(2026, 12, 29)
+            val listened = listOf("book-1", "book-2").map { session("s-$it", it, day, listenedMillis = 60_000L) }
+            repository.sendSessions(serverRule.baseUrl(), "token", listened)
+            val body = JsonParser.parseString(serverRule.takeRequest().body.readUtf8()).asJsonObject
+            for (sent in body.getAsJsonArray("sessions").map { it.asJsonObject }) {
+                assertEquals("", sent["displayAuthor"].asString)
+                assertEquals("", sent.getAsJsonObject("mediaMetadata")["authorName"].asString)
+            }
+        }
+
+    @Test
     fun `sessions that couldn't be sent, or were sent for a sign-in since replaced, stay`() =
         runTest(testDispatcher) {
             val repository = repository()

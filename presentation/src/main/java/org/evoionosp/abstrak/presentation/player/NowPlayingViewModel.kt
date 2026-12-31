@@ -452,7 +452,8 @@ class NowPlayingViewModel
         ) {
             val playback = playbackState.value
             if (playback.audiobook?.id != audiobookId) return
-            playFrom.request(PlayFrom.Chapter(audiobookId, chapter), playback.currentBookPositionSeconds, ::goTo)
+            val target = PlayFrom.Chapter(audiobookId, chapter, uiState.value.chapters.indexOf(chapter))
+            playFrom.request(target, playback.currentBookPositionSeconds, ::goTo)
         }
 
         fun confirmPlayFrom() = playFrom.confirm(::goTo)

@@ -17,12 +17,13 @@ import org.evoionosp.abstrak.presentation.ui.action.InFlightActions
 import org.evoionosp.abstrak.presentation.ui.message.SnackbarMessage
 
 sealed interface DeleteDownloadTarget {
-    val name: String
+    /** Null when the server has none. */
+    val name: String?
     val bytes: Long
 
     data class Chapter(
         val index: Int,
-        override val name: String,
+        override val name: String?,
         override val bytes: Long,
         /** Other chapters in the same audio files, whose downloads go too. */
         val sharedWith: Int = 0,
@@ -30,7 +31,7 @@ sealed interface DeleteDownloadTarget {
     ) : DeleteDownloadTarget
 
     data class Book(
-        override val name: String,
+        override val name: String?,
         override val bytes: Long,
     ) : DeleteDownloadTarget
 }

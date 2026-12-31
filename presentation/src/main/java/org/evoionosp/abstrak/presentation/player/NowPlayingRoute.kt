@@ -93,7 +93,7 @@ internal fun MiniPlayerRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     MiniPlayer(
         audiobook = audiobook,
-        chapterTitle = uiState.chapterTitle,
+        chapterTitle = uiState.chapterTitle(),
         isPlaying = uiState.playback.isPlaying,
         isLoading = uiState.isLoading,
         skipBackwardSeconds = uiState.preferences.skipBackwardSeconds,

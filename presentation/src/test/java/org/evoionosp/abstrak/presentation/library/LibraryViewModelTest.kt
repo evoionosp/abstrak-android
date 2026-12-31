@@ -94,6 +94,13 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun `the authors counted are the ones the server names`() {
+        audiobooks.setAudiobooks("lib-1", listOf(book("dune"), book("beowulf").copy(author = null)))
+        val shelves = viewModel().uiState.value.shelves()
+        assertEquals(2 to 1, shelves.bookCount to shelves.authorCount)
+    }
+
+    @Test
     fun `the library's options are saved, show in the state, and arrange the books`() {
         audiobooks.deviceProgress.value = mapOf("dune" to PlaybackProgress(3_600.0, 3_600.0, isFinished = true))
         val viewModel = viewModel()

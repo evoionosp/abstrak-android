@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import org.evoionosp.abstrak.presentation.player.NowPlayingUiState
 import org.evoionosp.abstrak.presentation.player.PlayerAction
+import org.evoionosp.abstrak.presentation.player.chapterTitle
 import org.evoionosp.abstrak.presentation.ui.bookmark.AddBookmarkButton
 import org.evoionosp.abstrak.presentation.ui.bookmark.BookmarksSheet
 import org.evoionosp.abstrak.presentation.ui.chapter.ChaptersSheet
@@ -77,7 +78,7 @@ internal fun PlayerSheets(
             SleepSheet(
                 sleepTimer = state.playback.sleepTimer,
                 sleepRemainingMs = state.playback.sleepRemainingMs,
-                currentChapterTitle = state.chapterTitle,
+                currentChapterTitle = state.chapterTitle(),
                 endOfChapterAvailable = state.endOfChapterAvailable,
                 persistedMinutes = persistedSleepMinutes,
                 onAction = onAction,

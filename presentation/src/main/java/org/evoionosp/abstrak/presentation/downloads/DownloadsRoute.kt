@@ -8,6 +8,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadDialog
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
+import org.evoionosp.abstrak.presentation.ui.names.shownNames
 
 @Composable
 fun DownloadsRoute(
@@ -37,7 +38,7 @@ fun DownloadsRoute(
     )
     state.pendingDelete?.let { pending ->
         DeleteDownloadDialog(
-            itemNames = pending.titles,
+            itemNames = pending.titles.map(shownNames()::title),
             freedBytes = pending.bytes,
             onConfirm = viewModel::confirmDelete,
             onDismiss = viewModel::dismissDelete,

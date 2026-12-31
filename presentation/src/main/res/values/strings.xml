@@ -124,6 +124,8 @@
     <string name="home_recently_added">Recently Added</string>
     <string name="home_discover">Discover</string>
     <string name="library_dropdown_label">Library</string>
+    <!-- What a library is called where the server has no name for it -->
+    <string name="unnamed_library">Library</string>
     <!-- The button beside the library's name in the Library tab, and the sheet it opens -->
     <string name="library_options">Library options</string>
     <string name="library_show_as_list">Show as list items</string>

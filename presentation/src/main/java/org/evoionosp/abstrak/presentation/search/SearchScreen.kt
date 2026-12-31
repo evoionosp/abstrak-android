@@ -41,6 +41,7 @@ import org.evoionosp.abstrak.presentation.ui.catalog.RootHeader
 import org.evoionosp.abstrak.presentation.ui.catalog.RootHeaderDefaults
 import org.evoionosp.abstrak.presentation.ui.catalog.RootScreenSurface
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
+import org.evoionosp.abstrak.presentation.ui.names.shownLibraryName
 
 @Composable
 fun SearchScreen(
@@ -138,7 +139,7 @@ fun SearchScreen(
                         ) { result ->
                             AudiobookListRow(
                                 audiobook = result.audiobook,
-                                detail = result.libraryName,
+                                detail = shownLibraryName(result.libraryName),
                                 onClick = { onOpenAudiobook(result.audiobook) },
                                 enabled = availability.isPlayable(result.audiobook),
                             )

@@ -47,27 +47,30 @@ class UiModelsTest {
 
     @Test
     fun `a book's authors are credited one by one, as the catalog joins them`() {
-        assertEquals(listOf("Terry Pratchett", "Neil Gaiman"), "Terry Pratchett, Neil Gaiman".creditedAuthorNames())
-        assertEquals(listOf("Aesop"), " Aesop ,, ".creditedAuthorNames())
+        assertEquals(listOf("Terry Pratchett", "Neil Gaiman"), audiobook(author = "Terry Pratchett, Neil Gaiman").authorNames())
+        assertEquals(listOf("Aesop"), audiobook(author = " Aesop ,, ").authorNames())
     }
 
     @Test
-    fun `a book the server names no author for credits none, while its card still reads Unknown Author`() {
-        assertEquals(emptyList<String>(), Audiobook.UNKNOWN_AUTHOR.creditedAuthorNames())
-        assertEquals(emptyList<String>(), "  ".creditedAuthorNames())
-        assertEquals(listOf(Audiobook.UNKNOWN_AUTHOR), Audiobook.UNKNOWN_AUTHOR.toAuthorNames())
-        assertEquals(listOf(Audiobook.UNKNOWN_AUTHOR), "".toAuthorNames())
+    fun `a book the server names no author for credits none, and stays without one through the ui model and back`() {
+        val anonymous = audiobook(author = null).copy(title = null)
+        assertEquals(emptyList<String>(), anonymous.authorNames())
+        assertEquals(emptyList<String>(), anonymous.toUiModel().authorNames)
+        assertEquals(null to null, anonymous.toUiModel().let { it.title to it.author })
+        assertEquals(anonymous, anonymous.toUiModel().toDomain())
     }
 
-    private fun audiobook(progressSeconds: Double?) =
-        Audiobook(
-            id = "book-1",
-            libraryId = "lib-1",
-            title = "Dune",
-            author = "Frank Herbert",
-            coverUrl = "https://example.com/cover.jpg",
-            series = null,
-            durationInSeconds = 36_000L,
-            progressSeconds = progressSeconds,
-        )
+    private fun audiobook(
+        progressSeconds: Double? = null,
+        author: String? = "Frank Herbert",
+    ) = Audiobook(
+        id = "book-1",
+        libraryId = "lib-1",
+        title = "Dune",
+        author = author,
+        coverUrl = "https://example.com/cover.jpg",
+        series = null,
+        durationInSeconds = 36_000L,
+        progressSeconds = progressSeconds,
+    )
 }

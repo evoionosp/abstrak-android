@@ -128,9 +128,19 @@ class PlaybackPositionCalculatorTest {
     }
 
     @Test
-    fun `chapterTitleForTrack falls back to the track title without chapter metadata`() {
-        val track = track(index = 0, start = 0, duration = 100, title = "Track 1")
-        assertEquals("Track 1", calculator.chapterTitleForTrack(track, emptyList()))
+    fun `an audio file starts in the chapter its first second is in, and in none before the first or without chapters`() {
+        val chapters =
+            listOf(
+                AudiobookChapter("One", startInSeconds = 10, endInSeconds = 100),
+                AudiobookChapter("Two", startInSeconds = 100, endInSeconds = null),
+            )
+        assertEquals(
+            listOf(-1, 0, 1, 1),
+            listOf(0L, 10L, 100L, 5_000L).map { start ->
+                calculator.chapterIndexAtStartOf(track(index = 0, start = start, duration = 100), chapters)
+            },
+        )
+        assertEquals(-1, calculator.chapterIndexAtStartOf(track(index = 0, start = 0, duration = 100), emptyList()))
     }
 
     private fun track(

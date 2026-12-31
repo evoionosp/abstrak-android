@@ -1,6 +1,7 @@
 package org.evoionosp.abstrak.data.download.local.dao
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookDetailEntity
 import org.evoionosp.abstrak.data.download.local.entity.TrackDownloadEntity
 import org.evoionosp.abstrak.data.library.local.db.AbstrakDatabase
 import org.evoionosp.abstrak.data.test.TestDatabase
@@ -396,6 +397,28 @@ class TrackDownloadDaoTest {
             dao.deleteBook("book-1")
             assertEquals(emptyList<TrackDownloadEntity>(), dao.getForBook("book-1"))
             assertEquals(1, dao.getForBook("book-2").size)
+        }
+
+    @Test
+    fun `the books downloaded go by title, the ones without a title last`() =
+        runTest {
+            for ((id, title) in listOf("book-1" to "", "book-2" to "emma", "book-3" to "Dune")) {
+                database.audiobookDetailDao().upsertDetail(
+                    AudiobookDetailEntity(
+                        audiobookId = id,
+                        libraryId = "lib-1",
+                        title = title,
+                        author = "",
+                        coverUrl = "",
+                        series = null,
+                        durationInSeconds = null,
+                        description = null,
+                        refreshedAtMillis = 0L,
+                    ),
+                )
+                dao.upsertAll(listOf(testTrackDownloadEntity(audiobookId = id)))
+            }
+            assertEquals(listOf("Dune", "emma", ""), dao.observeDownloadedBooks().first().map { it.detail.title })
         }
 
     @Test

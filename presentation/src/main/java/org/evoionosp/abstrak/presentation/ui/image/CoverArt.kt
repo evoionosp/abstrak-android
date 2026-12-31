@@ -25,12 +25,14 @@ import coil.request.SuccessResult
 import java.io.IOException
 import java.net.HttpURLConnection
 import kotlin.coroutines.cancellation.CancellationException
+import org.evoionosp.abstrak.playback.LocalizedNames
 import timber.log.Timber
 
+/** A book's cover, by its address, or drawn with its names, null for one the server doesn't have. */
 internal data class CoverArt(
     val url: String,
-    val title: String,
-    val author: String,
+    val title: String?,
+    val author: String?,
 )
 
 private val COVER_PALETTE =
@@ -231,7 +233,8 @@ internal class CoverArtInterceptor(
         chain: Interceptor.Chain,
         model: CoverArt,
     ): ImageResult {
-        val cover = generateCoverBitmap(model.title, model.author)
+        val names = LocalizedNames(chain.request.context)
+        val cover = generateCoverBitmap(names.title(model.title), names.author(model.author))
         val blurPx = chain.request.parameters.value<Int>(BLUR_PX)
         val bitmap = if (blurPx == null) cover else cover.shrunkTo(blurPx)
         return SuccessResult(bitmap.toDrawable(chain.request.context.resources), chain.request, DataSource.MEMORY)

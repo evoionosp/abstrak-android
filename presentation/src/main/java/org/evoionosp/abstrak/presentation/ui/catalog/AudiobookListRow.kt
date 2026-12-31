@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.presentation.designsystem.theme.AbstrakSpacing
 import org.evoionosp.abstrak.presentation.ui.book.BookCover
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
+import org.evoionosp.abstrak.presentation.ui.names.shownNames
 
 @Composable
 internal fun AudiobookListRow(
@@ -91,15 +92,16 @@ internal fun AudiobookListRow(
             }
         }
         Column(modifier = Modifier.weight(1f)) {
+            val names = shownNames()
             Text(
-                text = audiobook.title,
+                text = names.title(audiobook.title),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = audiobook.author,
+                text = names.author(audiobook.author),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

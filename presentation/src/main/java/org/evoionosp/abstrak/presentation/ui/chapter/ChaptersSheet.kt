@@ -136,6 +136,7 @@ private fun ChaptersList(
             val isCurrent = index == currentChapterIndex
             ChapterRow(
                 chapter = chapter,
+                index = index,
                 isCurrent = isCurrent,
                 onPlay = { onChapterClick(chapter) },
                 contentPadding = ChapterRowDefaults.contentPadding(horizontal = SheetHorizontalPadding),

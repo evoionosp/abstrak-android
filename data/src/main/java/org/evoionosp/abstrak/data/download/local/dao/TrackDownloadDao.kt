@@ -29,7 +29,7 @@ interface TrackDownloadDao {
     @Transaction
     @Query(
         "SELECT * FROM audiobook_details WHERE audiobookId IN (SELECT audiobookId FROM track_downloads) " +
-            "ORDER BY title COLLATE NOCASE ASC, audiobookId ASC",
+            "ORDER BY title = '', title COLLATE NOCASE ASC, audiobookId ASC",
     )
     fun observeDownloadedBooks(): Flow<List<DownloadedBookRows>>
 

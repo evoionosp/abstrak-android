@@ -40,18 +40,16 @@ class PlaybackPositionCalculator
             return (fromTracks.takeIf { it > 0 } ?: audiobook.durationInSeconds ?: 0L).toDouble()
         }
 
-        fun chapterTitleForTrack(
+        /** The chapter the audio file starts in; -1 when that's in none. */
+        fun chapterIndexAtStartOf(
             track: AudiobookTrack,
             chapters: List<AudiobookChapter>,
-        ): String {
-            if (chapters.isEmpty()) return track.title
+        ): Int {
             val startSeconds = track.startOffsetInSeconds
-            val chapter =
-                chapters.firstOrNull { chapter ->
-                    startSeconds >= chapter.startInSeconds &&
-                        (chapter.endInSeconds == null || startSeconds < chapter.endInSeconds)
-                }
-            return chapter?.title ?: track.title
+            return chapters.indexOfFirst { chapter ->
+                startSeconds >= chapter.startInSeconds &&
+                    (chapter.endInSeconds == null || startSeconds < chapter.endInSeconds)
+            }
         }
 
         fun chapterIndexAt(

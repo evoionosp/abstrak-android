@@ -35,6 +35,7 @@ import org.evoionosp.abstrak.presentation.bookdetails.components.BookHeroCover
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookPrimaryActions
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookProgressSummary
 import org.evoionosp.abstrak.presentation.ui.book.BookCoverBackdrop
+import org.evoionosp.abstrak.presentation.ui.names.shownNames
 import org.evoionosp.abstrak.presentation.ui.nowplaying.END_PANE_FRACTION
 import org.evoionosp.abstrak.presentation.ui.nowplaying.miniPlayerKeepsToEndPane
 
@@ -83,7 +84,7 @@ internal fun BookDetailsLandscape(
                         .padding(top = statusBar, bottom = maxOf(statusBar, coveredBelowCover))
                         .padding(horizontal = PaneHorizontalPadding, vertical = PaneVerticalPadding),
             )
-            BookDetailsTopBar(title = audiobook.title, collapsed = false, onBackClick = onBackClick)
+            BookDetailsTopBar(title = shownNames().title(audiobook.title), collapsed = false, onBackClick = onBackClick)
         }
         BookDetailsSidePane(
             state = state,

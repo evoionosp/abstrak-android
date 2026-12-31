@@ -9,7 +9,7 @@ import org.junit.Test
 class PlayFromConfirmationTest {
     private val gone = mutableListOf<PlayFrom>()
     private val confirmation = PlayFromConfirmation()
-    private val chapter = PlayFrom.Chapter("book", AudiobookChapter("The Two Frogs", 513, 575))
+    private val chapter = PlayFrom.Chapter("book", AudiobookChapter("The Two Frogs", 513, 575), index = 1)
     private val bookmark = PlayFrom.AtBookmark(Bookmark("book", 790.5, "Mice bell idea", 1L))
 
     @Test
@@ -40,7 +40,6 @@ class PlayFromConfirmationTest {
 
     @Test
     fun `a chapter plays from its start, a bookmark from its second`() {
-        assertEquals("The Two Frogs" to 513.0, chapter.title to chapter.seconds)
-        assertEquals("Mice bell idea" to 790.5, bookmark.title to bookmark.seconds)
+        assertEquals(listOf(513.0, 790.5), listOf(chapter.seconds, bookmark.seconds))
     }
 }

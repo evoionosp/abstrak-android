@@ -7,7 +7,7 @@ import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.presentation.ui.book.PlayFrom
 import org.evoionosp.abstrak.presentation.ui.download.DeleteDownloadTarget
 import org.evoionosp.abstrak.presentation.ui.download.DownloadUiState
-import org.evoionosp.abstrak.presentation.ui.model.creditedAuthorNames
+import org.evoionosp.abstrak.presentation.ui.model.authorNames
 
 data class BookInfo(
     val description: String? = null,
@@ -83,7 +83,7 @@ data class BookDetailsUiState(
             else -> 0f
         }
     val hasProgress: Boolean = progressSeconds > 0 && !isFinished
-    val authors: List<String> = audiobook?.author?.creditedAuthorNames().orEmpty()
+    val authors: List<String> = audiobook?.authorNames().orEmpty()
     val secondsLeft: Double? =
         totalSeconds
             .takeIf {

@@ -32,7 +32,7 @@ import timber.log.Timber
 
 data class SearchResultUiModel(
     val audiobook: AudiobookUiModel,
-    val libraryName: String,
+    val libraryName: String?,
 )
 
 /** What Search's results area shows. */

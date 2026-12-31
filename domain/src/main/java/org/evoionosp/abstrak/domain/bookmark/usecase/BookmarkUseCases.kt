@@ -6,6 +6,7 @@ import kotlin.math.floor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withTimeoutOrNull
+import org.evoionosp.abstrak.domain.audiobook.ShownNames
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.bookmark.model.BookmarkTitles
@@ -49,10 +50,11 @@ class AddBookmarkUseCase
         private val repository: BookmarkRepository,
         private val scheduler: BookmarkSyncScheduler,
         private val clock: WallClock,
+        private val names: ShownNames,
     ) {
         suspend operator fun invoke(
             audiobookId: String,
-            bookTitle: String,
+            bookTitle: String?,
             chapters: List<AudiobookChapter>,
             positionSeconds: Double,
         ): AddBookmarkResult {
@@ -62,7 +64,7 @@ class AddBookmarkUseCase
                 Bookmark(
                     audiobookId = audiobookId,
                     timeSeconds = timeSeconds,
-                    title = BookmarkTitles.default(timeSeconds, chapters, bookTitle),
+                    title = BookmarkTitles.default(timeSeconds, chapters.named(), names.title(bookTitle)),
                     createdAtMillis = clock.nowMillis(),
                 )
             val added =
@@ -79,6 +81,10 @@ class AddBookmarkUseCase
             scheduler.schedule()
             return AddBookmarkResult.Added(bookmark)
         }
+
+        /** The name is saved, and other apps show it too, so it has what this one shows for a chapter without a title. */
+        private fun List<AudiobookChapter>.named(): List<AudiobookChapter> =
+            mapIndexed { index, chapter -> chapter.copy(title = names.chapter(chapter.title, index)) }
     }
 
 class RenameBookmarkUseCase

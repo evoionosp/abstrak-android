@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import org.evoionosp.abstrak.domain.audiobook.ShownNames
 import org.evoionosp.abstrak.domain.audiobook.model.Audiobook
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookDetail
@@ -39,6 +40,23 @@ import org.evoionosp.abstrak.domain.session.SessionStore
 import org.evoionosp.abstrak.domain.settings.AppIcon
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
+
+/** What stands in for names the server doesn't have, in English. */
+object EnglishNames : ShownNames {
+    override fun title(title: String?): String = title ?: "Untitled"
+
+    override fun author(author: String?): String = author ?: "Unknown Author"
+
+    override fun chapter(
+        title: String?,
+        index: Int,
+    ): String = title ?: "Chapter ${index + 1}"
+
+    override fun track(
+        title: String?,
+        index: Int,
+    ): String = title ?: "Track ${index + 1}"
+}
 
 class FakeLibraryRepository(
     libraries: List<AudiobookLibrary> = emptyList(),

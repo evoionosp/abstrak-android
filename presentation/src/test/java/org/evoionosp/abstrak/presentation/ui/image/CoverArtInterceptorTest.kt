@@ -1,5 +1,6 @@
 package org.evoionosp.abstrak.presentation.ui.image
 import android.content.Context
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.util.Log
 import androidx.test.core.app.ApplicationProvider
@@ -20,6 +21,7 @@ import okhttp3.Response
 import org.evoionosp.abstrak.presentation.testing.CapturingTree
 import org.evoionosp.abstrak.presentation.ui.book.bookCoverBackdropRequest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -27,6 +29,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import timber.log.Timber
 
 @RunWith(RobolectricTestRunner::class)
@@ -55,6 +58,17 @@ class CoverArtInterceptorTest {
             val result = CoverArtInterceptor(CoverReloads()).intercept(chain { throw IOException("unreachable") })
             assertTrue(result is SuccessResult)
             assertEquals(DataSource.MEMORY, (result as SuccessResult).dataSource)
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a cover drawn for a book without a title or an author carries the words shown in their place`() =
+        runTest {
+            val request = ImageRequest.Builder(context).data(CoverArt(url = "", title = null, author = null)).build()
+            val drawn = CoverArtInterceptor(CoverReloads()).intercept(chain(request) { error("nothing to load") })
+            val bitmap = (drawn.drawable as BitmapDrawable).bitmap
+            assertTrue(bitmap.sameAs(generateCoverBitmap("Untitled", "Unknown Author")))
+            assertFalse(bitmap.sameAs(generateCoverBitmap("Untitled", "")))
         }
 
     @Test

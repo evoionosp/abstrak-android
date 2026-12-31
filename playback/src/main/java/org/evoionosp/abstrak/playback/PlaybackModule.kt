@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.evoionosp.abstrak.data.network.ManagedOkHttpClients
+import org.evoionosp.abstrak.domain.audiobook.ShownNames
 import org.evoionosp.abstrak.domain.session.PlayerLogoutHandler
 import timber.log.Timber
 
@@ -87,4 +88,7 @@ internal object PlaybackConnectionBindings {
     @Provides
     @Singleton
     fun provideLastBookRestore(connection: PlaybackConnection): LastBookRestore = connection
+
+    @Provides
+    fun provideShownNames(impl: LocalizedNames): ShownNames = impl
 }

@@ -10,8 +10,8 @@ import org.evoionosp.abstrak.presentation.ui.image.rememberCoverImageRequest
 @Composable
 fun BookCover(
     coverUrl: String,
-    title: String,
-    author: String,
+    title: String?,
+    author: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     contentDescription: String? = null,

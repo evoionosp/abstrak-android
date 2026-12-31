@@ -102,6 +102,7 @@ import org.evoionosp.abstrak.domain.session.usecase.SaveSessionResult
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
 import org.evoionosp.abstrak.domain.stats.sync.PendingListeningFlusher
+import org.evoionosp.abstrak.domain.testing.EnglishNames
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeConnectivityObserver
@@ -275,7 +276,7 @@ class FirstFrameTest {
         // on each shelf: Continue Listening and Recently Added, which Discover's pick of books not started leaves it off
         composeRule.onAllNodesWithText("Book 0001").assertCountEquals(2)
         assertEquals(ShelfPicks.SHELF_SIZE, shelves.discover.size)
-        assertTrue(composeRule.onAllNodesWithText(shelves.discover.first().title).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText(shelves.discover.first().title!!).fetchSemanticsNodes().isNotEmpty())
         listOf(
             "No audiobook libraries found.",
             "Nothing in progress yet",
@@ -716,7 +717,7 @@ class FirstFrameTest {
                 MiniPlayerFrame(
                     book = book,
                     playback = playback,
-                    chapterTitle = state.chapterTitle,
+                    chapterTitle = state.currentChapter?.title,
                     skipBackwardSeconds = state.preferences.skipBackwardSeconds,
                     skipForwardSeconds = state.preferences.skipForwardSeconds,
                 )
@@ -922,6 +923,7 @@ class FirstFrameTest {
             coverArtCache = CoverArtCache { },
             localNetworkAccess = FakeLocalNetworkAccess(),
             streamHealth = StreamHealth(playbackScope),
+            names = EnglishNames,
         )
 
     /** The mini player's view model, made as the app shell makes it: at once, while the splash is up. */

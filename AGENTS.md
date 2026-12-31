@@ -396,6 +396,11 @@ Gradle enforces these edges. Never add another.
 - Add or change strings only in the English `values/strings.xml` of the module that uses them. Never
   create or edit translated strings files (`values-de/`, `values-fr/`, ...): translations will come
   from Weblate.
+- A name the server doesn't have (a book's title or author, a chapter's, an audio file's, a library's) is stored
+  empty and is `null` in the models, never words of the app's. What shows in its place comes from `ShownNames`
+  (`shownNames()` and `shownLibraryName()` in composables, `LocalizedNames` in `:playback`), so it's in the phone's
+  language and is never searched, counted or sent to the server. A bookmark's own name is the exception: it's made
+  once, and kept.
 - Format numbers, percentages and lists for the user's locale. Use the shared formatters in `ui.format`.
 - Every actionable icon has a content description, and custom clickables declare a `Role`
   (`ComposeRulesTest`). An image next to a visible title gets a `null` content description, so TalkBack

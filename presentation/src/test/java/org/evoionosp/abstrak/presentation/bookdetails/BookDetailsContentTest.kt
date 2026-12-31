@@ -95,7 +95,7 @@ class BookDetailsContentTest {
         bookDownload: DownloadUiState = DownloadUiState(),
         bookmarks: List<Bookmark> = emptyList(),
         info: BookInfo = BookInfo(),
-        author: String = book.author,
+        author: String? = book.author,
         offline: Offline? = null,
         hasDownloadedAudio: Boolean = false,
     ) = BookDetailsUiState(
@@ -381,16 +381,16 @@ class BookDetailsContentTest {
 
     @Test
     fun `a book the server names no author for has only the narrators' line`() {
-        show(state(author = Audiobook.UNKNOWN_AUTHOR, info = BookInfo(narrators = listOf("Kim Braun"))))
+        show(state(author = null, info = BookInfo(narrators = listOf("Kim Braun"))))
         credits(R.string.book_details_narrated_by).assertIsDisplayed()
         assertEquals(listOf("Kim Braun"), namesIn(R.string.book_details_narrated_by))
         credits(R.string.book_details_authored_by).assertDoesNotExist()
-        composeRule.onNodeWithText(Audiobook.UNKNOWN_AUTHOR, useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Unknown Author", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
     fun `a book with neither authors nor narrators shows no credits`() {
-        show(state(author = Audiobook.UNKNOWN_AUTHOR, info = BookInfo(description = "Fables.")))
+        show(state(author = null, info = BookInfo(description = "Fables.")))
         credits(R.string.book_details_authored_by).assertDoesNotExist()
         credits(R.string.book_details_narrated_by).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.book_details_about)).assertIsDisplayed()
@@ -518,7 +518,7 @@ class BookDetailsContentTest {
     @Test
     fun `a book never opened shows what the catalog has, with placeholders where its details will go`() {
         show(BookDetailsUiState(audiobook = book, details = DetailsState.LOADING))
-        composeRule.onNodeWithText(book.title).assertIsDisplayed()
+        composeRule.onNodeWithText(book.title!!).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(string(R.string.book_details_details_loading)).assertExists()
         composeRule.onNodeWithText(string(R.string.book_details_load_failed)).assertDoesNotExist()
         // a download needs the tracks the details bring
@@ -528,7 +528,7 @@ class BookDetailsContentTest {
     @Test
     fun `details that couldn't load leave the page, with a note and a retry where they'd go`() {
         show(BookDetailsUiState(audiobook = book, details = DetailsState.UNAVAILABLE))
-        composeRule.onNodeWithText(book.title).assertIsDisplayed()
+        composeRule.onNodeWithText(book.title!!).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(string(R.string.book_details_details_loading)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.book_details_details_unavailable)).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.retry)).performScrollTo().performClick()

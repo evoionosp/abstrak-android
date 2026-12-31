@@ -19,10 +19,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.evoionosp.abstrak.domain.audiobook.model.AudiobookChapter
 import org.evoionosp.abstrak.presentation.ui.format.toDurationLabel
+import org.evoionosp.abstrak.presentation.ui.names.shownNames
 
 @Composable
 fun ChapterRow(
     chapter: AudiobookChapter,
+    /** Its place in the book, from 0. */
+    index: Int,
     isCurrent: Boolean,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
@@ -43,7 +46,7 @@ fun ChapterRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = chapter.title,
+                text = shownNames().chapter(chapter.title, index),
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
                 color =

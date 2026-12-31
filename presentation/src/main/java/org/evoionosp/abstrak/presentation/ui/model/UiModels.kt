@@ -7,8 +7,9 @@ import org.evoionosp.abstrak.presentation.ui.format.toDurationLabel
 data class AudiobookUiModel(
     val id: String,
     val libraryId: String,
-    val title: String,
-    val author: String,
+    /** Null when the server has none, as the [author]: `shownNames` has what to show instead. */
+    val title: String?,
+    val author: String?,
     val authorNames: List<String>,
     val coverUrl: String,
     val durationInSeconds: Long?,
@@ -20,18 +21,18 @@ data class AudiobookUiModel(
 
 data class LibraryUiModel(
     val id: String,
-    val name: String,
+    /** Null when the server has none: `shownLibraryName` has what to show instead. */
+    val name: String?,
     val isSelected: Boolean,
 )
 
-fun Audiobook.toUiModel(): AudiobookUiModel {
-    val names = author.toAuthorNames()
-    return AudiobookUiModel(
+fun Audiobook.toUiModel(): AudiobookUiModel =
+    AudiobookUiModel(
         id = id,
         libraryId = libraryId,
         title = title,
         author = author,
-        authorNames = names,
+        authorNames = authorNames(),
         coverUrl = coverUrl,
         durationInSeconds = durationInSeconds,
         durationLabel = durationInSeconds?.toDurationLabel() ?: "",
@@ -39,7 +40,6 @@ fun Audiobook.toUiModel(): AudiobookUiModel {
         minutesLeft = minutesLeft(durationInSeconds, progressSeconds),
         hasAudio = hasAudio,
     )
-}
 
 fun AudiobookUiModel.toDomain(): Audiobook =
     Audiobook(
@@ -61,15 +61,13 @@ fun AudiobookLibrary.toUiModel(): LibraryUiModel =
         isSelected = isSelected,
     )
 
-internal fun String.toAuthorNames(): List<String> = authorNames().ifEmpty { listOf(Audiobook.UNKNOWN_AUTHOR) }
-
-/** The names in a book's joined [Audiobook.author] ("A, B"): none for a book the server names no author for. */
-internal fun String.creditedAuthorNames(): List<String> = authorNames().filterNot { it == Audiobook.UNKNOWN_AUTHOR }
-
-private fun String.authorNames(): List<String> =
-    split(',')
+/** The names in the book's joined [Audiobook.author] ("A, B"): none for a book the server names no author for. */
+internal fun Audiobook.authorNames(): List<String> =
+    author
+        .orEmpty()
+        .split(',')
         .map { it.trim() }
-        .filter { it.isNotBlank() }
+        .filter { it.isNotEmpty() }
 
 /** Whole minutes left of a book, rounded, at least one; null when it's not started, of no known length or done. */
 internal fun minutesLeft(

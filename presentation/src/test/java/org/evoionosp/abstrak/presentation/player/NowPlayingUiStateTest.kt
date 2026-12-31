@@ -48,14 +48,14 @@ class NowPlayingUiStateTest {
     fun `chapter follows the live position`() {
         val state = state(positionSeconds = 150.0)
         assertEquals(1, state.currentChapterIndex)
-        assertEquals("B", state.chapterTitle)
+        assertEquals("B", state.currentChapter?.title)
     }
 
     @Test
     fun `chapter is unknown before the first chapter starts`() {
         val state = state(positionSeconds = 5.0)
         assertEquals(-1, state.currentChapterIndex)
-        assertNull(state.chapterTitle)
+        assertNull(state.currentChapter?.title)
     }
 
     @Test

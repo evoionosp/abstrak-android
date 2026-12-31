@@ -13,6 +13,7 @@ import org.evoionosp.abstrak.domain.audiobook.usecase.ObserveAudiobookDetailUseC
 import org.evoionosp.abstrak.domain.bookmark.model.Bookmark
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkResult
 import org.evoionosp.abstrak.domain.bookmark.usecase.AddBookmarkUseCase
+import org.evoionosp.abstrak.domain.testing.EnglishNames
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkSyncScheduler
 import org.evoionosp.abstrak.domain.testing.testAudiobook
@@ -57,7 +58,7 @@ class PlaybackBookmarksTest {
             context = ApplicationProvider.getApplicationContext(),
             playbackConnection = connection,
             observeAudiobookDetail = observe,
-            addBookmark = AddBookmarkUseCase(repository, scheduler, WallClock { 7L }),
+            addBookmark = AddBookmarkUseCase(repository, scheduler, WallClock { 7L }, EnglishNames),
         )
     }
 

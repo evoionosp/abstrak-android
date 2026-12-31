@@ -19,4 +19,9 @@
     <string name="playback_bookmark_not_saved">Couldn\'t save the bookmark on this device</string>
     <!-- The bookmark button was pressed while the next book was still loading: there's no place in it to bookmark yet. -->
     <string name="playback_bookmark_book_loading">The book is still loading. Bookmark it once it plays.</string>
+    <!-- What a book, an author, a chapter or an audio file is called where the server has no name for it -->
+    <string name="untitled_book">Untitled</string>
+    <string name="unknown_author">Unknown Author</string>
+    <string name="numbered_chapter">Chapter %1$d</string>
+    <string name="numbered_track">Track %1$d</string>
 </resources>

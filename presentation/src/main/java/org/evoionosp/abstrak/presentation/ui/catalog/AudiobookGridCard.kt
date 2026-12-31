@@ -35,6 +35,7 @@ import org.evoionosp.abstrak.presentation.designsystem.theme.hyphenated
 import org.evoionosp.abstrak.presentation.ui.book.BookCover
 import org.evoionosp.abstrak.presentation.ui.format.timeLeftLabel
 import org.evoionosp.abstrak.presentation.ui.model.AudiobookUiModel
+import org.evoionosp.abstrak.presentation.ui.names.shownNames
 
 /** What a book card shows under its title. A shelf or grid picks it for all its cards, never book by book. */
 internal enum class CardSubtitle {
@@ -97,13 +98,14 @@ internal fun AudiobookGridCard(
                     )
                 }
                 val minutesLeft = audiobook.minutesLeft
+                val names = shownNames()
                 CardText(
-                    title = audiobook.title,
+                    title = names.title(audiobook.title),
                     subtitle =
                         if (subtitle == CardSubtitle.TimeLeft && minutesLeft != null) {
                             timeLeftLabel(minutesLeft)
                         } else {
-                            audiobook.author
+                            names.author(audiobook.author)
                         },
                 )
             }

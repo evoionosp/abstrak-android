@@ -304,7 +304,8 @@ class BookDetailsViewModel
             if (chapter == state.chapters.getOrNull(state.currentChapterIndex)) {
                 playBook()
             } else {
-                playFrom.request(PlayFrom.Chapter(audiobookId, chapter), state.progressSeconds, ::startAt)
+                val target = PlayFrom.Chapter(audiobookId, chapter, state.chapters.indexOf(chapter))
+                playFrom.request(target, state.progressSeconds, ::startAt)
             }
         }
 

@@ -9,6 +9,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.evoionosp.abstrak.data.audiobook.local.dao.AudiobookDao
 import org.evoionosp.abstrak.data.audiobook.local.dao.BookProgressDao
+import org.evoionosp.abstrak.data.audiobook.local.mapper.toDomain
 import org.evoionosp.abstrak.data.library.remote.api.AudiobookshelfLibraryServiceFactory
 import org.evoionosp.abstrak.data.network.ServerRequests
 import org.evoionosp.abstrak.data.network.bearer
@@ -103,7 +104,7 @@ class ListeningStatsRepositoryImpl
                         body =
                             ListeningSessionsRequestDto(
                                 deviceInfo = device.info(store.deviceId()),
-                                sessions = sessions.map { it.toDto(books[it.audiobookId]) },
+                                sessions = sessions.map { it.toDto(books[it.audiobookId]?.toDomain()) },
                             ),
                     )
                 // one turned down is of a book that is gone, or no longer the user's: no retry can change that

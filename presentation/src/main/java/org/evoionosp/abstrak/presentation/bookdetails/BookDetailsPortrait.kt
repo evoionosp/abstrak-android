@@ -34,6 +34,7 @@ import org.evoionosp.abstrak.presentation.bookdetails.components.BookHeroCover
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookPrimaryActions
 import org.evoionosp.abstrak.presentation.bookdetails.components.BookProgressSummary
 import org.evoionosp.abstrak.presentation.ui.book.BookCoverBackdrop
+import org.evoionosp.abstrak.presentation.ui.names.shownNames
 
 private val ListHorizontalPadding = 20.dp
 private val HeadlineTopSpacing = 24.dp
@@ -77,7 +78,7 @@ internal fun BookDetailsPortrait(
             }
             bookDetailsItems(state = state, onAction = onAction, horizontalPadding = ListHorizontalPadding)
         }
-        BookDetailsTopBar(title = audiobook.title, collapsed = collapsed, onBackClick = onBackClick)
+        BookDetailsTopBar(title = shownNames().title(audiobook.title), collapsed = collapsed, onBackClick = onBackClick)
     }
 }
 

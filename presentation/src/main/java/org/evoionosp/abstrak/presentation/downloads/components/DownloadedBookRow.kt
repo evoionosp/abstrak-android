@@ -23,6 +23,7 @@ import org.evoionosp.abstrak.presentation.downloads.DownloadedBookStatus
 import org.evoionosp.abstrak.presentation.downloads.DownloadedBookUiModel
 import org.evoionosp.abstrak.presentation.ui.catalog.AudiobookListRow
 import org.evoionosp.abstrak.presentation.ui.format.formatStorageSize
+import org.evoionosp.abstrak.presentation.ui.names.shownNames
 
 @Composable
 internal fun DownloadedBookRow(
@@ -52,7 +53,7 @@ internal fun DownloadedBookRow(
             if (selectionMode) {
                 null
             } else {
-                { DownloadMenu(bookTitle = book.audiobook.title, onDelete = onDelete) }
+                { DownloadMenu(bookTitle = shownNames().title(book.audiobook.title), onDelete = onDelete) }
             },
     )
 }

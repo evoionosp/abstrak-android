@@ -18,7 +18,7 @@ data class DownloadedBookUiModel(
 )
 
 data class PendingDownloadsDelete(
-    val titles: List<String>,
+    val titles: List<String?>,
     val bytes: Long,
 )
 

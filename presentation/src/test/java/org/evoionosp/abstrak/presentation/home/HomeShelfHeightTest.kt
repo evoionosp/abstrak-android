@@ -170,7 +170,7 @@ class HomeShelfHeightTest {
         cards.forEach { (title, secondLine) ->
             val read =
                 composeRule
-                    .onNode(hasClickAction() and hasText(title))
+                    .onNode(hasClickAction() and hasText(title!!))
                     .fetchSemanticsNode()
                     .config[SemanticsProperties.Text]
                     .map { it.text }

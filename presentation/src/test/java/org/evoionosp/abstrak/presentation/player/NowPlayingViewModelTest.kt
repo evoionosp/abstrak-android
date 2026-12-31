@@ -68,6 +68,7 @@ import org.evoionosp.abstrak.domain.session.usecase.GetValidSessionUseCase
 import org.evoionosp.abstrak.domain.session.usecase.ObserveSessionUseCase
 import org.evoionosp.abstrak.domain.settings.AppSettings
 import org.evoionosp.abstrak.domain.settings.AppSettingsStore
+import org.evoionosp.abstrak.domain.testing.EnglishNames
 import org.evoionosp.abstrak.domain.testing.FakeAppSettingsStore
 import org.evoionosp.abstrak.domain.testing.FakeAudiobookRepository
 import org.evoionosp.abstrak.domain.testing.FakeBookmarkRepository
@@ -543,7 +544,11 @@ class NowPlayingViewModelTest {
             val viewModel = viewModel(connection, observe, refreshAudiobookDetail = refresh)
             backgroundScope.launch { viewModel.uiState.collect {} }
             advanceUntilIdle()
-            assertEquals("Spice", viewModel.uiState.value.chapterTitle)
+            assertEquals(
+                "Spice",
+                viewModel.uiState.value.currentChapter
+                    ?.title,
+            )
             coVerify(exactly = 0) { refresh(any(), any()) }
             // play: the book loads, and what the server has of it is asked for once
             playback.value = playback.value.copy(status = PlaybackStatus.PREPARING)
@@ -551,7 +556,11 @@ class NowPlayingViewModelTest {
             playback.value = playback.value.copy(status = PlaybackStatus.PLAYING)
             advanceUntilIdle()
             coVerify(exactly = 1) { refresh(book.libraryId, book.id) }
-            assertEquals("Spice", viewModel.uiState.value.chapterTitle)
+            assertEquals(
+                "Spice",
+                viewModel.uiState.value.currentChapter
+                    ?.title,
+            )
         }
 
     @Test
@@ -597,7 +606,7 @@ class NowPlayingViewModelTest {
             assertEquals(book, viewModel.playingAudiobook.value)
             val state = viewModel.uiState.value
             assertTrue(state.isLoaded)
-            assertEquals("Spice", state.chapterTitle)
+            assertEquals("Spice", state.currentChapter?.title)
             assertEquals(10, state.preferences.skipBackwardSeconds)
             assertEquals(45, state.preferences.skipForwardSeconds)
         }
@@ -612,7 +621,10 @@ class NowPlayingViewModelTest {
             playback.value = PlaybackState(audiobook = testAudiobook(), status = PlaybackStatus.PREPARING)
             advanceUntilIdle()
             assertEquals(testAudiobook(), viewModel.playingAudiobook.value)
-            assertNull(viewModel.uiState.value.chapterTitle)
+            assertNull(
+                viewModel.uiState.value.currentChapter
+                    ?.title,
+            )
         }
 
     @Test
@@ -802,7 +814,7 @@ class NowPlayingViewModelTest {
             bookmarks =
                 BookmarkInteractions(
                     observe = ObserveBookmarksUseCase(bookmarkRepository),
-                    add = AddBookmarkUseCase(bookmarkRepository, scheduler, WallClock { NOW_MILLIS }),
+                    add = AddBookmarkUseCase(bookmarkRepository, scheduler, WallClock { NOW_MILLIS }, EnglishNames),
                     rename = RenameBookmarkUseCase(bookmarkRepository, scheduler),
                     delete = DeleteBookmarkUseCase(bookmarkRepository, scheduler),
                     restore = RestoreBookmarkUseCase(bookmarkRepository, scheduler),
@@ -877,7 +889,10 @@ class NowPlayingViewModelTest {
         )
 
     /** A book playing at [positionSeconds], whose detail has one chapter covering its start. */
-    private fun playingBook(positionSeconds: Double): Pair<PlaybackConnection, ObserveAudiobookDetailUseCase> {
+    private fun playingBook(
+        positionSeconds: Double,
+        chapters: List<AudiobookChapter> = listOf(AudiobookChapter("Chapter 1", startInSeconds = 0, endInSeconds = 600)),
+    ): Pair<PlaybackConnection, ObserveAudiobookDetailUseCase> {
         val book = testAudiobook(id = "book-1").copy(title = "Dune")
         val connection = mockk<PlaybackConnection>(relaxUnitFun = true)
         every { connection.playbackState } returns
@@ -888,7 +903,7 @@ class NowPlayingViewModelTest {
                 AudiobookDetail(
                     audiobook = book,
                     description = null,
-                    chapters = listOf(AudiobookChapter(title = "Chapter 1", startInSeconds = 0, endInSeconds = 600)),
+                    chapters = chapters,
                     tracks = emptyList(),
                     refreshedAtMillis = 0L,
                 ),
@@ -1103,14 +1118,15 @@ class NowPlayingViewModelTest {
     @Test
     fun `picking a chapter asks first, and goes there once confirmed`() =
         runTest {
-            val (connection, observe) = playingBook(positionSeconds = 10.0)
+            val chapter = AudiobookChapter("Spice", 250, 500)
+            val chapters = listOf(AudiobookChapter("Arrakis", 0, 250), chapter)
+            val (connection, observe) = playingBook(positionSeconds = 10.0, chapters)
             val viewModel = viewModel(connection, observe)
             backgroundScope.launch { viewModel.uiState.collect {} }
             advanceUntilIdle()
-            val chapter = AudiobookChapter("Spice", 250, 500)
             viewModel.playChapter("book-1", chapter)
             advanceUntilIdle()
-            assertEquals(PlayFrom.Chapter("book-1", chapter), viewModel.uiState.value.pendingPlayFrom)
+            assertEquals(PlayFrom.Chapter("book-1", chapter, index = 1), viewModel.uiState.value.pendingPlayFrom)
             verify(exactly = 0) { connection.seekToBookSeconds(any(), any()) }
             viewModel.dismissPlayFrom()
             advanceUntilIdle()
