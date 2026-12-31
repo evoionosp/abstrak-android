@@ -16,6 +16,8 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -31,7 +33,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +40,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import org.evoionosp.abstrak.closeAfter
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookChapterEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookDetailEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
@@ -244,13 +246,12 @@ class FirstFrameTest {
     private val lastBooks = LastBookDataStore(context.getSharedPreferences("session_store", Context.MODE_PRIVATE), Dispatchers.IO)
     private val playbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val refreshDetail = mockk<RefreshAudiobookDetailUseCase>()
+    private val viewModels = mutableListOf<ViewModel>()
 
     @After
     fun tearDown() {
         runBlocking { listeningStats.clear() }
-        playbackScope.cancel()
-        background.cancel()
-        database.close()
+        database.closeAfter(viewModels.map { it.viewModelScope } + playbackScope + background)
     }
 
     @Test
@@ -869,7 +870,10 @@ class FirstFrameTest {
         nowPlaying = nowPlaying,
         applicationScope = background,
         mainDispatcher = Dispatchers.Main.immediate,
-    ).also { it.onThemeLoaded() }
+    ).also {
+        viewModels += it
+        it.onThemeLoaded()
+    }
 
     /** Whether the mini player can draw [playback]'s book in full, as the app has it. */
     private fun readiness(playback: PlaybackConnection) = NowPlayingReadiness(playback, settings, context, Dispatchers.Default)
@@ -955,7 +959,7 @@ class FirstFrameTest {
         mainDispatcher = Dispatchers.Main.immediate,
         observeSession = ObserveSessionUseCase(sessions),
         positionCalculator = PlaybackPositionCalculator(),
-    )
+    ).also { viewModels += it }
 
     private fun homeViewModel(
         snapshot: HomeShelvesSnapshot,
@@ -970,7 +974,7 @@ class FirstFrameTest {
             settingsSnapshot = settingsSnapshot,
             catalogRefresher = catalogRefresher(settingsSnapshot),
             playbackConnection = playback,
-        )
+        ).also { viewModels += it }
     }
 
     private fun libraryViewModel(
@@ -982,7 +986,7 @@ class FirstFrameTest {
         settingsSnapshot = settingsSnapshot,
         appSettingsStore = settingsStore,
         catalogRefresher = catalogRefresher(settingsSnapshot),
-    )
+    ).also { viewModels += it }
 
     private fun catalogRefresher(settingsSnapshot: AppSettingsSnapshot) =
         CatalogRefresher(

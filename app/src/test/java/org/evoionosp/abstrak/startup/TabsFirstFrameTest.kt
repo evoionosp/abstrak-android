@@ -15,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
@@ -25,10 +27,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import org.evoionosp.abstrak.closeAfter
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookDetailEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookTrackEntity
@@ -167,11 +169,11 @@ class TabsFirstFrameTest {
         )
     }
     private val downloadRoot by lazy { files.newFolder("downloads") }
+    private val viewModels = mutableListOf<ViewModel>()
 
     @After
     fun tearDown() {
-        background.cancel()
-        database.close()
+        database.closeAfter(viewModels.map { it.viewModelScope } + background)
     }
 
     @Test
@@ -179,6 +181,7 @@ class TabsFirstFrameTest {
         seedDownload()
         val downloaded = downloadedBooks()
         val viewModel = DownloadsViewModel(downloaded, mockk(), Dispatchers.Default, SnackbarController())
+        viewModels += viewModel
         val firstFrames = mutableListOf<DownloadsUiState>()
         show({ firstFrames += viewModel.uiState.value }) {
             DownloadsRoute(onOpenStorageSettings = {}, onOpenAudiobook = {}, bottomBarPadding = 0.dp, viewModel = viewModel)
@@ -199,6 +202,7 @@ class TabsFirstFrameTest {
         val measured = CompletableDeferred<StorageUsage>()
         every { usage() } returns flow { emit(measured.await()) }
         val viewModel = StorageDownloadsViewModel(settings, mockk(), inMemory, downloaded, usage, SnackbarController())
+        viewModels += viewModel
         val firstFrames = mutableListOf<StorageDownloadsUiState>()
         show({ firstFrames += viewModel.uiState.value }) {
             StorageDownloadsRoute(onBackClick = {}, viewModel = viewModel)
@@ -239,6 +243,7 @@ class TabsFirstFrameTest {
                 refreshLibraryCatalogs = refresh,
                 defaultDispatcher = Dispatchers.Default,
             )
+        viewModels += viewModel
         val firstFrames = mutableListOf<SearchUiState>()
         show({ firstFrames += viewModel.uiState.value }) {
             SearchRoute(onOpenSettings = {}, onOpenAudiobook = {}, bottomBarPadding = 0.dp, viewModel = viewModel)

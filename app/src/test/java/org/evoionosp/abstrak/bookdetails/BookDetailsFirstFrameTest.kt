@@ -26,6 +26,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import coil.Coil
@@ -50,6 +51,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.evoionosp.abstrak.closeAfter
 import org.evoionosp.abstrak.data.audiobook.local.entity.AudiobookEntity
 import org.evoionosp.abstrak.data.audiobook.local.entity.BookProgressEntity
 import org.evoionosp.abstrak.data.audiobook.repository.AudiobookRepositoryImpl
@@ -183,6 +185,7 @@ class BookDetailsFirstFrameTest {
     private var themeFromCover by mutableStateOf(true)
     private var detailRequests = 0
     private var progressRequests = 0
+    private val pages = mutableListOf<BookDetailsViewModel>()
 
     @Before
     fun setUp() {
@@ -193,8 +196,7 @@ class BookDetailsFirstFrameTest {
     @After
     fun tearDown() {
         Coil.reset()
-        background.cancel()
-        database.close()
+        database.closeAfter(pages.map { it.viewModelScope } + background)
     }
 
     @Test
@@ -490,7 +492,7 @@ class BookDetailsFirstFrameTest {
             clock = WallClock { NOW },
             snapshot = snapshot,
             positionCalculator = PlaybackPositionCalculator(),
-        )
+        ).also { pages += it }
 
     /** The chips' row: the page's first row that scrolls sideways. */
     private fun chipsRow() =
